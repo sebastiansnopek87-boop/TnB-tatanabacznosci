@@ -384,6 +384,7 @@ async function servePublicImage(db: any, pageId: string, name: string) {
   const { data: page, error } = await db.from("site_pages").select("status, sections").eq("id", pageId).maybeSingle();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSONB section payload is validated by the CMS schema on writes.
   const used = Array.isArray(page?.sections) && (page.sections as any[]).some((s) =>
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Nested JSONB item shape is checked by CMS write validation.
     s?.image === name || (Array.isArray(s?.items) && s.items.some((it: any) => it?.image === name))
   );
   if (error || !page || page.status !== "published" || !used) return new Response("Not found", { status: 404 });
