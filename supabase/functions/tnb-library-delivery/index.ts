@@ -4,10 +4,10 @@ import { z } from "zod";
 import { EVENT_MAP, DEFAULT_TEMPLATES } from "./registry.ts";
 import { render, maskSensitive, stripSensitive, type Vars } from "./render.ts";
 import { sendSmtpMail, smtpConfig } from "../_shared/smtp.ts";
+import { FREE_MATERIAL_TTL_HOURS, isBotSubmission, isFreeMaterialTokenExpired, resolveFreeMaterialMode } from "./delivery-policy.ts";
 
 const CORS = new Headers({ ...corsHeaders, "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "POST, OPTIONS", "Access-Control-Allow-Headers": "authorization, apikey, x-client-info, content-type, x-supabase-api-version", "Access-Control-Max-Age": "86400", "X-Content-Type-Options": "nosniff" });
 const BUCKET = "library-files";
-const TTL_H = { form_download: 24, email: 72 } as const;
 const FREE_CONSENT_TEXT = "Wyrażam zgodę na przetwarzanie moich danych (imię, nazwisko, adres e-mail) przez TATA NA BACZNOŚCI wyłącznie w celu udostępnienia wybranego bezpłatnego materiału. Dane są przechowywane do 12 miesięcy, potem usuwane. Zapoznałem się z Polityką prywatności.";
 const PRIVACY_VERSION = "2026-10-01";
 const EMAIL = /^[^\s@<>"]+@[^\s@<>]+\.[a-z]{2,}$/i;
@@ -151,9 +151,9 @@ async function handle(s: Db, req: Request, raw: unknown) {
   if (input.action === "requestFreeMaterial") {
     const data = input.data;
     const { data: item } = await s.from("library_items").select("id,title,summary,access,status,free_delivery").eq("slug", data.slug).maybeSingle();
-    if (!item || item.status !== "published" || item.access !== "public" || item.free_delivery === "direct") throw new HttpError(400, "Ten materiał nie jest dostępny przez formularz.");
-    const mode = item.free_delivery as "form_download" | "email";
-    if (data.website || data.elapsedMs < 2500) {
+    const mode = resolveFreeMaterialMode(item);
+    if (!mode) throw new HttpError(400, "Ten materiał nie jest dostępny przez formularz.");
+    if (isBotSubmission(data.website, data.elapsedMs)) {
       if (mode === "email") return { mode };
       throw new HttpError(400, "Spróbuj ponownie za chwilę.");
     }
@@ -168,7 +168,7 @@ async function handle(s: Db, req: Request, raw: unknown) {
     }
     const since = new Date(Date.now() - 10 * 60_000).toISOString();
     const { data: recent } = await s.from("library_requests").select("id").eq("item_id", item.id).eq("email", data.email).eq("mode", mode).gte("created_at", since).limit(1).maybeSingle();
-    const token = newToken(), expires = new Date(Date.now() + TTL_H[mode] * 3600_000).toISOString();
+    const token = newToken(), expires = new Date(Date.now() + FREE_MATERIAL_TTL_HOURS[mode] * 3600_000).toISOString();
     if (recent) {
       if (mode === "email") return { mode };
       const { error } = await s.from("library_requests").update({ token_hash: await sha256(token), token_expires_at: expires, updated_at: new Date().toISOString() }).eq("id", recent.id);
@@ -199,7 +199,7 @@ async function handle(s: Db, req: Request, raw: unknown) {
     const { data: request } = await s.from("library_requests").select("id,item_id,token_expires_at,download_count,status")
       .eq("token_hash", await sha256(input.data.token)).maybeSingle();
     if (!request || request.status === "cancelled") return { status: "invalid" as const };
-    if (!request.token_expires_at || new Date(request.token_expires_at) < new Date()) {
+    if (isFreeMaterialTokenExpired(request.token_expires_at)) {
       if (request.status !== "downloaded") await s.from("library_requests").update({ status: "expired", updated_at: new Date().toISOString() }).eq("id", request.id);
       return { status: "expired" as const };
     }
