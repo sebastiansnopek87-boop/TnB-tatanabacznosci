@@ -33,7 +33,7 @@ export function isValidLibraryUploadPath(input: { path: string; id: string; targ
   const prefix = folder + "/" + input.id + "/";
   if (!input.path.startsWith(prefix)) return false;
   const filename = input.path.slice(prefix.length);
-  return /^[A-Za-z0-9-]+\\.[a-z0-9]+$/.test(filename)
+  return /^[A-Za-z0-9-]+\.[a-z0-9]+$/.test(filename)
     && filename.endsWith("." + extension)
     && !input.path.includes("..");
 }
