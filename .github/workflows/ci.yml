@@ -39,6 +39,9 @@ jobs:
       - name: Test admin control center read contracts
         run: deno test supabase/functions/tnb-admin/_shared/control-center.test.ts
 
+      - name: Test library free delivery policy contracts
+        run: deno test supabase/functions/tnb-library-delivery/delivery-policy.test.ts
+
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 20
