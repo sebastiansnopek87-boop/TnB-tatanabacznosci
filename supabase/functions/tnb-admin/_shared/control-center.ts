@@ -10,7 +10,7 @@ export type CCHistoryEvent = {
 export function ccReadState(error: unknown, count: number, limit: number, incomplete = false) {
   return { error: error ? "Nie udało się pobrać danych. Spróbuj ponownie." : null, limited: !error && count > limit, incomplete };
 }
-export const ccFilterValue = (v: string) => \`"\${v.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"\`;
+export const ccFilterValue = (v: string) => '"' + v.replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"';
 export function ccSearchParts(query: string) {
   const safe = query.replace(/[%,()*\\\"\r\n]/g, " ").replace(/\s+/g, " ").trim();
   return { safe, words: safe.split(" ").filter(Boolean) };
