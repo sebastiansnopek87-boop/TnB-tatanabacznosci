@@ -4,7 +4,7 @@ import {
 } from "./control-center.ts";
 
 Deno.test("control center search strips PostgREST filter syntax", () => {
-  const result = ccSearchParts('  jan,(nowak)%\\\\ "test"  ');
+  const result = ccSearchParts("  jan,(nowak)%\\\\ \\"test\\"  ");
   if (result.safe !== "jan nowak test") throw new Error("unsafe search input was not normalized");
   if (ccFilterValue('a,b\\c"d') !== '"a,b\\\\c\\"d"') throw new Error("filter escaping changed");
 });
@@ -34,10 +34,14 @@ Deno.test("history keeps source identity, stable ordering, independent cursors a
   const event = (source: CCHistoryEvent["source"], id: string, at: string): CCHistoryEvent => ({
     id, at, source, type: "event", actor: null, objectKind: source, objectId: id, detail: null, result: null,
   });
-  const same = "2026-01-01T00:00:00Z";
-  const rows = Array.from({ length: CC_HISTORY_SIZE + 2 }, (_, i) => event("mail", String(i), same));
-  const result = ccHistoryPage([event("order", "same", same)], [event("admin", "same", same)], { order: 2, admin: 3, mail: 4 }, rows);
+  const rows = Array.from({ length: CC_HISTORY_SIZE + 2 }, (_, i) => event("mail", String(i), "2026-01-01T00:00:00Z"));
+  const result = ccHistoryPage(
+    [event("order", "same", "2026-01-02T00:00:00Z")],
+    [event("admin", "same", "2026-01-01T00:00:00Z")],
+    { order: 2, admin: 3, mail: 4 },
+    rows,
+  );
   if (result.rows.length !== CC_HISTORY_SIZE || !result.hasMore) throw new Error("history cap mismatch");
-  if (result.rows.filter((r) => r.id === "same").length !== 3) throw new Error("same id across sources collapsed");
+  if (result.rows.filter((r) => r.id === "same").length !== 2) throw new Error("same id across sources collapsed");
   if (result.next.order !== 3 || result.next.admin !== 4 || result.next.mail !== 4 + CC_HISTORY_SIZE - 2) throw new Error("independent cursors mismatch");
 });
