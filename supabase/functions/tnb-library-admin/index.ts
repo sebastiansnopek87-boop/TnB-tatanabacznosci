@@ -3,13 +3,12 @@ import { corsHeaders } from "npm:@supabase/supabase-js@2.117.2/cors";
 import { z } from "npm:zod@3.25.76";
 import { PDFDocument } from "npm:pdf-lib@1.17.1";
 import { TNB_LOGO_PNG_BASE64 } from "./watermark-logo.ts";
+import { COVER_TYPES, FILE_TYPES, createLibraryUploadPath, isAllowedLibraryUploadType, isValidLibraryUploadPath, isValidLibraryUploadSize } from "./upload-policy.ts";
 
 const CORS = new Headers({ ...corsHeaders, "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "POST, OPTIONS", "Access-Control-Allow-Headers": "authorization, apikey, x-client-info, content-type, x-supabase-api-version", "Access-Control-Max-Age": "86400", "X-Content-Type-Options": "nosniff" });
 const BUCKET = "library-files";
 const MM = 72 / 25.4;
 const WATERMARK = { sizeMm: 8, rightMm: 4, bottomMm: 3 };
-const COVER_TYPES = ["image/jpeg", "image/png", "image/webp"];
-const FILE_TYPES = ["application/pdf", "audio/mpeg", "audio/mp4", "audio/x-m4a", "audio/wav", "video/mp4", "video/webm"];
 const EMAIL = /^[^\s@<>"]+@[^\s@<>]+\.[a-z]{2,}$/i;
 
 class HttpError extends Error { constructor(public status: number, message: string) { super(message); } }
@@ -220,29 +219,23 @@ async function handle(s: Db, req: Request, raw: unknown) {
     return { ok: true as const };
   }
   if (input.action === "adminCreateLibraryUpload") {
-    const d = input.data, allowed = d.target === "cover" ? COVER_TYPES : FILE_TYPES;
-    if (!allowed.includes(d.type)) throw new HttpError(400, d.target === "cover" ? "Okładka musi być plikiem JPG, PNG lub WEBP." : "Dozwolone pliki: PDF, MP3, M4A, WAV, MP4, WEBM.");
-    const limit = d.target === "cover" ? 5 * 1024 * 1024 : 25 * 1024 * 1024;
-    if (d.size > limit) throw new HttpError(413, d.target === "cover" ? "Okładka może mieć maksymalnie 5 MB." : "Plik może mieć maksymalnie 25 MB.");
+    const d = input.data;
+    if (!isAllowedLibraryUploadType(d.target, d.type)) throw new HttpError(400, d.target === "cover" ? "Okładka musi być plikiem JPG, PNG lub WEBP." : "Dozwolone pliki: PDF, MP3, M4A, WAV, MP4, WEBM.");
+    if (!isValidLibraryUploadSize(d.target, d.size)) throw new HttpError(413, d.target === "cover" ? "Okładka może mieć maksymalnie 5 MB." : "Plik może mieć maksymalnie 25 MB.");
     const { data: item } = await s.from("library_items").select("id").eq("id", d.id).maybeSingle();
     if (!item) throw new HttpError(404, "Nie znaleziono materiału.");
-    const ext = (d.name.split(".").pop() ?? "bin").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 5);
-    const folder = d.target === "cover" ? "covers" : d.type === "application/pdf" ? "originals" : "files";
-    const path = folder + "/" + d.id + "/" + crypto.randomUUID() + "." + (d.type === "image/jpeg" && ext === "jpeg" ? "jpg" : ext || "bin");
+    const path = createLibraryUploadPath({ id: d.id, target: d.target, type: d.type, name: d.name, uuid: crypto.randomUUID() });
     const { data: signed, error } = await s.storage.from(BUCKET).createSignedUploadUrl(path);
     if (error || !signed) throw new HttpError(500, "Nie udało się przygotować przesyłania pliku.");
     return { path, token: signed.token };
   }
   if (input.action === "adminFinalizeLibraryUpload") {
     const d = input.data;
-    const allowed = d.target === "cover" ? COVER_TYPES : FILE_TYPES;
-    if (!allowed.includes(d.type)) throw new HttpError(400, "Nieprawidłowy typ pliku.");
-    const expectedFolder = d.target === "cover" ? "covers" : d.type === "application/pdf" ? "originals" : "files";
-    if (!d.path.startsWith(expectedFolder + "/" + d.id + "/") || d.path.includes("..")) throw new HttpError(400, "Nieprawidłowa ścieżka pliku.");
+    if (!isAllowedLibraryUploadType(d.target, d.type)) throw new HttpError(400, "Nieprawidłowy typ pliku.");
+    if (!isValidLibraryUploadPath({ path: d.path, id: d.id, target: d.target, type: d.type })) throw new HttpError(400, "Nieprawidłowa ścieżka pliku.");
     const info = await s.storage.from(BUCKET).info(d.path);
     if (info.error || !info.data) throw new HttpError(400, "Nie znaleziono przesłanego pliku.");
-    const max = d.target === "cover" ? 5 * 1024 * 1024 : 25 * 1024 * 1024;
-    if ((info.data.size ?? 0) > max) throw new HttpError(413, "Plik przekracza dopuszczalny rozmiar.");
+    if (!isValidLibraryUploadSize(d.target, info.data.size ?? 0)) throw new HttpError(413, "Plik przekracza dopuszczalny rozmiar.");
     if (d.target === "cover") {
       const { error } = await s.from("library_items").update({ cover_url: d.path }).eq("id", d.id);
       if (error) throw new HttpError(500, "Plik przesłano, ale nie udało się przypisać okładki.");

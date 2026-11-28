@@ -191,12 +191,14 @@ describe("library SPA adapter contracts", () => {
     expect(process).toContain('input.premarked ? bytes : await watermarkPdf(bytes)');
   });
 
-  it("keeps supported image MIME types identical between legacy upload and the Edge contract", () => {
+  it("keeps supported image MIME types identical between legacy upload and the shared Edge policy", () => {
     const legacy = readFileSync(new URL("./library.functions.ts", import.meta.url), "utf8");
     const edge = readFileSync(new URL("../../supabase/functions/tnb-library-admin/index.ts", import.meta.url), "utf8");
+    const policy = readFileSync(new URL("../../supabase/functions/tnb-library-admin/upload-policy.ts", import.meta.url), "utf8");
+    expect(edge).toContain('./upload-policy.ts');
     for (const type of ["image/jpeg", "image/png", "image/webp"]) {
       expect(legacy).toContain('"'+type+'"');
-      expect(edge).toContain('"'+type+'"');
+      expect(policy).toContain('"'+type+'"');
     }
   });
 
