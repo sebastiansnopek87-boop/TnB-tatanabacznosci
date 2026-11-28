@@ -146,14 +146,16 @@ describe("library SPA adapter contracts", () => {
     expect(extract(edge)).toBe(extract(legacy));
   });
 
-  it("keeps the Edge PDF watermark geometry and producer marker aligned with the legacy helper", () => {
+  it("uses one shared PDF watermark policy in the legacy helper and Edge Function", () => {
     const legacy = readFileSync(new URL("./library/watermark.server.ts", import.meta.url), "utf8");
     const edge = readFileSync(new URL("../../supabase/functions/tnb-library-admin/index.ts", import.meta.url), "utf8");
-    for (const source of [legacy, edge]) {
-      expect(source).toContain("sizeMm: 8, rightMm: 4, bottomMm: 3");
-      expect(source).toContain('doc.setProducer("TATA NA BACZNOŚCI — znak wodny TNB")');
-      expect(source).toContain("width < 60 * MM");
-    }
+    const policy = readFileSync(new URL("../../supabase/functions/tnb-library-admin/watermark-policy.ts", import.meta.url), "utf8");
+    expect(legacy).toContain('from "../../../supabase/functions/tnb-library-admin/watermark-policy.ts"');
+    expect(edge).toContain('from "./watermark-policy.ts"');
+    expect(policy).toContain("sizeMm: 8, rightMm: 4, bottomMm: 3");
+    expect(policy).toContain('TATA NA BACZNOŚCI — znak wodny TNB');
+    expect(policy).toContain("WATERMARK_MIN_PAGE_WIDTH_MM = 60");
+    expect(policy).toContain("getWatermarkPlacement");
   });
 
   it("rejects an empty Edge response", async () => {
