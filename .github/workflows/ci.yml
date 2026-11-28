@@ -33,6 +33,9 @@ jobs:
       - name: Test CMS legal publication contracts
         run: deno test --no-check supabase/functions/tnb-pages/_shared/legal-pages.test.ts
 
+      - name: Test CMS legal publication persistence
+        run: deno test --no-check supabase/functions/tnb-pages/_shared/legal-publish.test.ts
+
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 20

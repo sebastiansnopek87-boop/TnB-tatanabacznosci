@@ -2,11 +2,14 @@ import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { HOME_KINDS, isSafeHref, normalizeSections, type PageDraft, type PageVersion, type PublicPage } from "./_shared/pages.ts";
 import { assertLegalPublication, isLegalKey, LEGAL_KEYS } from "./_shared/legal-pages.ts";
-import { approvalDetail, legalDigest, legalSnapshot } from "./_shared/legal-approval.ts";
+import { approvalDetail, legalDigest } from "./_shared/legal-approval.ts";
+import { persistLegalPublication } from "./_shared/legal-publish.ts";
 import { TextFormatsSchema } from "./_shared/rich-text.ts";
 import { corsHeaders as supabaseCorsHeaders } from "npm:@supabase/supabase-js@2.117.2/cors";
 
-type Context = { supabase: any; supabaseAdmin: any; userId: string };
+// Legacy Supabase clients remain untyped at this boundary; schema typing is a separate migration.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+ type Context = { supabase: any; supabaseAdmin: any; userId: string };
 class ApiError extends Error {
   constructor(message: string, readonly status: number, readonly code: string) { super(message); }
 }
@@ -158,6 +161,7 @@ function addHeaders(response: Response, headers: Headers): Response {
   headers.forEach((value, key) => merged.set(key, value));
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers: merged });
 }
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- Supabase row shape is normalized below.
 function publicPageShape(p: any): PublicPage {
   return {
     id: p.id, slug: p.slug, system_key: p.system_key ?? null,
@@ -166,6 +170,7 @@ function publicPageShape(p: any): PublicPage {
     published_at: p.published_at ?? null, updated_at: p.updated_at, status: p.status,
   } as PublicPage;
 }
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- Supabase query client at this legacy boundary.
 async function getPublicPage(db: any, input: { key?: string; slug?: string }): Promise<PublicPage | null> {
   let q = db.from("site_pages").select(COLS).eq("status", "published");
   if (input.key) q = q.eq("system_key", input.key);
@@ -264,6 +269,7 @@ async function adminPageImageUrls(ctx: Context, input: { id: string; names: stri
     .createSignedUrls(input.names.map((n) => input.id + "/" + n), 3600);
   if (error) throw new ApiError("Nie udało się przygotować podglądu zdjęć.", 500, "signed_preview_failed");
   const out: Record<string, string> = {};
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Storage response is normalized into a string map.
   (data ?? []).forEach((item: any, i: number) => {
     const name = input.names[i];
     if (name && item.signedUrl) out[name] = item.signedUrl;
@@ -298,27 +304,28 @@ async function adminPublishDraft(ctx: Context, input: { id: string; legalConfirm
   assertLegalPublication(cur.system_key, row.sections, input.legalConfirmed === true);
   const { id: _id, ...fields } = row;
   if (isLegalKey(cur.system_key)) {
-    const digest = await legalDigest(fields as unknown as PageDraft);
-    if (digest !== input.expectedDigest) throw new ApiError("Treść zmieniła się od zatwierdzenia. Otwórz ponownie okno publikacji i sprawdź aktualną wersję.", 409, "legal_digest_mismatch");
-    const versionId = crypto.randomUUID();
     const publishedAt = new Date().toISOString();
-    const { error: verError } = await ctx.supabaseAdmin.from("site_page_versions").insert({
-      id: versionId, page_id: input.id, kind: "publish",
-      snapshot: { ...legalSnapshot(fields as unknown as PageDraft), _legal: { digest, publishedAt } },
-      created_by: ctx.userId,
+    const result = await persistLegalPublication({
+      pageId: input.id,
+      actorId: ctx.userId,
+      expectedUpdatedAt: cur.updated_at,
+      expectedDigest: input.expectedDigest,
+      fields: fields as unknown as PageDraft,
+      versionId: crypto.randomUUID(),
+      publishedAt,
+    }, {
+      insertVersion: (row) => ctx.supabaseAdmin.from("site_page_versions").insert(row),
+      insertApproval: (row) => ctx.supabaseAdmin.from("admin_events").insert(row),
+      publishPage: (patch, expectedUpdatedAt) => ctx.supabaseAdmin.from("site_pages")
+        .update(patch).eq("id", input.id).eq("updated_at", expectedUpdatedAt).select("id").maybeSingle(),
+      logPublished: (detail) => logEvent(ctx, { type: "page_published", objectKind: "page", objectId: input.id, detail }),
     });
-    if (verError) throw new ApiError("Nie udało się zapisać zatwierdzonej wersji. Dokument nie został opublikowany.", 500, "legal_version_insert_failed");
-    const approval = approvalDetail(versionId, digest);
-    const { error: eventError } = await ctx.supabaseAdmin.from("admin_events").insert({
-      type: "legal_document_approved", actor: ctx.userId, object_kind: "page",
-      object_id: input.id, result: "ok", detail: approval,
-    });
-    if (eventError) throw new ApiError("Nie udało się potwierdzić zatwierdzenia dokumentu. Dokument nie został opublikowany.", 500, "legal_approval_log_failed");
-    const { data: changed, error: updateError } = await ctx.supabaseAdmin.from("site_pages")
-      .update({ ...fields, draft: fields, draft_updated_at: publishedAt, status: "published", published_at: publishedAt })
-      .eq("id", input.id).eq("updated_at", cur.updated_at).select("id").maybeSingle();
-    if (updateError || !changed) throw new ApiError("Dokument zmienił się podczas publikacji lub zapis nie powiódł się. Sprawdź wersję i zatwierdź ją ponownie.", 409, "legal_page_changed");
-    await logEvent(ctx, { type: "page_published", objectKind: "page", objectId: input.id, detail: approval });
+    if (!result.ok) {
+      if (result.reason === "digest_mismatch") throw new ApiError("Treść zmieniła się od zatwierdzenia. Otwórz ponownie okno publikacji i sprawdź aktualną wersję.", 409, "legal_digest_mismatch");
+      if (result.reason === "version_insert_failed") throw new ApiError("Nie udało się zapisać zatwierdzonej wersji. Dokument nie został opublikowany.", 500, "legal_version_insert_failed");
+      if (result.reason === "approval_log_failed") throw new ApiError("Nie udało się potwierdzić zatwierdzenia dokumentu. Dokument nie został opublikowany.", 500, "legal_approval_log_failed");
+      throw new ApiError("Dokument zmienił się podczas publikacji lub zapis nie powiódł się. Sprawdź wersję i zatwierdź ją ponownie.", 409, "legal_page_changed");
+    }
     return { ok: true as const };
   }
   const { count, error: countError } = await ctx.supabaseAdmin.from("site_page_versions").select("id", { count: "exact", head: true }).eq("page_id", input.id);
@@ -370,11 +377,14 @@ async function adminStartHomeDraft(ctx: Context, input: { id: string; draft: z.i
   await logEvent(ctx, { type: "page_home_draft_started", objectKind: "page", objectId: input.id });
   return { savedAt: now };
 }
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- Supabase query client at this legacy boundary.
 async function servePublicImage(db: any, pageId: string, name: string) {
   const validId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(pageId);
   if (!validId || !/^[a-z0-9-]+\.(jpg|png|webp)$/.test(name)) return new Response("Not found", { status: 404 });
   const { data: page, error } = await db.from("site_pages").select("status, sections").eq("id", pageId).maybeSingle();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSONB section payload is validated by the CMS schema on writes.
   const used = Array.isArray(page?.sections) && (page.sections as any[]).some((s) =>
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Nested JSONB item shape is checked by CMS write validation.
     s?.image === name || (Array.isArray(s?.items) && s.items.some((it: any) => it?.image === name))
   );
   if (error || !page || page.status !== "published" || !used) return new Response("Not found", { status: 404 });
