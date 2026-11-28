@@ -30,6 +30,9 @@ jobs:
       - name: Test payment webhook verification guards
         run: deno test --no-check supabase/functions/_shared/payment-webhook.test.ts
 
+      - name: Test CMS legal publication contracts
+        run: deno test --no-check supabase/functions/tnb-pages/_shared/legal-pages.test.ts
+
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 20
