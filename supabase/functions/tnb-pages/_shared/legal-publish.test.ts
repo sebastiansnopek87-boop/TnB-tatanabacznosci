@@ -2,7 +2,11 @@ import { legalDigest } from "./legal-approval.ts";
 import { persistLegalPublication, type LegalPublicationStore } from "./legal-publish.ts";
 import type { PageDraft } from "./pages.ts";
 
-function assertEquals(actual: unknown, expected: unknown) {\n  if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error(`Expected ${JSON.stringify(expected)}, received ${JSON.stringify(actual)}`);\n}\n\nconst fields: PageDraft = {
+function assertEquals(actual: unknown, expected: unknown) {
+  if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error(`Expected ${JSON.stringify(expected)}, received ${JSON.stringify(actual)}`);
+}
+
+const fields: PageDraft = {
   slug: "regulamin", title: "Regulamin", intro: "Wprowadzenie",
   sections: [{
     id: "section1", kind: "text", eyebrow: "", layout: "right", display: "full",
