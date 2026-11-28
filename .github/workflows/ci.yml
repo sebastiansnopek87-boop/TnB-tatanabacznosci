@@ -45,6 +45,9 @@ jobs:
       - name: Test library upload policy contracts
         run: deno test supabase/functions/tnb-library-admin/upload-policy.test.ts
 
+      - name: Test library watermark policy contracts
+        run: deno test supabase/functions/tnb-library-admin/watermark-policy.test.ts
+
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 20
