@@ -4,7 +4,7 @@ import {
 } from "./control-center.ts";
 
 Deno.test("control center search strips PostgREST filter syntax", () => {
-  const result = ccSearchParts("  jan,(nowak)%\\\\ \\"test\\"  ");
+  const result = ccSearchParts('  jan,(nowak)%\\\\ "test"  ');
   if (result.safe !== "jan nowak test") throw new Error("unsafe search input was not normalized");
   if (ccFilterValue('a,b\\c"d') !== '"a,b\\\\c\\"d"') throw new Error("filter escaping changed");
 });
