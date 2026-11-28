@@ -1,9 +1,8 @@
-import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { legalDigest } from "./legal-approval.ts";
 import { persistLegalPublication, type LegalPublicationStore } from "./legal-publish.ts";
 import type { PageDraft } from "./pages.ts";
 
-const fields: PageDraft = {
+function assertEquals(actual: unknown, expected: unknown) {\n  if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error(`Expected ${JSON.stringify(expected)}, received ${JSON.stringify(actual)}`);\n}\n\nconst fields: PageDraft = {
   slug: "regulamin", title: "Regulamin", intro: "Wprowadzenie",
   sections: [{
     id: "section1", kind: "text", eyebrow: "", layout: "right", display: "full",
