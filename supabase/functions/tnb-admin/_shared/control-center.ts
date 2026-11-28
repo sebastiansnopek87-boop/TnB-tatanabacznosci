@@ -25,9 +25,10 @@ export function ccAccessPresentation(allowed: boolean, expiresAt: string | null,
     label: allowed && expired ? "Reguła dostępu spełniona — data ważności minęła, wymaga weryfikacji" : allowed ? "aktywny" : "brak",
   };
 }
-export function ccAccountMatches(userId: string | null, email: string | null, users: Array<{ id: string; email: string | null }>) {
-  return users.flatMap((user) => userId === user.id ? [{ userId: user.id, kind: "user_id" as const }]
-    : email && user.email && email.toLowerCase() === user.email.toLowerCase() ? [{ userId: user.id, kind: "email" as const }] : []);
+export type CCAccountMatch = { userId: string; kind: "user_id" | "email" };
+export function ccAccountMatches(userId: string | null, email: string | null, users: Array<{ id: string; email: string | null }>): CCAccountMatch[] {
+  return users.flatMap((user): CCAccountMatch[] => userId === user.id ? [{ userId: user.id, kind: "user_id" }]
+    : email && user.email && email.toLowerCase() === user.email.toLowerCase() ? [{ userId: user.id, kind: "email" }] : []);
 }
 export function ccHistoryPage(order: CCHistoryEvent[], admin: CCHistoryEvent[], offsets: { order: number; admin: number; mail?: number }, mail: CCHistoryEvent[] = []) {
   const all = [...new Map([...order, ...admin, ...mail].map((event) => [event.source + "-" + event.id, event])).values()];
