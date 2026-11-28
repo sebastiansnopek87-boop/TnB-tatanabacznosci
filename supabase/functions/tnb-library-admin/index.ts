@@ -7,8 +7,7 @@ import { COVER_TYPES, FILE_TYPES, createLibraryUploadPath, isAllowedLibraryUploa
 
 const CORS = new Headers({ ...corsHeaders, "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "POST, OPTIONS", "Access-Control-Allow-Headers": "authorization, apikey, x-client-info, content-type, x-supabase-api-version", "Access-Control-Max-Age": "86400", "X-Content-Type-Options": "nosniff" });
 const BUCKET = "library-files";
-const MM = 72 / 25.4;
-const WATERMARK = { sizeMm: 8, rightMm: 4, bottomMm: 3 };
+import { getWatermarkPlacement, isPdfFile, WATERMARK_PRODUCER } from "./watermark-policy.ts";
 const EMAIL = /^[^\s@<>"]+@[^\s@<>]+\.[a-z]{2,}$/i;
 
 class HttpError extends Error { constructor(public status: number, message: string) { super(message); } }
@@ -52,9 +51,8 @@ async function logEvent(s: Db, e: { type: string; actor?: string | null; objectK
   try { await s.from("admin_events").insert({ type: e.type, actor: e.actor ?? null, object_kind: e.objectKind ?? null, object_id: e.objectId ?? null, result: e.result ?? "ok", detail: e.detail?.slice(0, 300) ?? null }); }
   catch (error) { console.error("library admin event log failed", error); }
 }
-function isPdf(bytes: Uint8Array) { return bytes.length > 5 && String.fromCharCode(...bytes.slice(0, 5)) === "%PDF-"; }
 async function watermarkPdf(bytes: Uint8Array) {
-  if (!isPdf(bytes)) throw new HttpError(400, "Plik nie jest prawidłowym dokumentem PDF.");
+  if (!isPdfFile(bytes)) throw new HttpError(400, "Plik nie jest prawidłowym dokumentem PDF.");
   let doc: PDFDocument;
   try { doc = await PDFDocument.load(bytes, { updateMetadata: false }); }
   catch (error) {
@@ -65,13 +63,12 @@ async function watermarkPdf(bytes: Uint8Array) {
   const pages = doc.getPages();
   if (!pages.length) throw new HttpError(400, "PDF nie zawiera żadnych stron.");
   const logo = await doc.embedPng(Uint8Array.from(atob(TNB_LOGO_PNG_BASE64), (c) => c.charCodeAt(0)));
-  const size = WATERMARK.sizeMm * MM;
   for (const page of pages) {
-    const { x, y, width } = page.getCropBox();
-    if (width < 60 * MM) throw new HttpError(400, "Strony są zbyt małe, by bezpiecznie umieścić znak wodny.");
-    page.drawImage(logo, { x: x + width - WATERMARK.rightMm * MM - size, y: y + WATERMARK.bottomMm * MM, width: size, height: size });
+    const placement = getWatermarkPlacement(page.getCropBox());
+    if (!placement) throw new HttpError(400, "Strony są zbyt małe, by bezpiecznie umieścić znak wodny.");
+    page.drawImage(logo, placement);
   }
-  doc.setProducer("TATA NA BACZNOŚCI — znak wodny TNB");
+  doc.setProducer(WATERMARK_PRODUCER);
   return await doc.save();
 }
 async function processPdf(s: Db, itemId: string, input: { originalPath: string; name: string; premarked: boolean }) {
@@ -82,7 +79,7 @@ async function processPdf(s: Db, itemId: string, input: { originalPath: string; 
     const download = await s.storage.from(BUCKET).download(input.originalPath);
     if (download.error || !download.data) throw new HttpError(500, "Nie udało się odczytać oryginału pliku.");
     const bytes = new Uint8Array(await download.data.arrayBuffer());
-    if (!isPdf(bytes)) throw new HttpError(400, "Plik nie jest prawidłowym dokumentem PDF.");
+    if (!isPdfFile(bytes)) throw new HttpError(400, "Plik nie jest prawidłowym dokumentem PDF.");
     const marked = input.premarked ? bytes : await watermarkPdf(bytes);
     const path = "files/" + itemId + "/" + crypto.randomUUID() + "-tnb.pdf";
     const upload = await s.storage.from(BUCKET).upload(path, marked, { contentType: "application/pdf", upsert: false });
