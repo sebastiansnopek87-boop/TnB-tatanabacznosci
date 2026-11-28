@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { corsHeaders as sdkCorsHeaders } from "npm:@supabase/supabase-js@2.117.2/cors";
 import { smtpConfig, verifySmtp } from "../_shared/smtp.ts";
 import { z } from "zod";
+import { CC_SEARCH_LIMIT, CC_HISTORY_SIZE, ccReadState, ccFilterValue, ccSearchParts, ccHasAccess, ccAccessPresentation, ccAccountMatches, ccHistoryPage, type CCHistoryEvent } from "./_shared/control-center.ts";
 
 const CORS = new Headers({
   ...sdkCorsHeaders,
@@ -391,50 +392,11 @@ type CCAuthUser = {
   id: string; email?: string; created_at: string; email_confirmed_at?: string | null;
   user_metadata?: Record<string, unknown>;
 };
-type CCHistoryEvent = {
-  id: string; at: string; source: "order" | "admin" | "mail"; type: string; actor: string | null;
-  objectKind: string; objectId: string; detail: string | null; result: string | null;
-};
+
 
 async function ccRead<T>(query: PromiseLike<{ data: T | null; error: unknown }>): Promise<{ data: T | null; error: unknown }> {
   try { return await query; } catch { return { data: null, error: true }; }
 }
-function ccReadState(error: unknown, count: number, limit: number, incomplete = false) {
-  return { error: error ? "Nie udało się pobrać danych. Spróbuj ponownie." : null, limited: !error && count > limit, incomplete };
-}
-const ccFilterValue = (v: string) => `"${v.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
-function ccSearchParts(query: string) {
-  const safe = query.replace(/[%,()*\\"\r\n]/g, " ").replace(/\s+/g, " ").trim();
-  return { safe, words: safe.split(" ").filter(Boolean) };
-}
-function ccHasAccess(order: { status: string; paid_at: string | null; access_revoked_at: string | null }) {
-  return !!order.paid_at && !order.access_revoked_at && ["paid", "refund_pending", "refunded"].includes(order.status);
-}
-function ccAccessPresentation(allowed: boolean, expiresAt: string | null, now = Date.now()) {
-  const expired = !!expiresAt && new Date(expiresAt).getTime() <= now;
-  return {
-    allowed, expired,
-    label: allowed && expired ? "Reguła dostępu spełniona — data ważności minęła, wymaga weryfikacji" : allowed ? "aktywny" : "brak",
-  };
-}
-function ccAccountMatches(userId: string | null, email: string | null, users: Array<{ id: string; email: string | null }>) {
-  return users.flatMap((user) => userId === user.id ? [{ userId: user.id, kind: "user_id" as const }]
-    : email && user.email && email.toLowerCase() === user.email.toLowerCase() ? [{ userId: user.id, kind: "email" as const }] : []);
-}
-function ccHistoryPage(order: CCHistoryEvent[], admin: CCHistoryEvent[], offsets: { order: number; admin: number; mail?: number }, mail: CCHistoryEvent[] = []) {
-  const all = [...new Map([...order, ...admin, ...mail].map((event) => [event.source + "-" + event.id, event])).values()];
-  const rows = all.sort((a, b) => b.at.localeCompare(a.at) || a.source.localeCompare(b.source) || a.id.localeCompare(b.id)).slice(0, CC_HISTORY_SIZE);
-  return {
-    rows,
-    next: {
-      order: offsets.order + rows.filter((row) => row.source === "order").length,
-      admin: offsets.admin + rows.filter((row) => row.source === "admin").length,
-      mail: (offsets.mail ?? 0) + rows.filter((row) => row.source === "mail").length,
-    },
-    hasMore: all.length > rows.length,
-  };
-}
-
 async function controlCenterSearch(db: Db, query: string) {
   const { safe, words } = ccSearchParts(query);
   if (safe.length < 2) throw new HttpError(400, "Wpisz co najmniej 2 znaki wyszukiwania.");
