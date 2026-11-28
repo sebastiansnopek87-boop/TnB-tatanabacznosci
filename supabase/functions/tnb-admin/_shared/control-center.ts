@@ -12,7 +12,7 @@ export function ccReadState(error: unknown, count: number, limit: number, incomp
 }
 export const ccFilterValue = (v: string) => '"' + v.replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"';
 export function ccSearchParts(query: string) {
-  const safe = query.replace(/[%,()*\\\"\r\n]/g, " ").replace(/\s+/g, " ").trim();
+  const safe = query.replace(/[%,()*\\"\r\n]/g, " ").replace(/\s+/g, " ").trim();
   return { safe, words: safe.split(" ").filter(Boolean) };
 }
 export function ccHasAccess(order: { status: string; paid_at: string | null; access_revoked_at: string | null }) {
