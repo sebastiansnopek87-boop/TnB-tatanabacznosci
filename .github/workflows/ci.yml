@@ -37,7 +37,7 @@ jobs:
         run: deno test --no-check supabase/functions/tnb-pages/_shared/legal-publish.test.ts
 
       - name: Test admin control center read contracts
-        run: deno test --no-check supabase/functions/tnb-admin/_shared/control-center.test.ts
+        run: deno test supabase/functions/tnb-admin/_shared/control-center.test.ts
 
   build:
     runs-on: ubuntu-latest
