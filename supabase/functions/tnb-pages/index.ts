@@ -2,7 +2,8 @@ import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { HOME_KINDS, isSafeHref, normalizeSections, type PageDraft, type PageVersion, type PublicPage } from "./_shared/pages.ts";
 import { assertLegalPublication, isLegalKey, LEGAL_KEYS } from "./_shared/legal-pages.ts";
-import { approvalDetail, legalDigest, legalSnapshot } from "./_shared/legal-approval.ts";
+import { approvalDetail, legalDigest } from "./_shared/legal-approval.ts";
+import { persistLegalPublication } from "./_shared/legal-publish.ts";
 import { TextFormatsSchema } from "./_shared/rich-text.ts";
 import { corsHeaders as supabaseCorsHeaders } from "npm:@supabase/supabase-js@2.117.2/cors";
 
@@ -298,27 +299,28 @@ async function adminPublishDraft(ctx: Context, input: { id: string; legalConfirm
   assertLegalPublication(cur.system_key, row.sections, input.legalConfirmed === true);
   const { id: _id, ...fields } = row;
   if (isLegalKey(cur.system_key)) {
-    const digest = await legalDigest(fields as unknown as PageDraft);
-    if (digest !== input.expectedDigest) throw new ApiError("Treść zmieniła się od zatwierdzenia. Otwórz ponownie okno publikacji i sprawdź aktualną wersję.", 409, "legal_digest_mismatch");
-    const versionId = crypto.randomUUID();
     const publishedAt = new Date().toISOString();
-    const { error: verError } = await ctx.supabaseAdmin.from("site_page_versions").insert({
-      id: versionId, page_id: input.id, kind: "publish",
-      snapshot: { ...legalSnapshot(fields as unknown as PageDraft), _legal: { digest, publishedAt } },
-      created_by: ctx.userId,
+    const result = await persistLegalPublication({
+      pageId: input.id,
+      actorId: ctx.userId,
+      expectedUpdatedAt: cur.updated_at,
+      expectedDigest: input.expectedDigest,
+      fields: fields as unknown as PageDraft,
+      versionId: crypto.randomUUID(),
+      publishedAt,
+    }, {
+      insertVersion: (row) => ctx.supabaseAdmin.from("site_page_versions").insert(row),
+      insertApproval: (row) => ctx.supabaseAdmin.from("admin_events").insert(row),
+      publishPage: (patch, expectedUpdatedAt) => ctx.supabaseAdmin.from("site_pages")
+        .update(patch).eq("id", input.id).eq("updated_at", expectedUpdatedAt).select("id").maybeSingle(),
+      logPublished: (detail) => logEvent(ctx, { type: "page_published", objectKind: "page", objectId: input.id, detail }),
     });
-    if (verError) throw new ApiError("Nie udało się zapisać zatwierdzonej wersji. Dokument nie został opublikowany.", 500, "legal_version_insert_failed");
-    const approval = approvalDetail(versionId, digest);
-    const { error: eventError } = await ctx.supabaseAdmin.from("admin_events").insert({
-      type: "legal_document_approved", actor: ctx.userId, object_kind: "page",
-      object_id: input.id, result: "ok", detail: approval,
-    });
-    if (eventError) throw new ApiError("Nie udało się potwierdzić zatwierdzenia dokumentu. Dokument nie został opublikowany.", 500, "legal_approval_log_failed");
-    const { data: changed, error: updateError } = await ctx.supabaseAdmin.from("site_pages")
-      .update({ ...fields, draft: fields, draft_updated_at: publishedAt, status: "published", published_at: publishedAt })
-      .eq("id", input.id).eq("updated_at", cur.updated_at).select("id").maybeSingle();
-    if (updateError || !changed) throw new ApiError("Dokument zmienił się podczas publikacji lub zapis nie powiódł się. Sprawdź wersję i zatwierdź ją ponownie.", 409, "legal_page_changed");
-    await logEvent(ctx, { type: "page_published", objectKind: "page", objectId: input.id, detail: approval });
+    if (!result.ok) {
+      if (result.reason === "digest_mismatch") throw new ApiError("Treść zmieniła się od zatwierdzenia. Otwórz ponownie okno publikacji i sprawdź aktualną wersję.", 409, "legal_digest_mismatch");
+      if (result.reason === "version_insert_failed") throw new ApiError("Nie udało się zapisać zatwierdzonej wersji. Dokument nie został opublikowany.", 500, "legal_version_insert_failed");
+      if (result.reason === "approval_log_failed") throw new ApiError("Nie udało się potwierdzić zatwierdzenia dokumentu. Dokument nie został opublikowany.", 500, "legal_approval_log_failed");
+      throw new ApiError("Dokument zmienił się podczas publikacji lub zapis nie powiódł się. Sprawdź wersję i zatwierdź ją ponownie.", 409, "legal_page_changed");
+    }
     return { ok: true as const };
   }
   const { count, error: countError } = await ctx.supabaseAdmin.from("site_page_versions").select("id", { count: "exact", head: true }).eq("page_id", input.id);
