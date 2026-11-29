@@ -1,13 +1,12 @@
 import { createClient } from "npm:@supabase/supabase-js@2.117.2";
 import { corsHeaders } from "npm:@supabase/supabase-js@2.117.2/cors";
 import { z } from "npm:zod@3.25.76";
-import { PDFDocument } from "npm:pdf-lib@1.17.1";
-import { TNB_LOGO_PNG_BASE64 } from "./watermark-logo.ts";
 import { COVER_TYPES, FILE_TYPES, createLibraryUploadPath, isAllowedLibraryUploadType, isValidLibraryUploadPath, isValidLibraryUploadSize } from "./upload-policy.ts";
 
 const CORS = new Headers({ ...corsHeaders, "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "POST, OPTIONS", "Access-Control-Allow-Headers": "authorization, apikey, x-client-info, content-type, x-supabase-api-version", "Access-Control-Max-Age": "86400", "X-Content-Type-Options": "nosniff" });
 const BUCKET = "library-files";
-import { getWatermarkPlacement, isPdfFile, WATERMARK_PRODUCER } from "./watermark-policy.ts";
+import { isPdfFile } from "./watermark-policy.ts";
+import { watermarkPdf } from "./watermark-pdf.ts";
 const EMAIL = /^[^\s@<>"]+@[^\s@<>]+\.[a-z]{2,}$/i;
 
 class HttpError extends Error { constructor(public status: number, message: string) { super(message); } }
@@ -50,26 +49,6 @@ async function requireAdmin(s: Db, req: Request) {
 async function logEvent(s: Db, e: { type: string; actor?: string | null; objectKind?: string | null; objectId?: string | null; result?: "ok" | "failed" | "denied"; detail?: string | null }) {
   try { await s.from("admin_events").insert({ type: e.type, actor: e.actor ?? null, object_kind: e.objectKind ?? null, object_id: e.objectId ?? null, result: e.result ?? "ok", detail: e.detail?.slice(0, 300) ?? null }); }
   catch (error) { console.error("library admin event log failed", error); }
-}
-async function watermarkPdf(bytes: Uint8Array) {
-  if (!isPdfFile(bytes)) throw new HttpError(400, "Plik nie jest prawidłowym dokumentem PDF.");
-  let doc: PDFDocument;
-  try { doc = await PDFDocument.load(bytes, { updateMetadata: false }); }
-  catch (error) {
-    const message = error instanceof Error ? error.message : "";
-    if (/encrypt/i.test(message)) throw new HttpError(400, "PDF jest zabezpieczony hasłem lub szyfrowaniem — prześlij wersję bez zabezpieczeń.");
-    throw new HttpError(400, "PDF jest uszkodzony lub w nieobsługiwanym formacie.");
-  }
-  const pages = doc.getPages();
-  if (!pages.length) throw new HttpError(400, "PDF nie zawiera żadnych stron.");
-  const logo = await doc.embedPng(Uint8Array.from(atob(TNB_LOGO_PNG_BASE64), (c) => c.charCodeAt(0)));
-  for (const page of pages) {
-    const placement = getWatermarkPlacement(page.getCropBox());
-    if (!placement) throw new HttpError(400, "Strony są zbyt małe, by bezpiecznie umieścić znak wodny.");
-    page.drawImage(logo, placement);
-  }
-  doc.setProducer(WATERMARK_PRODUCER);
-  return await doc.save();
 }
 async function processPdf(s: Db, itemId: string, input: { originalPath: string; name: string; premarked: boolean }) {
   const now = () => new Date().toISOString();
