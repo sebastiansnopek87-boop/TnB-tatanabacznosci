@@ -3024,6 +3024,14 @@ export type Database = {
           tnb_id: string
         }[]
       }
+      claim_library_delivery_outbox: {
+        Args: { p_limit?: number; p_worker: string }
+        Returns: { attempts: number; event_key: string; id: string; order_id: string }[]
+      }
+      finish_library_delivery_outbox: {
+        Args: { p_error?: string | null; p_id: string; p_safe_to_retry?: boolean; p_status: string }
+        Returns: undefined
+      }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
