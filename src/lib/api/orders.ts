@@ -1,11 +1,11 @@
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 
-type ProviderId = "p24" | "tpay" | "payu";
+type ProviderId = string;
 type PaymentMethod = "bank_transfer" | ProviderId;
 type OrderStatus = "pending" | "paid" | "failed" | "cancelled" | "refund_pending" | "refunded" | "needs_review";
 type ApiError = { message?: unknown };
-type CheckoutProvider = { id: ProviderId; label: string; isDefault: boolean; test: boolean };
+type CheckoutProvider = { id: ProviderId; label: string; isDefault: boolean; test: boolean; methods?: string[]; checkoutMode?: "redirect" | "embedded" };
 type CreateOrderInput = { slug: string; name: string; email: string; phone?: string; method: PaymentMethod; consent: true; idempotencyKey: string };
 type PurchasedMaterial =
   | { error: string }
