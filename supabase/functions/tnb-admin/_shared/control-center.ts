@@ -53,7 +53,7 @@ export function ccHistoryPage(order: CCHistoryEvent[], admin: CCHistoryEvent[], 
   };
 }
 
-export type CCHistoryQueryBuilder = {
+export type CCHistoryQueryBuilder = PromiseLike<{ data: unknown | null; error: unknown }> & {
   select(columns: string): CCHistoryQueryBuilder;
   eq(column: string, value: string): CCHistoryQueryBuilder;
   lte(column: string, value: string): CCHistoryQueryBuilder;
@@ -71,7 +71,7 @@ export type CCHistoryQueryInput = {
 
 // Shared read-only query construction; authorization stays in the Edge handler.
 export function ccHistoryQueries(db: CCHistoryDb, input: CCHistoryQueryInput) {
-  const empty = { data: [], error: null };
+  const empty = Promise.resolve({ data: [], error: null });
   let adminQuery = db.from("admin_events")
     .select("id, created_at, type, actor, object_kind, object_id, result, detail")
     .lte("created_at", input.before);
