@@ -372,8 +372,6 @@ async function listAdminEvents(db: Db, input: z.infer<typeof eventFilter>) {
   };
 }
 
-const CC_SEARCH_LIMIT = 100;
-const CC_HISTORY_SIZE = 30;
 const CC_ORDER_COLS = "id, order_number, created_at, paid_at, delivered_at, status, delivery_status, buyer_email, buyer_name, amount, currency, payment_method, provider, environment, is_test, user_id, access_expires_at, access_revoked_at, item_id, library_items(title, slug)";
 const CC_REQUEST_COLS = "id, item_id, item_title, mode, status, user_id, first_name, last_name, email, downloaded_at, download_count, notification_status, created_at";
 type CCOrderRow = {
