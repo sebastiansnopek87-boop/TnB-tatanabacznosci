@@ -18,6 +18,7 @@ legacy_test_allowlist = {
 # inventory. They are not part of the Vite SPA entry graph.
 retained_legacy = {
     Path("integrations/supabase/auth-middleware.ts"),
+    Path("integrations/supabase/auth-attacher.ts"),
 }
 static_or_dynamic_import = re.compile(
     r"""(?:\bfrom\s*|\bimport\s*(?:\(\s*)?|\brequire\s*\(\s*)["']([^"']+)["']""",
