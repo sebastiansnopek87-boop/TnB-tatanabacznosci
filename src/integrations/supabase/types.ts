@@ -1634,6 +1634,57 @@ export type Database = {
           referencedColumns: ["id"]
         }]
       }
+      library_delivery_outbox: {
+        Row: {
+          attempts: number
+          available_at: string
+          completed_at: string | null
+          created_at: string
+          event_key: string
+          id: string
+          last_error: string | null
+          locked_at: string | null
+          locked_by: string | null
+          order_id: string
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          attempts?: number
+          available_at?: string
+          completed_at?: string | null
+          created_at?: string
+          event_key: string
+          id?: string
+          last_error?: string | null
+          locked_at?: string | null
+          locked_by?: string | null
+          order_id: string
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          attempts?: number
+          available_at?: string
+          completed_at?: string | null
+          created_at?: string
+          event_key?: string
+          id?: string
+          last_error?: string | null
+          locked_at?: string | null
+          locked_by?: string | null
+          order_id?: string
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [{
+          foreignKeyName: "library_delivery_outbox_order_id_fkey"
+          columns: ["order_id"]
+          isOneToOne: false
+          referencedRelation: "library_orders"
+          referencedColumns: ["id"]
+        }]
+      }
       library_items: {
         Row: {
           access: string
