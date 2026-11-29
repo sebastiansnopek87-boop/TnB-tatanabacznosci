@@ -53,6 +53,15 @@ export function ccHistoryPage(order: CCHistoryEvent[], admin: CCHistoryEvent[], 
   };
 }
 
+export type CCHistoryQueryBuilder = {
+  select(columns: string): CCHistoryQueryBuilder;
+  eq(column: string, value: string): CCHistoryQueryBuilder;
+  lte(column: string, value: string): CCHistoryQueryBuilder;
+  order(column: string, options: { ascending: boolean }): CCHistoryQueryBuilder;
+  range(from: number, to: number): CCHistoryQueryBuilder;
+};
+export type CCHistoryDb = { from(table: string): CCHistoryQueryBuilder };
+
 export type CCHistoryQueryInput = {
   kind: "order" | "user" | "library_request" | "actor";
   id: string;
@@ -61,7 +70,7 @@ export type CCHistoryQueryInput = {
 };
 
 // Shared read-only query construction; authorization stays in the Edge handler.
-export function ccHistoryQueries(db: any, input: CCHistoryQueryInput) {
+export function ccHistoryQueries(db: CCHistoryDb, input: CCHistoryQueryInput) {
   const empty = { data: [], error: null };
   let adminQuery = db.from("admin_events")
     .select("id, created_at, type, actor, object_kind, object_id, result, detail")
