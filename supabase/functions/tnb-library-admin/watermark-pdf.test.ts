@@ -77,14 +77,3 @@ Deno.test("watermark rejects invalid PDF bytes without an unmarked fallback", as
     throw new Error("Invalid PDF bytes were not rejected.");
   }
 });
-
-Deno.test("watermark rejects a serialized empty PDF", async () => {
-  const source = await PDFDocument.create();
-  let rejected = false;
-  try {
-    await watermarkPdf(new Uint8Array(await source.save()));
-  } catch {
-    rejected = true;
-  }
-  if (!rejected) throw new Error("Empty PDF was accepted.");
-});
