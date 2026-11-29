@@ -43,11 +43,8 @@ Deno.test("watermark preserves source bytes, page geometry and existing images",
   if (original.some((byte, index) => byte !== originalSnapshot[index])) {
     throw new Error("The original PDF bytes were mutated.");
   }
-  if (marked.every((byte, index) => byte === original[index]) || marked.length !== original.length) {
-    // A valid derivative can have a different length; byte equality is the invariant that matters.
-    if (marked.length === original.length && marked.every((byte, index) => byte === original[index])) {
-      throw new Error("Watermark processor returned the original unmarked PDF.");
-    }
+  if (marked.length === original.length && marked.every((byte, index) => byte === original[index])) {
+    throw new Error("Watermark processor returned the original unmarked PDF.");
   }
   if (markedDocument.getPageCount() !== 2) throw new Error("Page count changed.");
   if (JSON.stringify(markedPages) !== JSON.stringify(sourcePages)) throw new Error("Page dimensions changed.");
