@@ -2,7 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { corsHeaders as sdkCorsHeaders } from "npm:@supabase/supabase-js@2.117.2/cors";
 import { smtpConfig, verifySmtp } from "../_shared/smtp.ts";
 import { z } from "zod";
-import { CC_SEARCH_LIMIT, CC_HISTORY_SIZE, ccReadState, ccFilterValue, ccSearchParts, ccMaterialSearchFilter, ccRequestNameFilter, ccHasAccess, ccAccessPresentation, ccAccountMatches, ccHistoryPage, ccHistoryQueries, type CCHistoryEvent } from "./_shared/control-center.ts";
+import { CC_SEARCH_LIMIT, CC_HISTORY_SIZE, ccReadState, ccFilterValue, ccSearchParts, ccMaterialSearchFilter, ccRequestNameFilter, ccHasAccess, ccAccessPresentation, ccAccountMatches, ccHistoryPage, ccHistoryQueries, type CCHistoryEvent, type CCHistoryDb } from "./_shared/control-center.ts";
 
 const CORS = new Headers({
   ...sdkCorsHeaders,
@@ -515,7 +515,7 @@ type CCHistoryInput = {
 };
 async function controlCenterHistory(db: Db, input: CCHistoryInput) {
   const before = input.before ?? new Date().toISOString();
-  const queries = ccHistoryQueries(db, { ...input, before });
+  const queries = ccHistoryQueries(db as unknown as CCHistoryDb, { ...input, before });
   const [orderRes, adminRes, mailRes] = await Promise.all([
     ccRead(queries.order), ccRead(queries.admin), ccRead(queries.mail),
   ]);
