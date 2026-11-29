@@ -1,6 +1,6 @@
 import {
-  ccAccessPresentation, ccAccountMatches, ccFilterValue, ccMaterialSearchFilter, ccRequestNameFilter, ccHasAccess, ccHistoryPage,
-  ccReadState, ccSearchParts, CC_HISTORY_SIZE, CC_SEARCH_LIMIT, type CCHistoryEvent,
+  ccAccessPresentation, ccAccountMatches, ccFilterValue, ccMaterialSearchFilter, ccRequestNameFilter, ccHasAccess, ccHistoryPage, ccHistoryQueries,
+  ccReadState, ccSearchParts, CC_HISTORY_SIZE, CC_SEARCH_LIMIT, type CCHistoryEvent, type CCHistoryDb,
 } from "./control-center.ts";
 
 Deno.test("control center search strips PostgREST filter syntax", () => {
@@ -68,4 +68,35 @@ Deno.test("search normalization preserves Polish letters while removing filter o
   const result = ccSearchParts('  Łukasz,(Żółć)%\\\\ "test"  ');
   if (result.safe !== "Łukasz Żółć test") throw new Error("Polish search text was not preserved safely");
   if (result.words.join("|") !== "Łukasz|Żółć|test") throw new Error("search word boundaries changed");
+});
+
+Deno.test("history read queries keep exact object scope, fixed boundary and independent cursors", () => {
+  const calls: Array<{ table: string; op: string; args: unknown[] }> = [];
+  const db = { from(table: string) {
+    const query: Record<string, (...args: unknown[]) => unknown> = {};
+    for (const op of ["select", "eq", "lte", "order", "range"]) {
+      query[op] = (...args: unknown[]) => { calls.push({ table, op, args }); return query; };
+    }
+    return query;
+  } };
+  const typedDb = db as unknown as CCHistoryDb;
+  const before = "2026-10-18T18:00:00.000Z";
+  ccHistoryQueries(typedDb, { kind: "order", id: "order-1", before, offsets: { order: 30, admin: 60, mail: 90 } });
+  const has = (table: string, op: string, args: unknown[]) =>
+    calls.some((call) => call.table === table && call.op === op && JSON.stringify(call.args) === JSON.stringify(args));
+  if (!has("library_order_events", "eq", ["order_id", "order-1"])) throw new Error("order history scope changed");
+  if (!has("email_notification_log", "eq", ["related_id", "order-1"])) throw new Error("mail history must use exact related_id");
+  if (!has("email_notification_log", "lte", ["created_at", before])) throw new Error("mail history boundary missing");
+  if (!has("email_notification_log", "range", [90, 90 + CC_HISTORY_SIZE])) throw new Error("mail cursor changed");
+  const selected = calls.find((call) => call.table === "email_notification_log" && call.op === "select")?.args[0];
+  if (typeof selected !== "string" || selected.includes("recipient") || selected.includes("payload")) {
+    throw new Error("mail history exposed recipient or payload fields");
+  }
+  calls.length = 0;
+  ccHistoryQueries(typedDb, { kind: "actor", id: "admin-1", before, offsets: { order: 0, admin: 30, mail: 0 } });
+  if (!has("admin_events", "eq", ["actor", "admin-1"])) throw new Error("actor history scope changed");
+  if (calls.some((call) => call.table === "email_notification_log" || call.table === "library_order_events")) {
+    throw new Error("non-order history queried order or mail events");
+  }
+  if (!has("admin_events", "range", [30, 30 + CC_HISTORY_SIZE])) throw new Error("admin cursor changed");
 });

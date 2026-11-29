@@ -52,3 +52,43 @@ export function ccHistoryPage(order: CCHistoryEvent[], admin: CCHistoryEvent[], 
     hasMore: all.length > rows.length,
   };
 }
+
+export type CCHistoryQueryBuilder = PromiseLike<{ data: unknown | null; error: unknown }> & {
+  select(columns: string): CCHistoryQueryBuilder;
+  eq(column: string, value: string): CCHistoryQueryBuilder;
+  lte(column: string, value: string): CCHistoryQueryBuilder;
+  order(column: string, options: { ascending: boolean }): CCHistoryQueryBuilder;
+  range(from: number, to: number): CCHistoryQueryBuilder;
+};
+export type CCHistoryDb = { from(table: string): CCHistoryQueryBuilder };
+
+export type CCHistoryQueryInput = {
+  kind: "order" | "user" | "library_request" | "actor";
+  id: string;
+  offsets: { order: number; admin: number; mail: number };
+  before: string;
+};
+
+// Shared read-only query construction; authorization stays in the Edge handler.
+export function ccHistoryQueries(db: CCHistoryDb, input: CCHistoryQueryInput) {
+  const empty = Promise.resolve({ data: [], error: null });
+  let adminQuery = db.from("admin_events")
+    .select("id, created_at, type, actor, object_kind, object_id, result, detail")
+    .lte("created_at", input.before);
+  adminQuery = input.kind === "actor"
+    ? adminQuery.eq("actor", input.id)
+    : adminQuery.eq("object_kind", input.kind).eq("object_id", input.id);
+  return {
+    order: input.kind === "order" ? db.from("library_order_events")
+      .select("id, order_id, type, detail, created_at").eq("order_id", input.id)
+      .lte("created_at", input.before).order("created_at", { ascending: false })
+      .order("id", { ascending: true }).range(input.offsets.order, input.offsets.order + CC_HISTORY_SIZE) : empty,
+    admin: adminQuery.order("created_at", { ascending: false }).order("id", { ascending: true })
+      .range(input.offsets.admin, input.offsets.admin + CC_HISTORY_SIZE),
+    mail: input.kind === "order" ? db.from("email_notification_log")
+      .select("id, related_id, kind, template_key, status, reason, mode, created_at")
+      .eq("related_id", input.id).lte("created_at", input.before)
+      .order("created_at", { ascending: false }).order("id", { ascending: true })
+      .range(input.offsets.mail, input.offsets.mail + CC_HISTORY_SIZE) : empty,
+  };
+}
