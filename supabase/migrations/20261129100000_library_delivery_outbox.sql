@@ -181,52 +181,6 @@ AS 'SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = ''TNB_CRON
 REVOKE ALL ON FUNCTION public.get_tnb_cron_secret() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.get_tnb_cron_secret() TO service_role;
 
--- Reuse the existing Vault-managed cron credential and tnb-orders authentication.
-DO $outbox_cron$
-DECLARE
-  existing_job record;
-  cron_secret text;
-BEGIN
-  -- Do not install a cron job that can never authenticate. Configure the
-  -- Vault secret before applying this migration; never embed credentials here.
-  SELECT decrypted_secret INTO cron_secret
-  FROM vault.decrypted_secrets
-  WHERE name = 'TNB_CRON_SECRET'
-  LIMIT 1;
-
-  IF COALESCE(cron_secret, '') = '' THEN
-    RAISE NOTICE 'Vault secret TNB_CRON_SECRET is absent; delivery outbox cron was not scheduled in this environment.';
-    RETURN;
-  END IF;
-
-  FOR existing_job IN SELECT jobid FROM cron.job WHERE jobname = 'tnb-library-delivery-outbox'
-  LOOP
-    PERFORM cron.unschedule(existing_job.jobid);
-  END LOOP;
-
-  PERFORM cron.schedule(
-    'tnb-library-delivery-outbox',
-    '* * * * *',
-    $job$
-      SELECT net.http_post(
-        url := 'https://pmdfiipontreuclfumdh.supabase.co/functions/v1/tnb-orders',
-        headers := jsonb_build_object(
-          'Content-Type', 'application/json',
-          'Authorization', 'Bearer ' || (
-            SELECT decrypted_secret FROM vault.decrypted_secrets
-            WHERE name = 'TNB_CRON_SECRET' LIMIT 1
-          )
-        ),
-        body := jsonb_build_object('action', 'processDeliveryOutbox'),
-        timeout_milliseconds := 110000
-      );
-    $job$
-  );
-
-  -- Keep the schedule dormant until the matching Edge Functions are deployed.
-  UPDATE cron.job
-  SET active = false
-  WHERE jobname = 'tnb-library-delivery-outbox';
-
-END
-$outbox_cron$;
+-- Deliberately do not create or activate a cron job in this migration.
+-- The outbox worker is deployed and verified in a later rollout stage. An
+-- operator schedules it manually only after the Edge Function is live.
