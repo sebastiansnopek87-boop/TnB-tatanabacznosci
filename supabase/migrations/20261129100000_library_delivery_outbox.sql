@@ -228,5 +228,10 @@ BEGIN
     $job$
   );
 
+  -- Keep the schedule dormant until the matching Edge Functions are deployed.
+  UPDATE cron.job
+  SET active = false
+  WHERE jobname = 'tnb-library-delivery-outbox';
+
 END
-$$;
+$;
