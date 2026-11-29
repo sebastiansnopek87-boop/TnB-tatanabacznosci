@@ -2,7 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { corsHeaders as sdkCorsHeaders } from "npm:@supabase/supabase-js@2.117.2/cors";
 import { smtpConfig, verifySmtp } from "../_shared/smtp.ts";
 import { z } from "zod";
-import { CC_SEARCH_LIMIT, CC_HISTORY_SIZE, ccReadState, ccFilterValue, ccSearchParts, ccMaterialSearchFilter, ccRequestNameFilter, ccHasAccess, ccAccessPresentation, ccAccountMatches, ccHistoryPage, type CCHistoryEvent } from "./_shared/control-center.ts";
+import { CC_SEARCH_LIMIT, CC_HISTORY_SIZE, ccReadState, ccFilterValue, ccSearchParts, ccMaterialSearchFilter, ccRequestNameFilter, ccHasAccess, ccAccessPresentation, ccAccountMatches, ccHistoryPage, ccHistoryQueries, type CCHistoryEvent } from "./_shared/control-center.ts";
 
 const CORS = new Headers({
   ...sdkCorsHeaders,
@@ -515,23 +515,9 @@ type CCHistoryInput = {
 };
 async function controlCenterHistory(db: Db, input: CCHistoryInput) {
   const before = input.before ?? new Date().toISOString();
-  const empty = { data: [], error: null };
-  let adminQuery = db.from("admin_events")
-    .select("id, created_at, type, actor, object_kind, object_id, result, detail")
-    .lte("created_at", before);
-  adminQuery = input.kind === "actor"
-    ? adminQuery.eq("actor", input.id)
-    : adminQuery.eq("object_kind", input.kind).eq("object_id", input.id);
+  const queries = ccHistoryQueries(db, { ...input, before });
   const [orderRes, adminRes, mailRes] = await Promise.all([
-    input.kind === "order" ? ccRead(db.from("library_order_events").select("id, order_id, type, detail, created_at")
-      .eq("order_id", input.id).lte("created_at", before).order("created_at", { ascending: false })
-      .order("id", { ascending: true }).range(input.offsets.order, input.offsets.order + CC_HISTORY_SIZE)) : empty,
-    ccRead(adminQuery.order("created_at", { ascending: false }).order("id", { ascending: true })
-      .range(input.offsets.admin, input.offsets.admin + CC_HISTORY_SIZE)),
-    input.kind === "order" ? ccRead(db.from("email_notification_log")
-      .select("id, related_id, kind, template_key, status, reason, mode, created_at")
-      .eq("related_id", input.id).lte("created_at", before).order("created_at", { ascending: false })
-      .order("id", { ascending: true }).range(input.offsets.mail, input.offsets.mail + CC_HISTORY_SIZE)) : empty,
+    ccRead(queries.order), ccRead(queries.admin), ccRead(queries.mail),
   ]);
   if (orderRes.error || adminRes.error || mailRes.error) {
     return { ...ccHistoryPage([], [], input.offsets), error: "Nie udało się pobrać historii. Spróbuj ponownie.", before };
