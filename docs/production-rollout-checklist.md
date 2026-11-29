@@ -31,7 +31,7 @@ Nie obejmuje Pure Life Center.
    - `20261125190000_checkout_idempotency.sql` (już znajduje się w repozytorium, ale wymaga zastosowania na produkcji);
    - `20261129100000_library_delivery_outbox.sql`.
 5. W krótkim, kontrolowanym oknie wdrożyć `tnb-orders` i `tnb-payments` z kompletem plików i właściwym ustawieniem `verify_jwt=false` (zgodnie z obecnymi webhookami i własną autoryzacją funkcji).
-6. Potwierdzić, że harmonogram `tnb-library-delivery-outbox` istnieje, ale pozostaje nieaktywny po migracji. Po wdrożeniu obu Edge Functions i teście autoryzacji aktywować go przez `UPDATE cron.job SET active = true WHERE jobname = 'tnb-library-delivery-outbox';`. Nie ujawniać tokenu cron.
+6. Migracja outbox celowo nie rejestruje harmonogramu. Dopiero po wdrożeniu obu Edge Functions, teście autoryzacji i potwierdzeniu gotowości SMTP operator tworzy harmonogram przez `cron.schedule(...)` z poleceniem `tnb-orders` i sekretem pobieranym z Vault. Nie wpisywać tokenu do repozytorium ani ujawniać go w logach.
 7. Wykonać testy funkcjonalne na sandbox/test:
    - powtórzenie tego samego checkout intent nie tworzy drugiego zamówienia ani drugiej transakcji operatora;
    - różny fingerprint dla tego samego klucza jest odrzucany / kierowany do uzgodnienia;
