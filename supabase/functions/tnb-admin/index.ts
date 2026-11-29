@@ -2,7 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { corsHeaders as sdkCorsHeaders } from "npm:@supabase/supabase-js@2.117.2/cors";
 import { smtpConfig, verifySmtp } from "../_shared/smtp.ts";
 import { z } from "zod";
-import { CC_SEARCH_LIMIT, CC_HISTORY_SIZE, ccReadState, ccFilterValue, ccSearchParts, ccHasAccess, ccAccessPresentation, ccAccountMatches, ccHistoryPage, type CCHistoryEvent } from "./_shared/control-center.ts";
+import { CC_SEARCH_LIMIT, CC_HISTORY_SIZE, ccReadState, ccFilterValue, ccSearchParts, ccMaterialSearchFilter, ccRequestNameFilter, ccHasAccess, ccAccessPresentation, ccAccountMatches, ccHistoryPage, type CCHistoryEvent } from "./_shared/control-center.ts";
 
 const CORS = new Headers({
   ...sdkCorsHeaders,
@@ -372,8 +372,6 @@ async function listAdminEvents(db: Db, input: z.infer<typeof eventFilter>) {
   };
 }
 
-const CC_SEARCH_LIMIT = 100;
-const CC_HISTORY_SIZE = 30;
 const CC_ORDER_COLS = "id, order_number, created_at, paid_at, delivered_at, status, delivery_status, buyer_email, buyer_name, amount, currency, payment_method, provider, environment, is_test, user_id, access_expires_at, access_revoked_at, item_id, library_items(title, slug)";
 const CC_REQUEST_COLS = "id, item_id, item_title, mode, status, user_id, first_name, last_name, email, downloaded_at, download_count, notification_status, created_at";
 type CCOrderRow = {
@@ -405,7 +403,7 @@ async function controlCenterSearch(db: Db, query: string) {
     ccRead(db.from("user_identities").select("user_id, tnb_id").ilike("tnb_id", "%" + safe + "%").limit(CC_SEARCH_LIMIT + 1)),
     ccRead<{ users: CCAuthUser[] }>(db.auth.admin.listUsers({ page: 1, perPage: 1000 })),
     ccRead(db.from("library_items").select("id, slug, title")
-      .or("slug.eq." + ccFilterValue(safe) + ",title.ilike." + ccFilterValue("%" + safe + "%"))
+      .or("slug.eq." + ccMaterialSearchFilter(safe))
       .order("id", { ascending: true }).limit(CC_SEARCH_LIMIT + 1)),
   ]);
   const authUsers: CCAuthUser[] = authResult.error ? [] : authResult.data?.users ?? [];
@@ -422,9 +420,7 @@ async function controlCenterSearch(db: Db, query: string) {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy Supabase result typing; replace with generated database types.
   const itemIds = materials.error ? [] : (materials.data ?? []).slice(0, CC_SEARCH_LIMIT).map((item: any) => item.id);
   const itemFilter = itemIds.length ? ",item_id.in.(" + itemIds.join(",") + ")" : "";
-  const fullName = words.length > 1
-    ? "and(first_name.ilike." + ccFilterValue("%" + words.slice(0, -1).join(" ") + "%") + ",last_name.ilike." + ccFilterValue("%" + words.at(-1) + "%") + ")"
-    : null;
+  const fullName = ccRequestNameFilter(words);
   const [orderSearch, requestSearch] = await Promise.all([
     ccRead(db.from("library_orders").select(CC_ORDER_COLS)
       .or("order_number.ilike." + pattern + ",buyer_email.ilike." + pattern + ",buyer_name.ilike." + pattern + itemFilter)
