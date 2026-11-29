@@ -2,11 +2,11 @@
 
 ## Scope
 
-This change set is intentionally isolated from the React SPA migration PR. The checkout idempotency and transactional delivery-outbox implementation is being developed together on `feat/delivery-outbox-worker`; it must not be deployed until CI, migration replay, and the production configuration checks pass as one compatible unit.
+The React SPA checkout and server-side checkout idempotency are already present on `main`. The delivery outbox is being integrated separately in PR #78 on top of the current `main`. Do not deploy the outbox until CI, migration replay, and production configuration checks pass as one compatible unit.
 
 ## Current verified behavior
 
-- The checkout branch now generates and sends a stable UUID idempotency key, binds it to a SHA-256 fingerprint, and replays the stored redirect URL for a matching completed request.
+- The current React SPA generates and retains a stable UUID idempotency key, the Edge Function binds it to a SHA-256 fingerprint, and the server replays the stored redirect URL for a matching completed request.
 - A unique partial index prevents two orders from claiming the same checkout key. A mismatched fingerprint conflicts; an in-progress or ambiguous provider result is not retried automatically.
 - The `library_orders` paid-transition trigger inserts `order_paid` and the appropriate access-delivery event into `library_delivery_outbox` in the same database transaction as the paid transition. This covers both the payment webhook and administrator confirmation paths.
 - `tnb-orders` is the worker entry point. It claims rows using `FOR UPDATE SKIP LOCKED`, a bounded batch, a five-minute lease, and a maximum of eight attempts.
@@ -24,7 +24,7 @@ The Edge Function validates the UUID and binds it to a canonical request fingerp
 
 ### 2. Database uniqueness and concurrency
 
-Add a nullable UUID `checkout_idempotency_key` and request fingerprint to `library_orders`, with a unique partial index on the key. Null preserves compatibility for historic rows and non-checkout administrative workflows.
+The repository migration `20261125190000_checkout_idempotency.sql` adds a nullable UUID `checkout_idempotency_key` and request fingerprint to `library_orders`, with a unique partial index on the key. It remains unapplied on production until the controlled rollout.
 
 Claim the key with a single database insert/unique constraint before calling a provider. On conflict, load and return the existing order's safe checkout result; never create a second order. A concurrent request that finds an order still being initialized must return a retryable in-progress response, not start another provider transaction.
 
@@ -64,7 +64,7 @@ After payment is confirmed, atomically persist a unique outbox event keyed by or
 1. Implement and test migration locally against a clean database and a snapshot with existing orders.
 2. Implement Edge Function idempotency claim/replay and provider reconciliation.
 3. Implement stable browser checkout key lifecycle and conflict/in-progress UI.
-4. Implemented in the delivery branch: transactional outbox, authenticated worker, safe pre-SMTP retries, and manual review for ambiguous SMTP outcomes.
+4. PR #78 adds the transactional outbox, authenticated worker, safe pre-SMTP retries, and manual review for ambiguous SMTP outcomes.
 5. Run CI and security review; inspect generated Supabase types and migration replay.
 6. Deploy compatible schema first, then Edge Functions, then frontend; verify sandbox end-to-end before enabling live delivery.
 7. Keep rollback compatible with existing orders and never auto-retry an ambiguous provider create call.
