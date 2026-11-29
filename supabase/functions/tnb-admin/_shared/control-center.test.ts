@@ -1,6 +1,6 @@
 import {
   ccAccessPresentation, ccAccountMatches, ccFilterValue, ccMaterialSearchFilter, ccRequestNameFilter, ccHasAccess, ccHistoryPage, ccHistoryQueries,
-  ccReadState, ccSearchParts, CC_HISTORY_SIZE, CC_SEARCH_LIMIT, type CCHistoryEvent,
+  ccReadState, ccSearchParts, CC_HISTORY_SIZE, CC_SEARCH_LIMIT, type CCHistoryEvent, type CCHistoryDb,
 } from "./control-center.ts";
 
 Deno.test("control center search strips PostgREST filter syntax", () => {
@@ -80,7 +80,7 @@ Deno.test("history read queries keep exact object scope, fixed boundary and inde
     return query;
   } };
   const before = "2026-10-18T18:00:00.000Z";
-  ccHistoryQueries(db, { kind: "order", id: "order-1", before, offsets: { order: 30, admin: 60, mail: 90 } });
+  ccHistoryQueries(db as unknown as CCHistoryDb, { kind: "order", id: "order-1", before, offsets: { order: 30, admin: 60, mail: 90 } });
   const has = (table: string, op: string, args: unknown[]) =>
     calls.some((call) => call.table === table && call.op === op && JSON.stringify(call.args) === JSON.stringify(args));
   if (!has("library_order_events", "eq", ["order_id", "order-1"])) throw new Error("order history scope changed");
