@@ -7,7 +7,7 @@ import {
 import {
   approvalDetail,
   legalDigest,
-  legalSnapshot,
+  legalSnapshot,\n  isLegalApprovalVerified,
 } from "./legal-approval.ts";
 import type { PageDraft } from "./pages.ts";
 
@@ -112,4 +112,26 @@ Deno.test("approval audit detail binds a version id to its digest", () => {
   if (detail !== `legal-v1:version-123:${"a".repeat(64)}`) {
     throw new Error("Approval audit detail must include the exact version and digest.");
   }
+});
+
+Deno.test("public legal approval requires the exact version, digest, timestamp, page and actor", async () => {
+  const digest = await legalDigest(draft);
+  const publishedAt = "2026-11-28T12:00:00.000Z";
+  const version = {
+    id: "version-1", created_by: "admin-1",
+    snapshot: { ...legalSnapshot(draft), _legal: { digest, publishedAt } },
+  };
+  const event = {
+    type: "legal_document_approved", actor: "admin-1", object_kind: "page",
+    object_id: "page-1", result: "ok", detail: approvalDetail("version-1", digest),
+  };
+  const base = { pageId: "page-1", page: draft, publishedAt, version, events: [event] };
+  if (!await isLegalApprovalVerified(base)) throw new Error("Exact approval event should verify the publication.");
+  if (await isLegalApprovalVerified({ ...base, events: [] })) throw new Error("Missing audit event must invalidate approval.");
+  if (await isLegalApprovalVerified({ ...base, events: [{ ...event, actor: "other-admin" }] })) throw new Error("Different actor must not verify approval.");
+  if (await isLegalApprovalVerified({ ...base, events: [{ ...event, object_id: "other-page" }] })) throw new Error("Different page must not verify approval.");
+  if (await isLegalApprovalVerified({ ...base, events: [{ ...event, detail: approvalDetail("other-version", digest) }] })) throw new Error("Different version must not verify approval.");
+  if (await isLegalApprovalVerified({ ...base, publishedAt: "2026-11-29T12:00:00.000Z" })) throw new Error("Different publication timestamp must not verify approval.");
+  if (await isLegalApprovalVerified({ ...base, page: { ...draft, intro: "Changed" } })) throw new Error("Changed content must invalidate approval.");
+  if (await isLegalApprovalVerified({ ...base, version: { ...version, created_by: null } })) throw new Error("Version without creator must not verify approval.");
 });
