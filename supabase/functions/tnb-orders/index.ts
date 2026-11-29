@@ -53,6 +53,9 @@ function adminClient() {
   return createClient(url, key, { global: { fetch: createSupabaseFetch(key) }, auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
 }
 type Db = ReturnType<typeof adminClient>;
+function oneRelation<T>(value: T | T[] | null | undefined): T | null {
+  return Array.isArray(value) ? value[0] ?? null : value ?? null;
+}
 type CheckoutProviderRow = {
   id: string; enabled: boolean; is_default: boolean; environment: string;
   merchant_id: string | null; pos_id: string | null; client_id: string | null;
@@ -557,10 +560,13 @@ async function listMyPurchases(db: Db, userId: string, email: string | null) {
   query = email ? query.or("user_id.eq." + userId + ",buyer_email.eq." + email) : query.eq("user_id", userId);
   const { data, error } = await query.order("paid_at", { ascending: false });
   if (error) throw new HttpError(500, "Nie udało się pobrać zakupów.");
-  return (data ?? []).map((order) => ({
-    id: order.id, paid_at: order.paid_at, amount: order.amount, title: order.library_items?.title ?? "",
-    slug: order.library_items?.slug ?? "", token: order.access_token,
-  }));
+  return (data ?? []).map((order) => {
+    const item = oneRelation(order.library_items);
+    return {
+      id: order.id, paid_at: order.paid_at, amount: order.amount, title: item?.title ?? "",
+      slug: item?.slug ?? "", token: order.access_token,
+    };
+  });
 }
 async function adminListOrders(db: Db, input: AdminOrderFilters) {
   let query = db.from("library_orders").select("id, order_number, created_at, paid_at, delivered_at, status, delivery_status, buyer_email, buyer_name, amount, currency, payment_method, provider, environment, is_test, access_revoked_at, library_items!inner(title)")
@@ -573,9 +579,13 @@ async function adminListOrders(db: Db, input: AdminOrderFilters) {
   const { data, error } = await query;
   if (error) throw new HttpError(500, "Nie udało się pobrać zamówień.");
   const search = input.q.toLowerCase();
-  return (data as AdminOrderRow[]).filter((row) => !search ||
-    row.order_number.toLowerCase().includes(search) || row.buyer_email.toLowerCase().includes(search) ||
-    (row.buyer_name ?? "").toLowerCase().includes(search) || (row.library_items?.title ?? "").toLowerCase().includes(search));
+  return (data ?? []).filter((row) => {
+    const item = oneRelation(row.library_items);
+    return !search || row.order_number.toLowerCase().includes(search) ||
+      row.buyer_email.toLowerCase().includes(search) ||
+      (row.buyer_name ?? "").toLowerCase().includes(search) ||
+      (item?.title ?? "").toLowerCase().includes(search);
+  });
 }
 async function adminSalesSummary(db: Db) {
   const { data, error } = await db.from("library_orders")
