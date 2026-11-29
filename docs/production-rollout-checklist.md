@@ -28,8 +28,8 @@ Nie obejmuje Pure Life Center.
 2. Ograniczyć zmiany w panelu zamówień na czas okna wdrożeniowego; nie przyjmować płatności online.
 3. Wykonać świeżą kopię zapasową i odnotować punkt przywracania.
 4. Zastosować obie migracje w kolejności:
-   - `20261118010000_checkout_idempotency.sql`;
-   - `20261119010000_library_delivery_outbox.sql`.
+   - `20261125190000_checkout_idempotency.sql` (już znajduje się w repozytorium, ale wymaga zastosowania na produkcji);
+   - `20261129100000_library_delivery_outbox.sql`.
 5. W krótkim, kontrolowanym oknie wdrożyć `tnb-orders` i `tnb-payments` z kompletem plików i właściwym ustawieniem `verify_jwt=false` (zgodnie z obecnymi webhookami i własną autoryzacją funkcji).
 6. Sprawdzić, że harmonogram `tnb-library-delivery-outbox` istnieje, a wywołanie workera przechodzi autoryzację. Nie ujawniać tokenu cron.
 7. Wykonać testy funkcjonalne na sandbox/test:
