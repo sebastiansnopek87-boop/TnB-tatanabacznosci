@@ -182,7 +182,7 @@ REVOKE ALL ON FUNCTION public.get_tnb_cron_secret() FROM PUBLIC, anon, authentic
 GRANT EXECUTE ON FUNCTION public.get_tnb_cron_secret() TO service_role;
 
 -- Reuse the existing Vault-managed cron credential and tnb-orders authentication.
-DO $$
+DO $outbox_cron$
 DECLARE
   existing_job record;
   cron_secret text;
@@ -229,4 +229,4 @@ BEGIN
   WHERE jobname = 'tnb-library-delivery-outbox';
 
 END
-$;
+$outbox_cron$;
