@@ -11,6 +11,15 @@ export function ccReadState(error: unknown, count: number, limit: number, incomp
   return { error: error ? "Nie udało się pobrać danych. Spróbuj ponownie." : null, limited: !error && count > limit, incomplete };
 }
 export const ccFilterValue = (v: string) => '"' + v.replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"';
+export function ccMaterialSearchFilter(safe: string) {
+  return "slug.eq." + ccFilterValue(safe) + ",title.ilike." + ccFilterValue("%" + safe + "%");
+}
+export function ccRequestNameFilter(words: string[]) {
+  return words.length > 1
+    ? "and(first_name.ilike." + ccFilterValue("%" + words.slice(0, -1).join(" ") + "%")
+      + ",last_name.ilike." + ccFilterValue("%" + words.at(-1) + "%") + ")"
+    : null;
+}
 export function ccSearchParts(query: string) {
   const safe = query.replace(/[%,()*\\"\r\n]/g, " ").replace(/\s+/g, " ").trim();
   return { safe, words: safe.split(" ").filter(Boolean) };
