@@ -1,7 +1,7 @@
 -- pgTAP guardrails for the paid-order delivery outbox.
 -- These tests are read-only against schema metadata and run after a clean migration replay.
 BEGIN;
-SELECT plan(22);
+SELECT plan(25);
 
 SELECT has_table('public', 'library_delivery_outbox', 'delivery outbox table exists');
 SELECT has_column('public', 'library_delivery_outbox', 'event_key', 'outbox event key exists');
@@ -40,6 +40,19 @@ SELECT ok(
 SELECT ok(
   has_function_privilege('service_role', 'public.finish_library_delivery_outbox(uuid,text,text,boolean)', 'EXECUTE'),
   'service_role can finish delivery jobs'
+);
+
+SELECT ok(
+  NOT has_function_privilege('anon', 'public.get_tnb_cron_secret()', 'EXECUTE'),
+  'anon cannot read the cron secret'
+);
+SELECT ok(
+  NOT has_function_privilege('authenticated', 'public.get_tnb_cron_secret()', 'EXECUTE'),
+  'authenticated cannot read the cron secret'
+);
+SELECT ok(
+  has_function_privilege('service_role', 'public.get_tnb_cron_secret()', 'EXECUTE'),
+  'only the backend service role can read the cron secret'
 );
 
 
