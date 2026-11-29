@@ -1,20 +1,20 @@
 # TNB production release runbook
 
-## Release status (2026-11-20)
+## Release status (2026-11-29)
 
-This branch is not approved for production deployment.
+This integration branch is not approved for production deployment.
 
 Verified:
-- GitHub Actions Build passed for the current delivery branch head.
-- The isolated migration replay passed from an empty local Supabase database, including all 68 repository migrations.
-- The branch contains checkout idempotency and transactional delivery-outbox changes.
-- The production Supabase project has not received these migrations or Edge Function changes.
+- CI dla nowej gałęzi integracyjnej jest wymagane przed akceptacją; nie traktuj wcześniejszych wyników PR #16 jako wyniku aktualnego kodu.
+- Migracja outbox ma zostać sprawdzona przez izolowany replay wszystkich migracji i testy pgTAP w PR #78.
+- `main` zawiera już kod checkout idempotency i jego migrację; PR #78 dodaje transakcyjny outbox i integrację workera.
+- Produkcyjny Supabase ma 69 zapisanych migracji; nie ma jeszcze migracji checkout idempotency ani outbox i nie otrzymał nowych wersji Edge Functions.
 - Production payment providers remain disabled / sandbox.
 - Email delivery remains in test/simulated mode; live SMTP and Auth SMTP delivery have not been verified.
 - CyberFolks deployment is configured and target-verified, but deployment is disabled and paused.
-- PR #16 is still a draft and is one commit behind `main`.
+- PR #16 pozostaje starym, konfliktowym szkicem; jego następca PR #78 jest oparty na aktualnym `main`.
 
-Passing a clean migration replay proves that the migration set can build a fresh database. It does not prove that applying it to the existing production database is safe. Production currently has 66 recorded migrations while this branch adds two more.
+Passing a clean migration replay proves that the migration set can build a fresh database. It does not prove that applying it to the existing production database is safe. Produkcja ma obecnie 69 zapisanych migracji. Repozytorium zawiera migrację checkout idempotency `20261125190000_checkout_idempotency.sql`; PR #78 dodaje późniejszą migrację `20261129100000_library_delivery_outbox.sql`. Obie wymagają kontrolowanego zastosowania na produkcji.
 
 ## Hard release gates
 
@@ -24,11 +24,11 @@ Do not publish until every gate below has an explicit PASS:
    - Rebase or otherwise reconcile the feature branch with the latest `main`; do not discard either side's changes.
    - Review the complete PR diff, especially checkout state transitions, provider adapters, outbox worker, SQL SECURITY DEFINER functions, grants, cron scheduling, and webhook authentication.
    - Resolve all review findings and rerun CI on the final commit.
-   - Keep the PR in draft until the review is complete.
+   - Keep PR #78 in draft until the review and CI replay are complete.
 
 2. **Database compatibility**
    - Take and verify a restorable production backup.
-   - Rehearse both new migrations against a sanitized production-like snapshot containing existing orders, notification logs, payment providers, Vault, pg_cron, and pg_net.
+   - Rehearse `20261125190000_checkout_idempotency.sql` and `20261129100000_library_delivery_outbox.sql` against a sanitized production-like snapshot containing existing orders, notification logs, payment providers, Vault, pg_cron, and pg_net.
    - Verify migration history continuity. Never reset migration history or create an artificial baseline.
    - Verify RLS, table privileges, function execute grants, trigger behavior, cron job creation, and rollback/forward-recovery steps.
    - Confirm the cron URL and Vault secret reference target the TNB project only.
