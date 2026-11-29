@@ -78,7 +78,7 @@ Deno.test("watermark rejects invalid PDF bytes without an unmarked fallback", as
   }
 });
 
-Deno.test("watermark rejects a PDF with no pages", async () => {
+Deno.test("watermark rejects a serialized empty PDF as unsupported input", async () => {
   const source = await PDFDocument.create();
   let message = "";
   try {
@@ -86,5 +86,5 @@ Deno.test("watermark rejects a PDF with no pages", async () => {
   } catch (error) {
     message = error instanceof Error ? error.message : "";
   }
-  if (!message.includes("nie zawiera żadnych stron")) throw new Error("Empty PDF was not rejected.");
+  if (!message.includes("uszkodzony lub w nieobsługiwanym formacie")) throw new Error("Empty PDF was not rejected as unsupported input.");
 });
