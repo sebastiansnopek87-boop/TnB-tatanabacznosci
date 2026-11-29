@@ -6,14 +6,14 @@ Nie obejmuje Pure Life Center.
 ## Stan wyjściowy
 
 - Automatyczne wdrażanie CodeMindAI: wstrzymane; nie wznawiać przed zakończeniem testów produkcyjnych.
-- PR #16: `feat/delivery-outbox-worker` -> `main`; pozostaje otwarty i nie scalony.
-- Migracje `20261125190000_checkout_idempotency.sql` i `20261129100000_library_delivery_outbox.sql` są przetestowane na izolowanej, pustej bazie; nie są jeszcze zastosowane na produkcji.
+- PR #16 jest historyczną gałęzią z konfliktem; prace są przenoszone na świeżą gałąź `fix/rebase-delivery-outbox-on-current-main` i PR #78.
+- Migracje `20261125190000_checkout_idempotency.sql` i `20261129100000_library_delivery_outbox.sql` wymagają zielonego replay CI; nie są jeszcze zastosowane na produkcji.
 - Produkcyjne funkcje `tnb-orders` i `tnb-payments` są starszymi wersjami. Muszą zostać wdrożone jako zgodny zestaw.
 - Płatności P24, PayU i Tpay są wyłączone. E-mail działa w trybie testowym.
 
 ## Warunki przed oknem wdrożeniowym
 
-1. PR #16 ma zielone wymagane kontrole CI, aktualny head SHA i brak nierozwiązanych uwag.
+1. PR #78 ma zielone wymagane kontrole CI, aktualny head SHA i brak nierozwiązanych uwag.
 2. Potwierdzono dostęp do kopii zapasowej bazy oraz możliwość jej odtworzenia. Sam fakt istnienia kopii nie wystarcza — sprawdzić datę, zakres i procedurę restore.
 3. Przygotowano komplet plików Edge Functions:
    - `tnb-orders`: `index.ts`, `deno.json`, `providers.ts`, `registry.ts`, `render.ts`;
@@ -27,7 +27,7 @@ Nie obejmuje Pure Life Center.
 1. Wstrzymać automatyczne wdrażanie CodeMindAI i potwierdzić `paused=true`.
 2. Ograniczyć zmiany w panelu zamówień na czas okna wdrożeniowego; nie przyjmować płatności online.
 3. Wykonać świeżą kopię zapasową i odnotować punkt przywracania.
-4. Zastosować obie migracje w kolejności:
+4. Zastosować migracje w kolejności:
    - `20261125190000_checkout_idempotency.sql` (już znajduje się w repozytorium, ale wymaga zastosowania na produkcji);
    - `20261129100000_library_delivery_outbox.sql`.
 5. W krótkim, kontrolowanym oknie wdrożyć `tnb-orders` i `tnb-payments` z kompletem plików i właściwym ustawieniem `verify_jwt=false` (zgodnie z obecnymi webhookami i własną autoryzacją funkcji).
