@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-const sha384 = (value: string) => createHash("sha384").update(value, "utf8").digest("hex");
+export const sha384 = (value: string) => createHash("sha384").update(value, "utf8").digest("hex");
 const md5 = (value: string) => createHash("md5").update(value, "utf8").digest("hex");
 const sha256 = (value: string) => createHash("sha256").update(value, "utf8").digest("hex");
 

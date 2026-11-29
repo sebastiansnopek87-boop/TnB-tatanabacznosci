@@ -30,6 +30,14 @@ jobs:
       - name: Test payment webhook verification guards
         run: deno test --no-check supabase/functions/_shared/payment-webhook.test.ts
 
+      - name: Test checkout idempotency, cron auth and delivery outbox
+        run: deno test --no-check supabase/functions/_shared/checkout-idempotency.test.ts supabase/functions/_shared/cron-auth.test.ts supabase/functions/_shared/delivery-outbox.test.ts
+
+      - name: Type-check payment and order Edge Functions
+        run: |
+          deno check --config supabase/functions/tnb-orders/deno.json supabase/functions/tnb-orders/index.ts
+          deno check --config supabase/functions/tnb-payments/deno.json supabase/functions/tnb-payments/index.ts
+
       - name: Test CMS legal publication contracts
         run: deno test --no-check supabase/functions/tnb-pages/_shared/legal-pages.test.ts
 
