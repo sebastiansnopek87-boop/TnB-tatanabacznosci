@@ -79,8 +79,9 @@ Deno.test("history read queries keep exact object scope, fixed boundary and inde
     }
     return query;
   } };
+  const typedDb = db as unknown as CCHistoryDb;
   const before = "2026-10-18T18:00:00.000Z";
-  ccHistoryQueries(db as unknown as CCHistoryDb, { kind: "order", id: "order-1", before, offsets: { order: 30, admin: 60, mail: 90 } });
+  ccHistoryQueries(typedDb, { kind: "order", id: "order-1", before, offsets: { order: 30, admin: 60, mail: 90 } });
   const has = (table: string, op: string, args: unknown[]) =>
     calls.some((call) => call.table === table && call.op === op && JSON.stringify(call.args) === JSON.stringify(args));
   if (!has("library_order_events", "eq", ["order_id", "order-1"])) throw new Error("order history scope changed");
@@ -92,7 +93,7 @@ Deno.test("history read queries keep exact object scope, fixed boundary and inde
     throw new Error("mail history exposed recipient or payload fields");
   }
   calls.length = 0;
-  ccHistoryQueries(db, { kind: "actor", id: "admin-1", before, offsets: { order: 0, admin: 30, mail: 0 } });
+  ccHistoryQueries(typedDb, { kind: "actor", id: "admin-1", before, offsets: { order: 0, admin: 30, mail: 0 } });
   if (!has("admin_events", "eq", ["actor", "admin-1"])) throw new Error("actor history scope changed");
   if (calls.some((call) => call.table === "email_notification_log" || call.table === "library_order_events")) {
     throw new Error("non-order history queried order or mail events");
