@@ -42,6 +42,9 @@ jobs:
       - name: Test library free delivery policy contracts
         run: deno test supabase/functions/tnb-library-delivery/delivery-policy.test.ts
 
+      - name: Test library delivery token contracts
+        run: deno test supabase/functions/tnb-library-delivery/token.test.ts
+
       - name: Test library upload policy contracts
         run: deno test supabase/functions/tnb-library-admin/upload-policy.test.ts
 

@@ -5,6 +5,7 @@ import { EVENT_MAP, DEFAULT_TEMPLATES } from "./registry.ts";
 import { render, maskSensitive, stripSensitive, type Vars } from "./render.ts";
 import { sendSmtpMail, smtpConfig } from "../_shared/smtp.ts";
 import { FREE_MATERIAL_TTL_HOURS, isBotSubmission, isFreeMaterialTokenExpired, resolveFreeMaterialMode } from "./delivery-policy.ts";
+import { createFreeMaterialToken, hashFreeMaterialToken } from "./token.ts";
 
 const CORS = new Headers({ ...corsHeaders, "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "POST, OPTIONS", "Access-Control-Allow-Headers": "authorization, apikey, x-client-info, content-type, x-supabase-api-version", "Access-Control-Max-Age": "86400", "X-Content-Type-Options": "nosniff" });
 const BUCKET = "library-files";
@@ -53,15 +54,7 @@ async function logEvent(s: Db, e: { type: string; actor?: string | null; objectK
   try { await s.from("admin_events").insert({ type: e.type, actor: e.actor ?? null, object_kind: e.objectKind ?? null, object_id: e.objectId ?? null, result: e.result ?? "ok", detail: e.detail?.slice(0, 300) ?? null }); }
   catch (error) { console.error("library delivery event log failed", error); }
 }
-async function sha256(value: string) {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
-  return Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-function newToken() {
-  const bytes = crypto.getRandomValues(new Uint8Array(32));
-  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-async function hashIp(ip: string | null) { return ip ? sha256("tnb:" + ip) : null; }
+async function hashIp(ip: string | null) { return ip ? hashFreeMaterialToken("tnb:" + ip) : null; }
 async function notificationContext(s: Db) {
   const [{ data: settings }, { data: platform }] = await Promise.all([
     s.from("email_settings").select("*").eq("id", 1).maybeSingle(),
@@ -168,10 +161,10 @@ async function handle(s: Db, req: Request, raw: unknown) {
     }
     const since = new Date(Date.now() - 10 * 60_000).toISOString();
     const { data: recent } = await s.from("library_requests").select("id").eq("item_id", item.id).eq("email", data.email).eq("mode", mode).gte("created_at", since).limit(1).maybeSingle();
-    const token = newToken(), expires = new Date(Date.now() + FREE_MATERIAL_TTL_HOURS[mode] * 3600_000).toISOString();
+    const token = createFreeMaterialToken(), expires = new Date(Date.now() + FREE_MATERIAL_TTL_HOURS[mode] * 3600_000).toISOString();
     if (recent) {
       if (mode === "email") return { mode };
-      const { error } = await s.from("library_requests").update({ token_hash: await sha256(token), token_expires_at: expires, updated_at: new Date().toISOString() }).eq("id", recent.id);
+      const { error } = await s.from("library_requests").update({ token_hash: await hashFreeMaterialToken(token), token_expires_at: expires, updated_at: new Date().toISOString() }).eq("id", recent.id);
       if (error) throw new HttpError(500, "Nie udało się odświeżyć linku pobierania.");
       return { mode, token };
     }
