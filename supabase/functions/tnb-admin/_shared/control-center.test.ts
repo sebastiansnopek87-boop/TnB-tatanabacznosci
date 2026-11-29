@@ -73,7 +73,7 @@ Deno.test("search normalization preserves Polish letters while removing filter o
 Deno.test("history read queries keep exact object scope, fixed boundary and independent cursors", () => {
   const calls: Array<{ table: string; op: string; args: unknown[] }> = [];
   const db = { from(table: string) {
-    const query: Record<string, unknown> = {};
+    const query: Record<string, (...args: unknown[]) => unknown> = {};
     for (const op of ["select", "eq", "lte", "order", "range"]) {
       query[op] = (...args: unknown[]) => { calls.push({ table, op, args }); return query; };
     }
