@@ -182,7 +182,8 @@ BEGIN
   LIMIT 1;
 
   IF COALESCE(cron_secret, '') = '' THEN
-    RAISE EXCEPTION 'Missing Vault secret TNB_CRON_SECRET; configure it before enabling the library delivery outbox cron job';
+    RAISE NOTICE 'Vault secret TNB_CRON_SECRET is absent; delivery outbox cron was not scheduled in this environment.';
+    RETURN;
   END IF;
 
   FOR existing_job IN SELECT jobid FROM cron.job WHERE jobname = 'tnb-library-delivery-outbox'
@@ -208,5 +209,6 @@ BEGIN
       );
     $job$
   );
+
 END
 $$;
