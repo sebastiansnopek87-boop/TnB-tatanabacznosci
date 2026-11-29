@@ -59,6 +59,12 @@ jobs:
       - name: Test library watermark policy contracts
         run: deno test supabase/functions/tnb-library-admin/watermark-policy.test.ts
 
+      - name: Test library PDF watermark integration
+        run: deno test --config supabase/functions/tnb-library-admin/deno.json supabase/functions/tnb-library-admin/watermark-pdf.test.ts
+
+      - name: Type-check library admin Edge Function
+        run: deno check --config supabase/functions/tnb-library-admin/deno.json supabase/functions/tnb-library-admin/index.ts
+
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 20
