@@ -72,6 +72,9 @@ Cron registration and recent run metadata:
 select jobid, jobname, schedule, active
 from cron.job
 where jobname = 'tnb-library-delivery-outbox';
+
+-- Activate only after both matching Edge Functions are deployed and tested.
+-- update cron.job set active = true where jobname = 'tnb-library-delivery-outbox';
 ```
 
 These queries are observational. Run them against the TNB database only.
