@@ -7,7 +7,8 @@ import {
 import {
   approvalDetail,
   legalDigest,
-  legalSnapshot,\n  isLegalApprovalVerified,
+  legalSnapshot,
+  isLegalApprovalVerified,
 } from "./legal-approval.ts";
 import type { PageDraft } from "./pages.ts";
 
