@@ -169,7 +169,7 @@ GRANT EXECUTE ON FUNCTION public.claim_library_delivery_outbox(text, integer) TO
 GRANT EXECUTE ON FUNCTION public.finish_library_delivery_outbox(uuid, text, text, boolean) TO service_role;
 
 -- Reuse the existing Vault-managed cron credential and tnb-orders authentication.
-DO $
+DO $$
 DECLARE
   existing_job record;
   cron_secret text;
