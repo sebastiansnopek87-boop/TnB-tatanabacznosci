@@ -523,17 +523,17 @@ async function controlCenterHistory(db: Db, input: CCHistoryInput) {
     return { ...ccHistoryPage([], [], input.offsets), error: "Nie udało się pobrać historii. Spróbuj ponownie.", before };
   }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy Supabase result typing; replace with generated database types.
-  const orderRows: CCHistoryEvent[] = (orderRes.data ?? []).map((event: any) => ({
+  const orderRows: CCHistoryEvent[] = ((orderRes.data ?? []) as any[]).map((event: any) => ({
     id: event.id, at: event.created_at, source: "order", type: event.type, actor: null,
     objectKind: "order", objectId: event.order_id, detail: event.detail, result: null,
   }));
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy Supabase result typing; replace with generated database types.
-  const adminRows: CCHistoryEvent[] = (adminRes.data ?? []).map((event: any) => ({
+  const adminRows: CCHistoryEvent[] = ((adminRes.data ?? []) as any[]).map((event: any) => ({
     id: event.id, at: event.created_at, source: "admin", type: event.type, actor: event.actor,
     objectKind: event.object_kind ?? "—", objectId: event.object_id ?? "—", detail: event.detail, result: event.result,
   }));
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy Supabase result typing; replace with generated database types.
-  const mailRows: CCHistoryEvent[] = (mailRes.data ?? []).map((event: any) => ({
+  const mailRows: CCHistoryEvent[] = ((mailRes.data ?? []) as any[]).map((event: any) => ({
     id: event.id, at: event.created_at, source: "mail", type: event.template_key ?? event.kind,
     actor: null, objectKind: "order", objectId: event.related_id ?? input.id,
     detail: "Tryb: " + event.mode + (event.reason ? " · " + event.reason : ""),
