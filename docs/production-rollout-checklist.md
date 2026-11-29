@@ -7,7 +7,7 @@ Nie obejmuje Pure Life Center.
 
 - Automatyczne wdrażanie CodeMindAI: wstrzymane; nie wznawiać przed zakończeniem testów produkcyjnych.
 - PR #16: `feat/delivery-outbox-worker` -> `main`; pozostaje otwarty i nie scalony.
-- Migracje `20261118010000_checkout_idempotency.sql` i `20261119010000_library_delivery_outbox.sql` są przetestowane na izolowanej, pustej bazie; nie są jeszcze zastosowane na produkcji.
+- Migracje `20261125190000_checkout_idempotency.sql` i `20261129100000_library_delivery_outbox.sql` są przetestowane na izolowanej, pustej bazie; nie są jeszcze zastosowane na produkcji.
 - Produkcyjne funkcje `tnb-orders` i `tnb-payments` są starszymi wersjami. Muszą zostać wdrożone jako zgodny zestaw.
 - Płatności P24, PayU i Tpay są wyłączone. E-mail działa w trybie testowym.
 
