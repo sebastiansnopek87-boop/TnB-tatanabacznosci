@@ -1,6 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 
-type ProviderId = "p24" | "tpay" | "payu";
+type ProviderId = string;
 type Environment = "sandbox" | "live";
 type ApiError = { message?: unknown };
 type ProviderFields = { key: "merchant_id" | "pos_id" | "client_id"; label: string };
