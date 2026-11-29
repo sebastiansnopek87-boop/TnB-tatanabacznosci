@@ -3,7 +3,7 @@ import { supabase } from "@/integrations/supabase/client";
 type ProviderId = string;
 type Environment = "sandbox" | "live";
 type ApiError = { message?: unknown };
-type ProviderFields = { key: string; label: string };
+type ProviderFields = { key: "merchant_id" | "pos_id" | "client_id"; label: string };
 type ProviderSecret = { name: string; label: string; set: boolean };
 type ProviderRow = {
   id: ProviderId; enabled: boolean; is_default: boolean; environment: Environment;
