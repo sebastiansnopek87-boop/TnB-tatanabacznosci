@@ -31,7 +31,7 @@ Do not publish until every gate below has an explicit PASS:
    - Rehearse `20261125190000_checkout_idempotency.sql` and `20261129100000_library_delivery_outbox.sql` against a sanitized production-like snapshot containing existing orders, notification logs, payment providers, Vault, pg_cron, and pg_net.
    - Verify migration history continuity. Never reset migration history or create an artificial baseline.
    - Verify RLS, table privileges, function execute grants, trigger behavior, cron job creation, and rollback/forward-recovery steps.
-   - Confirm the cron URL and Vault secret reference target the TNB project only. The migration creates the cron job inactive; activate it only after both matching Edge Functions are deployed and cron authentication has been verified.
+   - Confirm the cron URL and Vault secret reference target the TNB project only. The outbox migration deliberately does not create a cron job. Register it manually only after both matching Edge Functions are deployed and cron authentication has been verified.
 
 3. **Edge Functions**
    - Produce and review deployed-source diffs for every function affected by the release.
