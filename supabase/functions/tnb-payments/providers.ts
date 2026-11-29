@@ -3,7 +3,7 @@
 // Secrets come from server env only; non-secret identifiers from payment_providers.
 import { Buffer } from "node:buffer";
 import { p24VerificationSucceeded, tpayTransactionReference } from "../_shared/payment-webhook.ts";
-import { p24NotifySign, p24RegisterSign, payuCheckSignature, safeEq, tpayMd5 } from "./signatures.ts";
+import { p24NotifySign, p24RegisterSign, payuCheckSignature, safeEq, sha384, tpayMd5 } from "./signatures.ts";
 export { p24NotifySign, p24RegisterSign, payuCheckSignature, tpayMd5 } from "./signatures.ts";
 
 export type ProviderId = "p24" | "tpay" | "payu";
