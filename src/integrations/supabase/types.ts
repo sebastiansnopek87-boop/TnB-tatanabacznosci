@@ -3032,6 +3032,7 @@ export type Database = {
         Args: { p_error?: string | null; p_id: string; p_safe_to_retry?: boolean; p_status: string }
         Returns: undefined
       }
+      get_tnb_cron_secret: { Args: never; Returns: string }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
