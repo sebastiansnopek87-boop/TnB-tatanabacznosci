@@ -2,7 +2,7 @@
 
 This guide applies only to the TNB project. It is an operator procedure for the
 transactional queue introduced by
-`20261119010000_library_delivery_outbox.sql`.
+`20261129100000_library_delivery_outbox.sql`.
 
 ## Event model
 
