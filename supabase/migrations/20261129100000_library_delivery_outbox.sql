@@ -168,6 +168,24 @@ REVOKE ALL ON FUNCTION public.finish_library_delivery_outbox(uuid, text, text, b
 GRANT EXECUTE ON FUNCTION public.claim_library_delivery_outbox(text, integer) TO service_role;
 GRANT EXECUTE ON FUNCTION public.finish_library_delivery_outbox(uuid, text, text, boolean) TO service_role;
 
+-- Edge Functions use the service role to read the cron credential without
+-- exposing Vault contents to browser roles or embedding secrets in SQL.
+CREATE OR REPLACE FUNCTION public.get_tnb_cron_secret()
+RETURNS text
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $
+  SELECT decrypted_secret
+  FROM vault.decrypted_secrets
+  WHERE name = 'TNB_CRON_SECRET'
+  LIMIT 1;
+$;
+
+REVOKE ALL ON FUNCTION public.get_tnb_cron_secret() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.get_tnb_cron_secret() TO service_role;
+
 -- Reuse the existing Vault-managed cron credential and tnb-orders authentication.
 DO $$
 DECLARE
