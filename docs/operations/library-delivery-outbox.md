@@ -74,7 +74,15 @@ from cron.job
 where jobname = 'tnb-library-delivery-outbox';
 
 -- Activate only after both matching Edge Functions are deployed and tested.
--- update cron.job set active = true where jobname = 'tnb-library-delivery-outbox';
+-- Harmonogram utwórz ręcznie dopiero po wdrożeniu i przetestowaniu Edge Function:
+-- SELECT cron.schedule('tnb-library-delivery-outbox', '* * * * *',
+--   $SELECT net.http_post(
+--     url := 'https://pmdfiipontreuclfumdh.supabase.co/functions/v1/tnb-orders',
+--     headers := jsonb_build_object('Content-Type','application/json',
+--       'Authorization','Bearer ' || (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name='TNB_CRON_SECRET' LIMIT 1)),
+--     body := jsonb_build_object('action','processDeliveryOutbox'),
+--     timeout_milliseconds := 110000
+--   );$);
 ```
 
 These queries are observational. Run them against the TNB database only.
