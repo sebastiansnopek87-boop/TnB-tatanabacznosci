@@ -176,12 +176,7 @@ LANGUAGE sql
 STABLE
 SECURITY DEFINER
 SET search_path = ''
-AS $
-  SELECT decrypted_secret
-  FROM vault.decrypted_secrets
-  WHERE name = 'TNB_CRON_SECRET'
-  LIMIT 1;
-$;
+AS 'SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = ''TNB_CRON_SECRET'' LIMIT 1;';
 
 REVOKE ALL ON FUNCTION public.get_tnb_cron_secret() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.get_tnb_cron_secret() TO service_role;
