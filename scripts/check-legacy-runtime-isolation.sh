@@ -8,7 +8,7 @@ import re
 
 root = Path("src")
 legacy_suffixes = (".functions.ts", ".server.ts")
-forbidden_import = re.compile(r"""(?:\.functions|\.server)$|@tanstack/react-start""")
+forbidden_import = re.compile(r"""(?:\.functions|\.server)$|@tanstack/react-start|auth-(?:middleware|attacher)$""")
 server_only = re.compile(r"""\b(?:client\.server|supabaseAdmin|SUPABASE_SERVICE_ROLE_KEY)\b""")
 static_or_dynamic_import = re.compile(
     r"""(?:\bfrom\s*|\bimport\s*(?:\(\s*)?|\brequire\s*\(\s*)["']([^"']+)["']""",
