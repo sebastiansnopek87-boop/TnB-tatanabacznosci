@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { invoke, getSession } = vi.hoisted(() => ({
@@ -57,20 +57,26 @@ beforeEach(() => {
 });
 
 describe("orders and payments SPA adapter contracts", () => {
-  it("keeps every order action in the legacy contract and Edge Function", () => {
-    const legacy = readFileSync(new URL("./orders.functions.ts", import.meta.url), "utf8");
+  it("removes migrated TanStack Start order and payment handlers", () => {
+    for (const path of [
+      "./orders.functions.ts",
+      "./orders.server.ts",
+      "./payments.functions.ts",
+      "./payments/providers.server.ts",
+    ]) {
+      expect(existsSync(new URL(path, import.meta.url))).toBe(false);
+    }
+  });
+  it("keeps every order action in the Edge Function", () => {
     const edge = readFileSync(new URL("../../supabase/functions/tnb-orders/index.ts", import.meta.url), "utf8");
     for (const action of orderActions) {
-      expect(legacy).toContain("export const " + action + " =");
       expect(edge).toContain('case "' + action + '":');
     }
   });
 
-  it("keeps every payment administration action in the legacy contract and Edge Function", () => {
-    const legacy = readFileSync(new URL("./payments.functions.ts", import.meta.url), "utf8");
+  it("keeps every payment administration action in the Edge Function", () => {
     const edge = readFileSync(new URL("../../supabase/functions/tnb-payments/index.ts", import.meta.url), "utf8");
     for (const action of paymentActions) {
-      expect(legacy).toContain("export const " + action + " =");
       expect(edge).toContain('case "' + action + '":');
     }
   });
