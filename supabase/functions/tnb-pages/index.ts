@@ -289,8 +289,8 @@ async function adminSaveDraft(ctx: Context, input: { id: string; draft: z.infer<
   const result = await savePageDraft({
     pageId: input.id, actorId: ctx.userId, draft: input.draft, savedAt: now, saveVersion: input.version,
   }, {
-    insertVersion: (row) => ctx.supabaseAdmin.from("site_page_versions").insert(row),
-    updateDraft: (pageId, draft, savedAt) => ctx.supabaseAdmin.from("site_pages")
+    insertVersion: async (row) => await ctx.supabaseAdmin.from("site_page_versions").insert(row),
+    updateDraft: async (pageId, draft, savedAt) => await ctx.supabaseAdmin.from("site_pages")
       .update({ draft, draft_updated_at: savedAt }).eq("id", pageId),
   });
   if (!result.ok) {
@@ -352,7 +352,7 @@ async function adminPublishDraft(ctx: Context, input: { id: string; legalConfirm
 async function adminListVersions(ctx: Context, id: string): Promise<PageVersion[]> {
   await requireAdmin(ctx);
   const result = await listPageVersions(id, {
-    listVersions: (pageId, limit) => ctx.supabaseAdmin.from("site_page_versions")
+    listVersions: async (pageId, limit) => await ctx.supabaseAdmin.from("site_page_versions")
       .select("id, kind, created_at, snapshot").eq("page_id", pageId)
       .order("created_at", { ascending: false }).limit(limit),
   });
@@ -364,7 +364,7 @@ async function adminRestoreVersion(ctx: Context, input: { id: string; versionId:
   const result = await restorePageDraft({
     pageId: input.id, versionId: input.versionId, actorId: ctx.userId, restoredAt: new Date().toISOString(),
   }, {
-    findVersion: (pageId, versionId) => ctx.supabaseAdmin.from("site_page_versions")
+    findVersion: async (pageId, versionId) => await ctx.supabaseAdmin.from("site_page_versions")
       .select("snapshot").eq("id", versionId).eq("page_id", pageId).maybeSingle(),
     insertVersion: (row) => ctx.supabaseAdmin.from("site_page_versions").insert(row),
     updateDraft: (pageId, draft, restoredAt) => ctx.supabaseAdmin.from("site_pages")
