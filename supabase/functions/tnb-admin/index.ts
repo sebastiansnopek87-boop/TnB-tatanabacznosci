@@ -403,7 +403,7 @@ async function controlCenterSearch(db: Db, query: string) {
     ccRead(db.from("user_identities").select("user_id, tnb_id").ilike("tnb_id", "%" + safe + "%").limit(CC_SEARCH_LIMIT + 1)),
     ccRead<{ users: CCAuthUser[] }>(db.auth.admin.listUsers({ page: 1, perPage: 1000 })),
     ccRead(db.from("library_items").select("id, slug, title")
-      .or("slug.eq." + ccMaterialSearchFilter(safe))
+      .or(ccMaterialSearchFilter(safe))
       .order("id", { ascending: true }).limit(CC_SEARCH_LIMIT + 1)),
   ]);
   const authUsers: CCAuthUser[] = authResult.error ? [] : authResult.data?.users ?? [];
