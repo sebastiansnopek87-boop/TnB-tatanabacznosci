@@ -54,10 +54,7 @@ function createDb(input: {
         },
         contains: (_key: string, value: any) => {
           calls.push(table + ".contains");
-          rows = rows.filter((row) =>
-            row.snapshot?._legal?.digest === value._legal.digest &&
-            row.snapshot?._legal?.publishedAt === value._legal.publishedAt
-          );
+          rows = rows.filter((row) => row.snapshot?._legal?.digest === value._legal.digest);
           return query;
         },
         limit: (value: number) => { limit = value; return query; },
