@@ -59,7 +59,8 @@ export function ccAccountMatches(userId: string | null, email: string | null, us
 }
 export function ccHistoryPage(order: CCHistoryEvent[], admin: CCHistoryEvent[], offsets: { order: number; admin: number; mail?: number }, mail: CCHistoryEvent[] = []) {
   const all = [...new Map([...order, ...admin, ...mail].map((event) => [event.source + "-" + event.id, event])).values()];
-  const rows = all.sort((a, b) => b.at.localeCompare(a.at) || a.source.localeCompare(b.source) || a.id.localeCompare(b.id)).slice(0, CC_HISTORY_SIZE);
+  const sourceOrder = { admin: 0, order: 1, mail: 2 } as const;
+  const rows = all.sort((a, b) => b.at.localeCompare(a.at) || sourceOrder[a.source] - sourceOrder[b.source] || a.id.localeCompare(b.id)).slice(0, CC_HISTORY_SIZE);
   return {
     rows,
     next: {
