@@ -1,6 +1,6 @@
 import {
   ccAccessPresentation, ccAccountMatches, ccFilterValue, ccMaterialSearchFilter, ccRequestNameFilter, ccHasAccess, ccHistoryPage, ccHistoryQueries,
-  ccReadState, ccSearchParts, CC_HISTORY_SIZE, CC_SEARCH_LIMIT, type CCHistoryEvent, type CCHistoryDb,
+  ccReadState, ccSearchParts, ccMaterialSearchQuery, ccMaterialSearchFilter, CC_HISTORY_SIZE, CC_SEARCH_LIMIT, type CCHistoryEvent, type CCHistoryDb, type CCMaterialSearchDb,
 } from "./control-center.ts";
 
 Deno.test("control center search strips PostgREST filter syntax", () => {
@@ -99,4 +99,32 @@ Deno.test("history read queries keep exact object scope, fixed boundary and inde
     throw new Error("non-order history queried order or mail events");
   }
   if (!has("admin_events", "range", [30, 30 + CC_HISTORY_SIZE])) throw new Error("admin cursor changed");
+});
+
+
+Deno.test("material search query passes the complete OR filter unchanged", async () => {
+  const calls: Array<{ table: string; op: string; args: unknown[] }> = [];
+  const db = {
+    from(table: string) {
+      const query: Record<string, (...args: unknown[]) => unknown> & { then?: (resolve: (value: unknown) => unknown) => unknown } = {};
+      for (const op of ["select", "or", "order", "limit"]) {
+        query[op] = (...args: unknown[]) => { calls.push({ table, op, args }); return query; };
+      }
+      query.then = (resolve) => Promise.resolve({ data: [], error: null }).then(resolve);
+      return query as unknown as import("./control-center.ts").CCMaterialSearchQuery;
+    },
+  };
+  const safe = "test-zakupu-etap-21";
+  await ccMaterialSearchQuery(db as unknown as CCMaterialSearchDb, safe);
+  const filter = ccMaterialSearchFilter(safe);
+  const orCall = calls.find((call) => call.op === "or");
+  if (orCall?.table !== "library_items" || orCall.args[0] !== filter) {
+    throw new Error("Material search query must pass the complete filter without a duplicated prefix");
+  }
+  if (filter !== 'slug.eq."test-zakupu-etap-21",title.ilike."%test-zakupu-etap-21%"') {
+    throw new Error("Material search filter no longer supports exact slug and partial title matching");
+  }
+  if (!calls.some((call) => call.op === "limit" && call.args[0] === CC_SEARCH_LIMIT + 1)) {
+    throw new Error("Material search limit contract changed");
+  }
 });
