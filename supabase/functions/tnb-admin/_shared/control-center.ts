@@ -15,7 +15,8 @@ export function ccMaterialSearchFilter(safe: string) {
   return "slug.eq." + ccFilterValue(safe) + ",title.ilike." + ccFilterValue("%" + safe + "%");
 }
 
-export type CCMaterialSearchQuery = PromiseLike<{ data: unknown | null; error: unknown }> & {
+export type CCMaterialSearchRow = { id: string; slug: string; title: string };
+export type CCMaterialSearchQuery = PromiseLike<{ data: CCMaterialSearchRow[] | null; error: unknown }> & {
   select(columns: string): CCMaterialSearchQuery;
   or(filters: string): CCMaterialSearchQuery;
   order(column: string, options: { ascending: boolean }): CCMaterialSearchQuery;
