@@ -40,7 +40,7 @@ function createDb(input: {
     from(table: string) {
       let rows = [...(tables[table] ?? [])];
       let limit = Number.POSITIVE_INFINITY;
-      const query: Record<string, (...args: any[]) => any> = {
+      const query: Record<string, (...args: unknown[]) => unknown> = {
         select: (...args: unknown[]) => { calls.push(table + ".select"); return query; },
         eq: (key: string, value: unknown) => {
           calls.push(table + ".eq:" + key);
@@ -52,7 +52,7 @@ function createDb(input: {
           rows = rows.filter((row) => row[key] === value);
           return query;
         },
-        contains: (_key: string, value: any) => {
+        contains: (_key: string, value: { _legal: { digest: string } }) => {
           calls.push(table + ".contains");
           rows = rows.filter((row) => row.snapshot?._legal?.digest === value._legal.digest);
           return query;
