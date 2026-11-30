@@ -29,6 +29,7 @@ type CCAuthUser = {
 async function ccRead<T>(query: PromiseLike<{ data: T | null; error: unknown }>): Promise<{ data: T | null; error: unknown }> {
   try { return await query; } catch { return { data: null, error: true }; }
 }
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- Supabase client is injected at the HTTP boundary.
 export async function controlCenterSearch(db: any, query: string, invalidQuery: () => Error = () => new Error("Wpisz co najmniej 2 znaki wyszukiwania.")) {
   const { safe, words } = ccSearchParts(query);
   if (safe.length < 2) throw invalidQuery();
@@ -145,6 +146,7 @@ type CCHistoryInput = {
   offsets: { order: number; admin: number; mail: number };
   before?: string;
 };
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- Supabase client is injected at the HTTP boundary.
 export async function controlCenterHistory(db: any, input: CCHistoryInput) {
   const before = input.before ?? new Date().toISOString();
   const queries = ccHistoryQueries(db as unknown as CCHistoryDb, { ...input, before });
