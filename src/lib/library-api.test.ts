@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const invoke = vi.hoisted(() => vi.fn());
@@ -53,13 +53,21 @@ beforeEach(() => {
 });
 
 describe("library SPA adapter contracts", () => {
+  it("removes migrated TanStack Start library handlers and PDF helpers", () => {
+    for (const path of [
+      "./library.functions.ts",
+      "./library-delivery.functions.ts",
+      "./library/pdf.server.ts",
+      "./library/watermark.server.ts",
+      "./library/watermark-logo.server.ts",
+    ]) {
+      expect(existsSync(new URL(path, import.meta.url))).toBe(false);
+    }
+  });
   it("keeps every admin action in the legacy exports and the Edge Function", () => {
-    const legacy = readFileSync(new URL("./library.functions.ts", import.meta.url), "utf8");
     const edge = readFileSync(new URL("../../supabase/functions/tnb-library-admin/index.ts", import.meta.url), "utf8");
 
     for (const action of adminActions) {
-      if (action === "adminCreateLibraryUpload" || action === "adminFinalizeLibraryUpload") expect(legacy).toContain("export const adminUploadLibraryFile =");
-      else expect(legacy).toContain("export const " + action + " =");
       expect(edge).toContain('input.action === "' + action + '"');
     }
   });
@@ -82,11 +90,9 @@ describe("library SPA adapter contracts", () => {
   });
 
   it("keeps every free-delivery action in the legacy exports and the Edge Function", () => {
-    const legacy = readFileSync(new URL("./library-delivery.functions.ts", import.meta.url), "utf8");
     const edge = readFileSync(new URL("../../supabase/functions/tnb-library-delivery/index.ts", import.meta.url), "utf8");
 
     for (const action of deliveryActions) {
-      expect(legacy).toContain("export const " + action + " =");
       expect(edge).toContain('action: z.literal("' + action + '")');
       if (action === "requestFreeMaterial" || action === "redeemFreeMaterial") {
         expect(edge).toContain('if (input.action === "' + action + '")');
@@ -138,19 +144,16 @@ describe("library SPA adapter contracts", () => {
     expect(redeem).not.toContain("input.data.itemId");
   });
 
-  it("uses the exact owner-supplied logo bytes in the legacy helper and Edge Function", () => {
-    const legacy = readFileSync(new URL("./library/watermark-logo.server.ts", import.meta.url), "utf8");
+  it("keeps the TNB watermark logo as a PNG asset in the Edge runtime", () => {
     const edge = readFileSync(new URL("../../supabase/functions/tnb-library-admin/watermark-logo.ts", import.meta.url), "utf8");
-    const extract = (source: string) => source.match(/TNB_LOGO_PNG_BASE64\s*=\s*["']([^"']+)["']/)?.[1] ?? null;
-    expect(extract(edge)).not.toBeNull();
-    expect(extract(edge)).toBe(extract(legacy));
+    const encoded = edge.match(/TNB_LOGO_PNG_BASE64\\s*=\\s*["']([^"']+)["']/)?.[1] ?? null;
+    expect(encoded).not.toBeNull();
+    expect(encoded).toMatch(/^iVBORw0KGgo/);
   });
 
-  it("uses one shared PDF watermark policy in the legacy helper and Edge Function", () => {
-    const legacy = readFileSync(new URL("./library/watermark.server.ts", import.meta.url), "utf8");
+  it("uses the shared PDF watermark policy in the Edge Function", () => {
     const edge = readFileSync(new URL("../../supabase/functions/tnb-library-admin/index.ts", import.meta.url), "utf8");
     const policy = readFileSync(new URL("../../supabase/functions/tnb-library-admin/watermark-policy.ts", import.meta.url), "utf8");
-    expect(legacy).toContain('from "../../../supabase/functions/tnb-library-admin/watermark-policy.ts"');
     expect(edge).toContain('from "./watermark-policy.ts"');
     expect(policy).toContain("sizeMm: 8, rightMm: 4, bottomMm: 3");
     expect(policy).toContain('TATA NA BACZNOŚCI — znak wodny TNB');
@@ -193,13 +196,11 @@ describe("library SPA adapter contracts", () => {
     expect(process).toContain('input.premarked ? bytes : await watermarkPdf(bytes)');
   });
 
-  it("keeps supported image MIME types identical between legacy upload and the shared Edge policy", () => {
-    const legacy = readFileSync(new URL("./library.functions.ts", import.meta.url), "utf8");
+  it("keeps supported image MIME types in the shared Edge upload policy", () => {
     const edge = readFileSync(new URL("../../supabase/functions/tnb-library-admin/index.ts", import.meta.url), "utf8");
     const policy = readFileSync(new URL("../../supabase/functions/tnb-library-admin/upload-policy.ts", import.meta.url), "utf8");
     expect(edge).toContain('./upload-policy.ts');
     for (const type of ["image/jpeg", "image/png", "image/webp"]) {
-      expect(legacy).toContain('"'+type+'"');
       expect(policy).toContain('"'+type+'"');
     }
   });
