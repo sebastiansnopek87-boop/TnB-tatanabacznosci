@@ -59,6 +59,9 @@ jobs:
       - name: Test admin control center read contracts
         run: deno test supabase/functions/tnb-admin/_shared/control-center.test.ts
 
+      - name: Test admin control center read orchestration
+        run: deno test --no-check supabase/functions/tnb-admin/_shared/control-center-read.test.ts
+
       - name: Type-check admin Edge Function
         run: deno check --config supabase/functions/tnb-admin/deno.json supabase/functions/tnb-admin/index.ts
 
