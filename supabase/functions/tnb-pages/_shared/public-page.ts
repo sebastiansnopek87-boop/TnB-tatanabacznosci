@@ -35,11 +35,11 @@ export async function getPublicPage(db: any, input: { key?: string; slug?: strin
 
   let approved = false;
   if (!versionError) for (const version of versions ?? []) {
-    const { data: events } = await db.from("admin_events").select("type, actor, object_kind, object_id, result, detail")
+    const { data: events, error: eventError } = await db.from("admin_events").select("type, actor, object_kind, object_id, result, detail")
       .eq("type", "legal_document_approved").eq("object_kind", "page")
       .eq("object_id", row.id).eq("actor", version.created_by ?? "").eq("result", "ok")
       .eq("detail", approvalDetail(version.id, digest)).limit(1);
-    if (await isLegalApprovalVerified({
+    if (!eventError && await isLegalApprovalVerified({
       pageId: row.id, page: page as unknown as PageDraft, publishedAt,
       version, events: events ?? [],
     })) {
