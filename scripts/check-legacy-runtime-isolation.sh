@@ -7,10 +7,9 @@ import re
 
 root = Path("src")
 legacy_suffixes = (".functions.ts", ".server.ts")
-# Only these two integration suites still exercise Start handlers behind mocks.
-# Watermark preservation coverage now runs against the Edge Function implementation.
+# The remaining Legal CMS suite still exercises Start handlers behind mocks.
+# Control Center and watermark integration coverage now runs against Edge Functions.
 legacy_test_allowlist = {
-    Path("lib/control-center-360.test.ts"),
     Path("lib/legal-pages.test.ts"),
 }
 # These generated TanStack middleware files are retained only as migration
