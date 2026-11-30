@@ -1,6 +1,6 @@
 import {
   ccAccessPresentation, ccAccountMatches, ccFilterValue, ccMaterialSearchFilter, ccRequestNameFilter, ccHasAccess, ccHistoryPage, ccHistoryQueries,
-  ccReadState, ccSearchParts, ccMaterialSearchQuery, ccMaterialSearchFilter, CC_HISTORY_SIZE, CC_SEARCH_LIMIT, type CCHistoryEvent, type CCHistoryDb, type CCMaterialSearchDb,
+  ccReadState, ccSearchParts, ccMaterialSearchQuery, CC_HISTORY_SIZE, CC_SEARCH_LIMIT, type CCHistoryEvent, type CCHistoryDb, type CCMaterialSearchDb,
 } from "./control-center.ts";
 
 Deno.test("control center search strips PostgREST filter syntax", () => {
