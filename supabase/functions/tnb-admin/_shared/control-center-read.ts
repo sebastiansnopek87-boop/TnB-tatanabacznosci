@@ -1,6 +1,6 @@
 import {
   CC_SEARCH_LIMIT, ccReadState, ccFilterValue, ccSearchParts, ccMaterialSearchQuery,
-  type CCMaterialSearchDb, ccRequestNameFilter, ccHasAccess, ccAccessPresentation,
+  type CCMaterialSearchDb, type CCMaterialSearchRow, ccRequestNameFilter, ccHasAccess, ccAccessPresentation,
   ccAccountMatches, ccHistoryPage, ccHistoryQueries, type CCHistoryEvent, type CCHistoryDb,
 } from "./control-center.ts";
 
@@ -35,9 +35,9 @@ export async function controlCenterSearch(db: any, query: string, invalidQuery: 
   if (safe.length < 2) throw invalidQuery();
   const pattern = ccFilterValue("%" + safe + "%");
   const [identSearch, authResult, materials] = await Promise.all([
-    ccRead(db.from("user_identities").select("user_id, tnb_id").ilike("tnb_id", "%" + safe + "%").limit(CC_SEARCH_LIMIT + 1)),
+    ccRead<Array<{ user_id: string; tnb_id: string | null }>>(db.from("user_identities").select("user_id, tnb_id").ilike("tnb_id", "%" + safe + "%").limit(CC_SEARCH_LIMIT + 1)),
     ccRead<{ users: CCAuthUser[] }>(db.auth.admin.listUsers({ page: 1, perPage: 1000 })),
-    ccRead(ccMaterialSearchQuery(db as unknown as CCMaterialSearchDb, safe)),
+    ccRead<CCMaterialSearchRow[]>(ccMaterialSearchQuery(db as unknown as CCMaterialSearchDb, safe)),
   ]);
   const authUsers: CCAuthUser[] = authResult.error ? [] : authResult.data?.users ?? [];
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy Supabase result typing; replace with generated database types.
@@ -55,10 +55,10 @@ export async function controlCenterSearch(db: any, query: string, invalidQuery: 
   const itemFilter = itemIds.length ? ",item_id.in.(" + itemIds.join(",") + ")" : "";
   const fullName = ccRequestNameFilter(words);
   const [orderSearch, requestSearch] = await Promise.all([
-    ccRead(db.from("library_orders").select(CC_ORDER_COLS)
+    ccRead<CCOrderRow[]>(db.from("library_orders").select(CC_ORDER_COLS)
       .or("order_number.ilike." + pattern + ",buyer_email.ilike." + pattern + ",buyer_name.ilike." + pattern + itemFilter)
       .order("created_at", { ascending: false }).limit(CC_SEARCH_LIMIT + 1)),
-    ccRead(db.from("library_requests").select(CC_REQUEST_COLS)
+    ccRead<CCRequestRow[]>(db.from("library_requests").select(CC_REQUEST_COLS)
       .or("email.ilike." + pattern + ",first_name.ilike." + pattern + ",last_name.ilike." + pattern + (fullName ? "," + fullName : "") + itemFilter)
       .order("created_at", { ascending: false }).limit(CC_SEARCH_LIMIT + 1)),
   ]);
@@ -77,11 +77,11 @@ export async function controlCenterSearch(db: any, query: string, invalidQuery: 
   const requestLinks = [...ids.map((id) => "user_id.eq." + id), ...emails.map((email) => "email.eq." + ccFilterValue(email))];
   const empty = { data: [], error: null };
   const [roles, identities, linkedOrders, linkedRequests] = await Promise.all([
-    ids.length ? ccRead(db.from("user_roles").select("user_id, role").in("user_id", ids)) : empty,
-    ids.length ? ccRead(db.from("user_identities").select("user_id, tnb_id").in("user_id", ids)) : empty,
-    orderLinks.length ? ccRead((itemIds.length ? db.from("library_orders").select(CC_ORDER_COLS).in("item_id", itemIds) : db.from("library_orders").select(CC_ORDER_COLS))
+    ids.length ? ccRead<Array<{ user_id: string; role: string }>>(db.from("user_roles").select("user_id, role").in("user_id", ids)) : empty,
+    ids.length ? ccRead<Array<{ user_id: string; tnb_id: string | null }>>(db.from("user_identities").select("user_id, tnb_id").in("user_id", ids)) : empty,
+    orderLinks.length ? ccRead<CCOrderRow[]>((itemIds.length ? db.from("library_orders").select(CC_ORDER_COLS).in("item_id", itemIds) : db.from("library_orders").select(CC_ORDER_COLS))
       .or(orderLinks.join(",")).order("created_at", { ascending: false }).limit(CC_SEARCH_LIMIT + 1)) : empty,
-    requestLinks.length ? ccRead((itemIds.length ? db.from("library_requests").select(CC_REQUEST_COLS).in("item_id", itemIds) : db.from("library_requests").select(CC_REQUEST_COLS))
+    requestLinks.length ? ccRead<CCRequestRow[]>((itemIds.length ? db.from("library_requests").select(CC_REQUEST_COLS).in("item_id", itemIds) : db.from("library_requests").select(CC_REQUEST_COLS))
       .or(requestLinks.join(",")).order("created_at", { ascending: false }).limit(CC_SEARCH_LIMIT + 1)) : empty,
   ]);
   const users = ids.map((id) => {
