@@ -64,7 +64,7 @@ describe("library SPA adapter contracts", () => {
       expect(existsSync(new URL(path, import.meta.url))).toBe(false);
     }
   });
-  it("keeps every admin action in the legacy exports and the Edge Function", () => {
+  it("keeps every admin action in the Edge Function", () => {
     const edge = readFileSync(new URL("../../supabase/functions/tnb-library-admin/index.ts", import.meta.url), "utf8");
 
     for (const action of adminActions) {
@@ -89,7 +89,7 @@ describe("library SPA adapter contracts", () => {
     }
   });
 
-  it("keeps every free-delivery action in the legacy exports and the Edge Function", () => {
+  it("keeps every free-delivery action in the Edge Function", () => {
     const edge = readFileSync(new URL("../../supabase/functions/tnb-library-delivery/index.ts", import.meta.url), "utf8");
 
     for (const action of deliveryActions) {
