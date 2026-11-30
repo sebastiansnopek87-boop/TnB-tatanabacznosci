@@ -30,7 +30,8 @@ async function ccRead<T>(query: PromiseLike<{ data: T | null; error: unknown }>)
   try { return await query; } catch { return { data: null, error: true }; }
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Supabase client is injected at the HTTP boundary.
-export async function controlCenterSearch(db: any, query: string, invalidQuery: () => Error = () => new Error("Wpisz co najmniej 2 znaki wyszukiwania.")) {
+export async function controlCenterSearch(db: any, query: string, authorize: () => Promise<unknown>, invalidQuery: () => Error = () => new Error("Wpisz co najmniej 2 znaki wyszukiwania.")) {
+  await authorize();
   const { safe, words } = ccSearchParts(query);
   if (safe.length < 2) throw invalidQuery();
   const pattern = ccFilterValue("%" + safe + "%");
@@ -143,7 +144,8 @@ type CCHistoryInput = {
   before?: string;
 };
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Supabase client is injected at the HTTP boundary.
-export async function controlCenterHistory(db: any, input: CCHistoryInput) {
+export async function controlCenterHistory(db: any, input: CCHistoryInput, authorize: () => Promise<unknown>) {
+  await authorize();
   const before = input.before ?? new Date().toISOString();
   const queries = ccHistoryQueries(db as unknown as CCHistoryDb, { ...input, before });
   const [orderRes, adminRes, mailRes] = await Promise.all([
