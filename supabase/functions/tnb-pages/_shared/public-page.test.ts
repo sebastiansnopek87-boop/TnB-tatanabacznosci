@@ -122,9 +122,9 @@ Deno.test("legal approval is true only for a matching immutable version and audi
     type: "legal_document_approved", actor: actorId, object_kind: "page",
     object_id: pageId, result: "ok", detail: approvalDetail(version.id, digest),
   };
-  const { db } = createDb({ pages: [makePage()], versions: [version], events: [event] });
+  const { db, calls } = createDb({ pages: [makePage()], versions: [version], events: [event] });
   const result = await getPublicPage(db, { key: "regulamin" });
-  if (!result?.legal_approved) throw new Error("The exact matching approval must be publicly verified.");
+  if (!result?.legal_approved) throw new Error("The exact matching approval must be publicly verified: " + JSON.stringify({ result, calls, digest, version, event }));
 });
 
 Deno.test("legal page fails closed without an exact approval event or matching snapshot", async () => {
