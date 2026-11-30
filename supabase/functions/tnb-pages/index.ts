@@ -4,6 +4,7 @@ import { HOME_KINDS, isSafeHref, normalizeSections, type PageDraft, type PageVer
 import { assertLegalPublication, isLegalKey, LEGAL_KEYS } from "./_shared/legal-pages.ts";
 import { approvalDetail, legalDigest, isLegalApprovalVerified } from "./_shared/legal-approval.ts";
 import { persistLegalPublication } from "./_shared/legal-publish.ts";
+import { listPageVersions, restorePageDraft, savePageDraft } from "./_shared/page-history.ts";
 import { TextFormatsSchema } from "./_shared/rich-text.ts";
 import { corsHeaders as supabaseCorsHeaders } from "npm:@supabase/supabase-js@2.117.2/cors";
 
@@ -285,13 +286,19 @@ async function addVersion(ctx: Context, pageId: string, kind: PageVersion["kind"
 async function adminSaveDraft(ctx: Context, input: { id: string; draft: z.infer<typeof DraftInput>; version: boolean }) {
   await requireAdmin(ctx);
   const now = new Date().toISOString();
-  const { error } = await ctx.supabaseAdmin.from("site_pages").update({ draft: input.draft, draft_updated_at: now }).eq("id", input.id);
-  if (error) throw new ApiError("Nie udało się zapisać szkicu.", 500, "draft_save_failed");
-  if (input.version) {
-    await addVersion(ctx, input.id, "draft", input.draft);
-    await logEvent(ctx, { type: "page_draft_saved", objectKind: "page", objectId: input.id });
+  const result = await savePageDraft({
+    pageId: input.id, actorId: ctx.userId, draft: input.draft, savedAt: now, saveVersion: input.version,
+  }, {
+    insertVersion: async (row) => await ctx.supabaseAdmin.from("site_page_versions").insert(row),
+    updateDraft: async (pageId, draft, savedAt) => await ctx.supabaseAdmin.from("site_pages")
+      .update({ draft, draft_updated_at: savedAt }).eq("id", pageId),
+  });
+  if (!result.ok) {
+    if (result.reason === "version_insert_failed") throw new ApiError("Nie udało się zapisać historii wersji — szkic nie został zmieniony.", 500, "page_version_insert_failed");
+    throw new ApiError("Nie udało się zapisać szkicu.", 500, "draft_save_failed");
   }
-  return { savedAt: now };
+  if (input.version) await logEvent(ctx, { type: "page_draft_saved", objectKind: "page", objectId: input.id });
+  return { savedAt: result.savedAt };
 }
 const firstIssue = (error: unknown) => error instanceof z.ZodError ? error.issues[0]?.message ?? "Nieprawidłowe dane." : "Nieprawidłowe dane.";
 async function adminPublishDraft(ctx: Context, input: { id: string; legalConfirmed?: boolean; expectedDigest?: string }) {
@@ -344,19 +351,32 @@ async function adminPublishDraft(ctx: Context, input: { id: string; legalConfirm
 }
 async function adminListVersions(ctx: Context, id: string): Promise<PageVersion[]> {
   await requireAdmin(ctx);
-  const { data, error } = await ctx.supabaseAdmin.from("site_page_versions").select("id, kind, created_at, snapshot").eq("page_id", id).order("created_at", { ascending: false }).limit(30);
-  if (error) throw new ApiError("Nie udało się pobrać historii.", 500, "versions_read_failed");
-  return data as PageVersion[];
+  const result = await listPageVersions(id, {
+    listVersions: async (pageId, limit) => await ctx.supabaseAdmin.from("site_page_versions")
+      .select("id, kind, created_at, snapshot").eq("page_id", pageId)
+      .order("created_at", { ascending: false }).limit(limit),
+  });
+  if (!result.ok) throw new ApiError("Nie udało się pobrać historii.", 500, "versions_read_failed");
+  return result.versions;
 }
 async function adminRestoreVersion(ctx: Context, input: { id: string; versionId: string }) {
   await requireAdmin(ctx);
-  const { data: version, error: readError } = await ctx.supabaseAdmin.from("site_page_versions").select("snapshot").eq("id", input.versionId).eq("page_id", input.id).maybeSingle();
-  if (readError || !version) throw new ApiError("Nie znaleziono wersji.", 404, "version_not_found");
-  const { error } = await ctx.supabaseAdmin.from("site_pages").update({ draft: version.snapshot, draft_updated_at: new Date().toISOString() }).eq("id", input.id);
-  if (error) throw new ApiError("Nie udało się przywrócić wersji.", 500, "version_restore_failed");
-  await addVersion(ctx, input.id, "restore", version.snapshot);
+  const result = await restorePageDraft({
+    pageId: input.id, versionId: input.versionId, actorId: ctx.userId, restoredAt: new Date().toISOString(),
+  }, {
+    findVersion: async (pageId, versionId) => await ctx.supabaseAdmin.from("site_page_versions")
+      .select("snapshot").eq("id", versionId).eq("page_id", pageId).maybeSingle(),
+    insertVersion: (row) => ctx.supabaseAdmin.from("site_page_versions").insert(row),
+    updateDraft: (pageId, draft, restoredAt) => ctx.supabaseAdmin.from("site_pages")
+      .update({ draft, draft_updated_at: restoredAt }).eq("id", pageId),
+  });
+  if (!result.ok) {
+    if (result.reason === "version_not_found") throw new ApiError("Nie znaleziono wersji.", 404, "version_not_found");
+    if (result.reason === "restore_history_failed") throw new ApiError("Nie udało się zachować historii przywracania — szkic nie został zmieniony.", 500, "page_version_insert_failed");
+    throw new ApiError("Nie udało się przywrócić wersji.", 500, "version_restore_failed");
+  }
   await logEvent(ctx, { type: "page_version_restored", objectKind: "page", objectId: input.id, detail: input.versionId });
-  return { draft: version.snapshot as PageDraft };
+  return { draft: result.draft };
 }
 async function adminStartHomeDraft(ctx: Context, input: { id: string; draft: z.infer<typeof DraftInput> }) {
   await requireAdmin(ctx);
