@@ -2,7 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { HOME_KINDS, isSafeHref, normalizeSections, type PageDraft, type PageVersion, type PublicPage } from "./_shared/pages.ts";
 import { assertLegalPublication, isLegalKey, LEGAL_KEYS } from "./_shared/legal-pages.ts";
-import { approvalDetail, legalDigest } from "./_shared/legal-approval.ts";
+import { approvalDetail, legalDigest, isLegalApprovalVerified } from "./_shared/legal-approval.ts";
 import { persistLegalPublication } from "./_shared/legal-publish.ts";
 import { TextFormatsSchema } from "./_shared/rich-text.ts";
 import { corsHeaders as supabaseCorsHeaders } from "npm:@supabase/supabase-js@2.117.2/cors";
@@ -188,12 +188,14 @@ async function getPublicPage(db: any, input: { key?: string; slug?: string }): P
     .contains("snapshot", { _legal: { digest, publishedAt } });
   let approved = false;
   if (!versionError) for (const v of versions ?? []) {
-    if (!v.created_by || await legalDigest(v.snapshot as PageDraft) !== digest) continue;
-    const { data: events } = await db.from("admin_events").select("id")
+    const { data: events } = await db.from("admin_events").select("type, actor, object_kind, object_id, result, detail")
       .eq("type", "legal_document_approved").eq("object_kind", "page")
-      .eq("object_id", p.id).eq("actor", v.created_by).eq("result", "ok")
+      .eq("object_id", p.id).eq("actor", v.created_by ?? "").eq("result", "ok")
       .eq("detail", approvalDetail(v.id, digest)).limit(1);
-    if (events?.length) { approved = true; break; }
+    if (await isLegalApprovalVerified({
+      pageId: p.id, page: page as unknown as PageDraft, publishedAt,
+      version: v, events: events ?? [],
+    })) { approved = true; break; }
   }
   return { ...page, legal_approved: approved } as PublicPage;
 }
