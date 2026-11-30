@@ -2,7 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { corsHeaders as sdkCorsHeaders } from "npm:@supabase/supabase-js@2.117.2/cors";
 import { smtpConfig, verifySmtp } from "../_shared/smtp.ts";
 import { z } from "zod";
-import { CC_SEARCH_LIMIT, CC_HISTORY_SIZE, ccReadState, ccFilterValue, ccSearchParts, ccMaterialSearchFilter, ccRequestNameFilter, ccHasAccess, ccAccessPresentation, ccAccountMatches, ccHistoryPage, ccHistoryQueries, type CCHistoryEvent, type CCHistoryDb } from "./_shared/control-center.ts";
+import { CC_SEARCH_LIMIT, CC_HISTORY_SIZE, ccReadState, ccFilterValue, ccSearchParts, ccMaterialSearchFilter, ccMaterialSearchQuery, type CCMaterialSearchDb, ccRequestNameFilter, ccHasAccess, ccAccessPresentation, ccAccountMatches, ccHistoryPage, ccHistoryQueries, type CCHistoryEvent, type CCHistoryDb } from "./_shared/control-center.ts";
 
 const CORS = new Headers({
   ...sdkCorsHeaders,
@@ -402,9 +402,7 @@ async function controlCenterSearch(db: Db, query: string) {
   const [identSearch, authResult, materials] = await Promise.all([
     ccRead(db.from("user_identities").select("user_id, tnb_id").ilike("tnb_id", "%" + safe + "%").limit(CC_SEARCH_LIMIT + 1)),
     ccRead<{ users: CCAuthUser[] }>(db.auth.admin.listUsers({ page: 1, perPage: 1000 })),
-    ccRead(db.from("library_items").select("id, slug, title")
-      .or(ccMaterialSearchFilter(safe))
-      .order("id", { ascending: true }).limit(CC_SEARCH_LIMIT + 1)),
+    ccRead(ccMaterialSearchQuery(db as unknown as CCMaterialSearchDb, safe)),
   ]);
   const authUsers: CCAuthUser[] = authResult.error ? [] : authResult.data?.users ?? [];
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy Supabase result typing; replace with generated database types.
