@@ -146,7 +146,7 @@ describe("library SPA adapter contracts", () => {
 
   it("keeps the TNB watermark logo as a PNG asset in the Edge runtime", () => {
     const edge = readFileSync(new URL("../../supabase/functions/tnb-library-admin/watermark-logo.ts", import.meta.url), "utf8");
-    const encoded = edge.match(/TNB_LOGO_PNG_BASE64\\s*=\\s*["']([^"']+)["']/)?.[1] ?? null;
+    const encoded = edge.match(/TNB_LOGO_PNG_BASE64\s*=\s*["']([^"']+)["']/)?.[1] ?? null;
     expect(encoded).not.toBeNull();
     expect(encoded).toMatch(/^iVBORw0KGgo/);
   });
