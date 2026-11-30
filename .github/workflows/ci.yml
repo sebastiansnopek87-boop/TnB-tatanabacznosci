@@ -44,6 +44,12 @@ jobs:
       - name: Test CMS legal publication persistence
         run: deno test --no-check supabase/functions/tnb-pages/_shared/legal-publish.test.ts
 
+      - name: Test CMS page history operations
+        run: deno test --no-check supabase/functions/tnb-pages/_shared/page-history.test.ts
+
+      - name: Type-check CMS pages Edge Function
+        run: deno check --config supabase/functions/tnb-pages/deno.json supabase/functions/tnb-pages/index.ts
+
       - name: Test admin control center read contracts
         run: deno test supabase/functions/tnb-admin/_shared/control-center.test.ts
 
