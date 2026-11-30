@@ -40,8 +40,7 @@ export async function controlCenterSearch(db: any, query: string, invalidQuery: 
     ccRead<CCMaterialSearchRow[]>(ccMaterialSearchQuery(db as unknown as CCMaterialSearchDb, safe)),
   ]);
   const authUsers: CCAuthUser[] = authResult.error ? [] : authResult.data?.users ?? [];
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy Supabase result typing; replace with generated database types.
-  const matched = new Set<string>(identSearch.error ? [] : (identSearch.data ?? []).slice(0, CC_SEARCH_LIMIT).map((row: any) => row.user_id));
+const matched = new Set<string>(identSearch.error ? [] : (identSearch.data ?? []).slice(0, CC_SEARCH_LIMIT).map((row) => row.user_id));
   const userName = (user: CCAuthUser) => {
     const meta = user.user_metadata ?? {};
     const val = (key: string) => typeof meta[key] === "string" ? (meta[key] as string).trim() : "";
@@ -50,8 +49,7 @@ export async function controlCenterSearch(db: any, query: string, invalidQuery: 
   for (const user of authUsers) {
     if ((user.email ?? "").toLowerCase().includes(safe.toLowerCase()) || userName(user).toLowerCase().includes(safe.toLowerCase())) matched.add(user.id);
   }
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy Supabase result typing; replace with generated database types.
-  const itemIds = materials.error ? [] : (materials.data ?? []).slice(0, CC_SEARCH_LIMIT).map((item: any) => item.id);
+const itemIds = materials.error ? [] : (materials.data ?? []).slice(0, CC_SEARCH_LIMIT).map((item) => item.id);
   const itemFilter = itemIds.length ? ",item_id.in.(" + itemIds.join(",") + ")" : "";
   const fullName = ccRequestNameFilter(words);
   const [orderSearch, requestSearch] = await Promise.all([
@@ -88,10 +86,8 @@ export async function controlCenterSearch(db: any, query: string, invalidQuery: 
     const user = authUsers.find((candidate) => candidate.id === id);
     return {
       id, email: user?.email ?? null, name: user ? userName(user) || null : null,
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy Supabase result typing; replace with generated database types.
-      tnbId: identities.error ? null : identities.data?.find((row: any) => row.user_id === id)?.tnb_id ?? null,
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy Supabase result typing; replace with generated database types.
-      roles: roles.error ? null : (roles.data ?? []).filter((row: any) => row.user_id === id).map((row: any) => row.role),
+tnbId: identities.error ? null : identities.data?.find((row) => row.user_id === id)?.tnb_id ?? null,
+roles: roles.error ? null : (roles.data ?? []).filter((row) => row.user_id === id).map((row) => row.role),
       confirmed: user ? !!user.email_confirmed_at : null, createdAt: user?.created_at ?? null,
     };
   });
