@@ -5,6 +5,7 @@ import { assertLegalPublication, isLegalKey, LEGAL_KEYS } from "./_shared/legal-
 import { getPublicPage } from "./_shared/public-page.ts";
 import { persistLegalPublication } from "./_shared/legal-publish.ts";
 import { listPageVersions, restorePageDraft, savePageDraft } from "./_shared/page-history.ts";
+import { assertPageStatusTransition, buildPageFormInsert, preparePageFormUpdate } from "./_shared/page-form.ts";
 import { TextFormatsSchema } from "./_shared/rich-text.ts";
 import { corsHeaders as supabaseCorsHeaders } from "npm:@supabase/supabase-js@2.117.2/cors";
 
@@ -187,19 +188,19 @@ async function adminCheckSlug(ctx: Context, input: { slug: string; id: string | 
 async function adminSavePage(ctx: Context, input: z.infer<typeof SavePageInput>) {
   await requireAdmin(ctx);
   const { id, system_key, ...row } = input;
+  let saveRow = row;
   if (id) {
     const { data: cur, error: readError } = await ctx.supabaseAdmin.from("site_pages")
       .select("system_key, slug, status").eq("id", id).maybeSingle();
     if (readError || !cur) throw new ApiError("Nie znaleziono strony.", 404, "page_not_found");
-    if (cur.system_key) row.slug = cur.slug;
-    if (cur.status === "published") assertLegalPublication(cur.system_key, row.sections);
+    saveRow = preparePageFormUpdate(cur, row);
   }
   const q = id
-    ? ctx.supabaseAdmin.from("site_pages").update({ ...row, draft: null, draft_updated_at: null }).eq("id", id).select("id").single()
-    : ctx.supabaseAdmin.from("site_pages").insert({ ...row, ...(system_key ? { system_key, slug: system_key } : {}), created_by: ctx.userId }).select("id").single();
+    ? ctx.supabaseAdmin.from("site_pages").update({ ...saveRow, draft: null, draft_updated_at: null }).eq("id", id).select("id").single()
+    : ctx.supabaseAdmin.from("site_pages").insert(buildPageFormInsert(row, system_key, ctx.userId)).select("id").single();
   const { data, error } = await q;
   if (error || !data) throw new ApiError(error?.code === "23505" ? "Strona o takim adresie już istnieje." : "Nie udało się zapisać strony.", 400, "page_save_failed");
-  await logEvent(ctx, { type: id ? "page_edit" : "page_create", objectKind: "page", objectId: data.id, detail: row.slug });
+  await logEvent(ctx, { type: id ? "page_edit" : "page_create", objectKind: "page", objectId: data.id, detail: saveRow.slug });
   return { id: data.id as string };
 }
 async function adminSetPageStatus(ctx: Context, input: { id: string; status: "draft" | "published" | "archived" }) {
@@ -208,7 +209,7 @@ async function adminSetPageStatus(ctx: Context, input: { id: string; status: "dr
   if (input.status === "published") {
     const { data: cur, error } = await ctx.supabaseAdmin.from("site_pages").select("system_key, sections").eq("id", input.id).maybeSingle();
     if (error || !cur) throw new ApiError("Nie znaleziono strony.", 404, "page_not_found");
-    assertLegalPublication(cur.system_key, cur.sections);
+    assertPageStatusTransition(cur, input.status);
     patch.published_at = new Date().toISOString();
   }
   const { error } = await ctx.supabaseAdmin.from("site_pages").update(patch).eq("id", input.id);

@@ -50,6 +50,9 @@ jobs:
       - name: Test CMS public page visibility and legal approval
         run: deno test --no-check supabase/functions/tnb-pages/_shared/public-page.test.ts
 
+      - name: Test CMS form and status guard contracts
+        run: deno test --no-check supabase/functions/tnb-pages/_shared/page-form.test.ts
+
       - name: Type-check CMS pages Edge Function
         run: deno check --config supabase/functions/tnb-pages/deno.json supabase/functions/tnb-pages/index.ts
 
