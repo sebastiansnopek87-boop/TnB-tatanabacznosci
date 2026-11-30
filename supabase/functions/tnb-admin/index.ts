@@ -381,6 +381,15 @@ Deno.serve(async (req: Request) => {
     const parsed = RequestSchema.safeParse(body);
     if (!parsed.success) return json({ message: "Nieprawidłowe żądanie." }, 400);
     const input = parsed.data;
+    if (input.action === "controlCenterSearch") {
+      return json(await controlCenterSearch(
+        db, input.data.q, () => requireAdmin(db, req),
+        () => new HttpError(400, "Wpisz co najmniej 2 znaki wyszukiwania."),
+      ));
+    }
+    if (input.action === "controlCenterHistory") {
+      return json(await controlCenterHistory(db, input.data, () => requireAdmin(db, req)));
+    }
     const needsSuperadmin = input.action === "updateEmailSettings";
     const user = await requireAdmin(db, req, needsSuperadmin);
 
@@ -397,8 +406,6 @@ Deno.serve(async (req: Request) => {
       case "listReports": return json(await listReports(db));
       case "resolveReport": return json(await resolveReport(db, input.data, user.id));
       case "listAdminEvents": return json(await listAdminEvents(db, input.data));
-      case "controlCenterSearch": return json(await controlCenterSearch(db, input.data.q, () => new HttpError(400, "Wpisz co najmniej 2 znaki wyszukiwania.")));
-      case "controlCenterHistory": return json(await controlCenterHistory(db, input.data));
     }
   } catch (error) {
     const status = error instanceof HttpError ? error.status : 500;

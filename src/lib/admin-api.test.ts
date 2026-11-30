@@ -122,7 +122,11 @@ describe("admin and control-center SPA contract", () => {
 
     for (const action of actions) {
       expect(edge).toContain('z.literal("' + action + '")');
-      expect(edge).toContain('case "' + action + '"');
+      if (action === "controlCenterSearch" || action === "controlCenterHistory") {
+        expect(edge).toContain('if (input.action === "' + action + '")');
+      } else {
+        expect(edge).toContain('case "' + action + '"');
+      }
     }
     expect(existsSync(new URL("./admin.functions.ts", import.meta.url))).toBe(false);
     const controlLegacy = readFileSync(new URL("./control-center.functions.ts", import.meta.url), "utf8");
