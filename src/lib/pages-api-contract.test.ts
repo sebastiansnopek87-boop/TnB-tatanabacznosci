@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { invoke, getSession } = vi.hoisted(() => ({ invoke: vi.fn(), getSession: vi.fn() }));
@@ -22,6 +22,9 @@ beforeEach(() => {
 });
 
 describe("pages SPA contract", () => {
+  it("removes the migrated TanStack Start pages handler", () => {
+    expect(existsSync(new URL("./pages.functions.ts", import.meta.url))).toBe(false);
+  });
   it("routes public read and all twelve admin actions through tnb-pages", async () => {
     const save = {
       id, slug: "strona-testowa", title: "Strona testowa", intro: "Wprowadzenie",
@@ -81,9 +84,8 @@ describe("pages SPA contract", () => {
     expect(edge).toContain("adminListVersions");
   });
 
-  it("keeps all Edge action schemas and legacy exports aligned", () => {
+  it("keeps all Edge action schemas aligned", () => {
     const edge = readFileSync(new URL("../../supabase/functions/tnb-pages/index.ts", import.meta.url), "utf8");
-    const legacy = readFileSync(new URL("./pages.functions.ts", import.meta.url), "utf8");
     const actions = [
       "getPublicPage", "adminListPages", "adminGetPage", "adminCheckSlug", "adminSavePage",
       "adminSetPageStatus", "adminCreatePageUpload", "adminPageImageUrls", "adminSaveDraft",
@@ -96,7 +98,6 @@ describe("pages SPA contract", () => {
       } else {
         expect(edge).toContain('case "' + action + '":');
       }
-      expect(legacy).toContain("export const " + action + " =");
     }
   });
 });
