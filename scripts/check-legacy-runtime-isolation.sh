@@ -3,43 +3,27 @@ set -euo pipefail
 
 python3 - <<'PY'
 from pathlib import Path
+import json
 import re
 
 root = Path("src")
 legacy_suffixes = (".functions.ts", ".server.ts")
-# The remaining Legal CMS suite still exercises Start handlers behind mocks.
-# Control Center and watermark integration coverage now runs against Edge Functions.
-legacy_test_allowlist = {
-    Path("lib/legal-pages.test.ts"),
-}
-# These generated TanStack middleware files are retained only as migration
-# inventory. They are not part of the Vite SPA entry graph.
-retained_legacy = {
-    Path("integrations/supabase/auth-middleware.ts"),
-    Path("integrations/supabase/auth-attacher.ts"),
-}
+forbidden_import = re.compile(r"""(?:\.functions|\.server)$|@tanstack/react-start""")
+server_only = re.compile(r"""\b(?:client\.server|supabaseAdmin|SUPABASE_SERVICE_ROLE_KEY)\b""")
 static_or_dynamic_import = re.compile(
     r"""(?:\bfrom\s*|\bimport\s*(?:\(\s*)?|\brequire\s*\(\s*)["']([^"']+)["']""",
     re.MULTILINE,
 )
-forbidden_import = re.compile(r"""(?:\.functions|\.server)$|@tanstack/react-start""")
-server_only = re.compile(r"""\b(?:client\.server|supabaseAdmin|SUPABASE_SERVICE_ROLE_KEY)\b""")
 
 errors = []
-legacy_count = 0
 for path in root.rglob("*"):
     if not path.is_file() or path.suffix not in (".ts", ".tsx", ".js", ".jsx"):
         continue
 
-    relative = path.relative_to(root)
-    if path.name.endswith(legacy_suffixes) or relative in retained_legacy:
-        legacy_count += 1
-        continue
-
-    if relative in legacy_test_allowlist:
-        continue
-
     source = path.read_text(errors="replace")
+    if path.name.endswith(legacy_suffixes):
+        errors.append(f"{path}: legacy server module remains in the React SPA source tree")
+
     for match in static_or_dynamic_import.finditer(source):
         target = match.group(1)
         if forbidden_import.search(target):
@@ -50,12 +34,21 @@ for path in root.rglob("*"):
         line = source[:match.start()].count(chr(10)) + 1
         errors.append(f"{path}:{line}: server-only Supabase reference")
 
+for relative in (
+    Path("integrations/supabase/auth-middleware.ts"),
+    Path("integrations/supabase/auth-attacher.ts"),
+):
+    if (root / relative).exists():
+        errors.append(f"{root / relative}: obsolete TanStack Start middleware remains")
+
+package = json.loads(Path("package.json").read_text())
+for section in ("dependencies", "devDependencies"):
+    if "@tanstack/react-start" in package.get(section, {}):
+        errors.append(f"package.json: @tanstack/react-start remains in {section}")
+
 if errors:
     print(chr(10).join(errors))
-    raise SystemExit("ERROR: browser/application source references legacy server runtime.")
+    raise SystemExit("ERROR: TanStack Start/server runtime remains in the React SPA source tree.")
 
-print(
-    f"OK: no browser/application source imports legacy server modules; "
-    f"{legacy_count} retained legacy source files remain isolated for migration."
-)
+print("OK: pure React SPA source boundary; no TanStack Start, server modules or service-role client remain.")
 PY
