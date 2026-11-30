@@ -1,8 +1,8 @@
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import { HOME_KINDS, isSafeHref, normalizeSections, type PageDraft, type PageVersion, type PublicPage } from "./_shared/pages.ts";
+import { HOME_KINDS, isSafeHref, type PageDraft, type PageVersion } from "./_shared/pages.ts";
 import { assertLegalPublication, isLegalKey, LEGAL_KEYS } from "./_shared/legal-pages.ts";
-import { approvalDetail, legalDigest, isLegalApprovalVerified } from "./_shared/legal-approval.ts";
+import { getPublicPage } from "./_shared/public-page.ts";
 import { persistLegalPublication } from "./_shared/legal-publish.ts";
 import { listPageVersions, restorePageDraft, savePageDraft } from "./_shared/page-history.ts";
 import { TextFormatsSchema } from "./_shared/rich-text.ts";
@@ -15,7 +15,6 @@ class ApiError extends Error {
   constructor(message: string, readonly status: number, readonly code: string) { super(message); }
 }
 const BUCKET = "page-images";
-const COLS = "id, slug, system_key, title, intro, sections, seo_title, seo_description, published_at, updated_at, status";
 const SLUG = z.string().regex(/^[a-z0-9-]{1,120}$/, "Adres może zawierać tylko małe litery, cyfry i myślniki.");
 const BtnDraft = z.object({ label: z.string().max(60), href: z.string().max(500) });
 const Btn = z.object({
@@ -161,44 +160,6 @@ function addHeaders(response: Response, headers: Headers): Response {
   const merged = new Headers(response.headers);
   headers.forEach((value, key) => merged.set(key, value));
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers: merged });
-}
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- Supabase row shape is normalized below.
-function publicPageShape(p: any): PublicPage {
-  return {
-    id: p.id, slug: p.slug, system_key: p.system_key ?? null,
-    title: p.title, intro: p.intro, sections: normalizeSections(p.sections),
-    seo_title: p.seo_title, seo_description: p.seo_description,
-    published_at: p.published_at ?? null, updated_at: p.updated_at, status: p.status,
-  } as PublicPage;
-}
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- Supabase query client at this legacy boundary.
-async function getPublicPage(db: any, input: { key?: string; slug?: string }): Promise<PublicPage | null> {
-  let q = db.from("site_pages").select(COLS).eq("status", "published");
-  if (input.key) q = q.eq("system_key", input.key);
-  else if (input.slug) q = q.eq("slug", input.slug).is("system_key", null);
-  else return null;
-  const { data: p, error } = await q.maybeSingle();
-  if (error || !p) return null;
-  const page = publicPageShape(p);
-  if (!isLegalKey(p.system_key)) return page;
-  const digest = await legalDigest(page as unknown as PageDraft);
-  const publishedAt = p.published_at ? new Date(p.published_at).toISOString() : null;
-  const { data: versions, error: versionError } = await db.from("site_page_versions")
-    .select("id, snapshot, created_by")
-    .eq("page_id", p.id).eq("kind", "publish")
-    .contains("snapshot", { _legal: { digest, publishedAt } });
-  let approved = false;
-  if (!versionError) for (const v of versions ?? []) {
-    const { data: events } = await db.from("admin_events").select("type, actor, object_kind, object_id, result, detail")
-      .eq("type", "legal_document_approved").eq("object_kind", "page")
-      .eq("object_id", p.id).eq("actor", v.created_by ?? "").eq("result", "ok")
-      .eq("detail", approvalDetail(v.id, digest)).limit(1);
-    if (await isLegalApprovalVerified({
-      pageId: p.id, page: page as unknown as PageDraft, publishedAt,
-      version: v, events: events ?? [],
-    })) { approved = true; break; }
-  }
-  return { ...page, legal_approved: approved } as PublicPage;
 }
 async function adminListPages(ctx: Context) {
   await requireAdmin(ctx);
