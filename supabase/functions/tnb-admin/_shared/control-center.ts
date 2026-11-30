@@ -14,6 +14,24 @@ export const ccFilterValue = (v: string) => '"' + v.replace(/\\/g, "\\\\").repla
 export function ccMaterialSearchFilter(safe: string) {
   return "slug.eq." + ccFilterValue(safe) + ",title.ilike." + ccFilterValue("%" + safe + "%");
 }
+
+export type CCMaterialSearchRow = { id: string; slug: string; title: string };
+export type CCMaterialSearchQuery = PromiseLike<{ data: CCMaterialSearchRow[] | null; error: unknown }> & {
+  select(columns: string): CCMaterialSearchQuery;
+  or(filters: string): CCMaterialSearchQuery;
+  order(column: string, options: { ascending: boolean }): CCMaterialSearchQuery;
+  limit(count: number): CCMaterialSearchQuery;
+};
+export type CCMaterialSearchDb = { from(table: string): CCMaterialSearchQuery };
+
+// Keep the complete PostgREST OR expression in one place. Callers must not
+// prepend another column/operator to this already-complete filter.
+export function ccMaterialSearchQuery(db: CCMaterialSearchDb, safe: string) {
+  return db.from("library_items").select("id, slug, title")
+    .or(ccMaterialSearchFilter(safe))
+    .order("id", { ascending: true })
+    .limit(CC_SEARCH_LIMIT + 1);
+}
 export function ccRequestNameFilter(words: string[]) {
   return words.length > 1
     ? "and(first_name.ilike." + ccFilterValue("%" + words.slice(0, -1).join(" ") + "%")
