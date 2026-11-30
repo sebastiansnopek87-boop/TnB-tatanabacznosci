@@ -128,3 +128,29 @@ Deno.test("material search query passes the complete OR filter unchanged", async
     throw new Error("Material search limit contract changed");
   }
 });
+
+Deno.test("user and library request history stay scoped to the matching admin object only", () => {
+  for (const kind of ["user", "library_request"] as const) {
+    const calls: Array<{ table: string; op: string; args: unknown[] }> = [];
+    const db = { from(table: string) {
+      const query: Record<string, (...args: unknown[]) => unknown> = {};
+      for (const op of ["select", "eq", "lte", "order", "range"]) {
+        query[op] = (...args: unknown[]) => { calls.push({ table, op, args }); return query; };
+      }
+      return query;
+    } };
+    ccHistoryQueries(db as unknown as CCHistoryDb, {
+      kind, id: "record-1", before: "2026-10-18T18:00:00.000Z",
+      offsets: { order: 12, admin: 24, mail: 36 },
+    });
+    const has = (table: string, op: string, args: unknown[]) =>
+      calls.some((call) => call.table === table && call.op === op && JSON.stringify(call.args) === JSON.stringify(args));
+    if (!has("admin_events", "eq", ["object_kind", kind])) throw new Error(kind + " history object kind scope changed");
+    if (!has("admin_events", "eq", ["object_id", "record-1"])) throw new Error(kind + " history object id scope changed");
+    if (!has("admin_events", "lte", ["created_at", "2026-10-18T18:00:00.000Z"])) throw new Error(kind + " history boundary missing");
+    if (!has("admin_events", "range", [24, 24 + CC_HISTORY_SIZE])) throw new Error(kind + " admin cursor changed");
+    if (calls.some((call) => call.table === "library_order_events" || call.table === "email_notification_log")) {
+      throw new Error(kind + " history must not query order or mail registries");
+    }
+  }
+});
