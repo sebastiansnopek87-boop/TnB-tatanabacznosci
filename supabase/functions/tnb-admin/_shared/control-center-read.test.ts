@@ -183,7 +183,7 @@ Deno.test("history sorting preserves distinct registry rows with the same id", a
       email_notification_log: [{ id: "same", related_id: id, kind: "paid", template_key: null, mode: "test", status: "simulated", reason: null, created_at: before }],
     },
   });
-  const result = await controlCenterHistory(db, { kind: "order", id, offsets: { order: 0, admin: 0, mail: 0 }, before });
+  const result = await controlCenterHistory(db, { kind: "order", id, offsets: { order: 0, admin: 0, mail: 0 }, before }, async () => ({ id: "admin-1" }));
   if (result.rows.length !== 3 || result.rows.map((row) => row.source).join(",") !== "admin,order,mail") {
     throw new Error("History must preserve source identity and stable ordering.");
   }
