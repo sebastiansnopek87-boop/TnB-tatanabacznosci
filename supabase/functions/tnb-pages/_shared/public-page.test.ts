@@ -112,7 +112,7 @@ Deno.test("slug lookup excludes all system pages and no-selector lookup returns 
 Deno.test("legal approval is true only for a matching immutable version and audit event", async () => {
   const digest = await legalDigest(draft);
   const version = {
-    id: "version-1", created_by: actorId,
+    id: "version-1", page_id: pageId, kind: "publish", created_by: actorId,
     snapshot: { ...legalSnapshot(draft), _legal: { digest, publishedAt } },
   };
   const event = {
@@ -121,13 +121,13 @@ Deno.test("legal approval is true only for a matching immutable version and audi
   };
   const { db, calls } = createDb({ pages: [makePage()], versions: [version], events: [event] });
   const result = await getPublicPage(db, { key: "regulamin" });
-  if (!result?.legal_approved) throw new Error("The exact matching approval must be publicly verified: " + JSON.stringify({ result, calls, digest, version, event }));
+  if (!result?.legal_approved) throw new Error("The exact matching approval must be publicly verified.");
 });
 
 Deno.test("legal page fails closed without an exact approval event or matching snapshot", async () => {
   const digest = await legalDigest(draft);
   const version = {
-    id: "version-1", created_by: actorId,
+    id: "version-1", page_id: pageId, kind: "publish", created_by: actorId,
     snapshot: { ...legalSnapshot(draft), _legal: { digest, publishedAt } },
   };
   const { db: noEventDb } = createDb({ pages: [makePage()], versions: [version] });
@@ -149,7 +149,7 @@ Deno.test("legal page fails closed without an exact approval event or matching s
 Deno.test("database errors in version or audit lookup never grant legal approval", async () => {
   const digest = await legalDigest(draft);
   const version = {
-    id: "version-1", created_by: actorId,
+    id: "version-1", page_id: pageId, kind: "publish", created_by: actorId,
     snapshot: { ...legalSnapshot(draft), _legal: { digest, publishedAt } },
   };
   const { db: versionErrorDb } = createDb({ pages: [makePage()], versions: [version], versionError: true });
