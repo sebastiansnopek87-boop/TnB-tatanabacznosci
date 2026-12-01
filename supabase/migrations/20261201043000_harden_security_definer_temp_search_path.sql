@@ -50,6 +50,7 @@ BEGIN
     WHERE n.nspname = 'public'
       AND p.prosecdef
       AND cfg LIKE 'search_path=%'
+      AND split_part(cfg, '=', 2) <> '""'
       AND split_part(cfg, '=', 2) !~ '(^|,[[:space:]]*)pg_temp[[:space:]]*$'
   ) THEN
     RAISE EXCEPTION 'A public SECURITY DEFINER function has pg_temp before the end of search_path';
