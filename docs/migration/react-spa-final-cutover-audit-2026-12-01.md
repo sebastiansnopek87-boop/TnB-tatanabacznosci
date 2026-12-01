@@ -131,3 +131,17 @@ Nie włączono deployu ani synchronizacji push/pull. Obecny stan nie potwierdza 
 - Nie włączać płatności LIVE i nie zmieniać sekretów na etapie migracji SPA.
 - Nie scalać starych PR-ów ani draftów bez aktualizacji do bieżącego main i audytu diff.
 - Zielone CI nie potwierdza parytetu funkcjonalnego ani gotowości produkcyjnej.
+
+## Dodatkowy przegląd bezpieczeństwa Supabase
+
+Odczyt Supabase Database Linter przez `get_issues(type=all, severity=warning)` zwrócił kompletne wyniki kontroli security/performance/health. Wśród ostrzeżeń:
+- 8 funkcji `SECURITY DEFINER` dostępnych dla roli `anon`;
+- 13 funkcji `SECURITY DEFINER` dostępnych dla `authenticated`;
+- 94 polityki RLS z wywołaniami auth/current_setting, które mogą być niepotrzebnie ewaluowane dla każdego wiersza;
+- 10 przypadków wielu permissive policies dla tej samej roli i akcji;
+- wyłączona ochrona haseł przed wyciekami w Supabase Auth;
+- rozszerzenie `pg_net` zainstalowane w schemacie `public`.
+
+Wśród funkcji widocznych w ostrzeżeniach są m.in. `article_is_public`, `article_stats`, `community_feed`, `community_feed_filtered`, `community_post_stats`, `community_search`, `community_sector_counts`, `library_can_read`, `has_role` i `ensure_my_identity`. Samo ostrzeżenie o dostępności nie dowodzi podatności: część RPC może być celowo publiczna, a funkcje `SECURITY DEFINER` mogą mieć poprawne ograniczenia wewnętrzne. Każdą trzeba sprawdzić pod kątem `search_path`, weryfikacji `auth.uid()`, walidacji parametrów i zakresu zwracanych danych przed zmianą grantów lub trybu wykonania.
+
+Nie zmieniono żadnych grantów, polityk RLS, funkcji SQL, ustawień Auth ani rozszerzeń. Następny krok to analiza definicji tych funkcji i migracji źródłowych, a potem przygotowanie minimalnych poprawek w migracjach repo oraz testów uprawnień anon/authenticated/admin.
