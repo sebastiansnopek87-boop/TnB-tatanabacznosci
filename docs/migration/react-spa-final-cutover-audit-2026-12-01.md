@@ -160,3 +160,31 @@ Wykonano dodatkowy odczyt definicji 13 RPC wskazanych przez linter oraz rzeczywi
 Źródłowe migracje repo potwierdzają, że jest to zamierzone zachowanie: `0060_security_definer_execution_hardening` odbiera PUBLIC wykonanie funkcji serwerowych i ogranicza wybrane RPC, a `harden_public_rpc_execute_grants` jawnie przywraca wybrane publiczne RPC dla `anon/authenticated`, jednocześnie sprawdzając brak grantów PUBLIC. W efekcie ostrzeżenie lintera o funkcjach SECURITY DEFINER dostępnych dla anon/authenticated nie jest samo w sobie dowodem błędu ani powodem do odbierania dostępu. Masowe REVOKE mogłoby zepsuć publiczny feed, statystyki i odczyt biblioteki.
 
 Pozostaje jednak osobny przegląd: testy negatywne RPC dla anonimowego użytkownika, zwykłego użytkownika i administratora; weryfikacja bezpiecznego search_path także względem `pg_temp`; przegląd funkcji i triggerów spoza tej listy. Nie wykonano zmian w bazie.
+
+
+### Potwierdzony test shadowingu przez pg_temp i poprawka PR #102
+
+Dnia 2026-12-01 wykonano kontrolowany test w transakcji z rolą `anon`. Przy istniejącym `search_path=public` utworzono tymczasowe tabele o nazwach używanych przez `community_feed()`, w tym `community_posts`, i wstawiono marker `TEMP_SHADOW_PROBE`. RPC zwróciło ten marker z tabeli tymczasowej. Transakcję zakończono `ROLLBACK`; nie pozostały żadne zmiany danych.
+
+Powtórzono test po tymczasowym ustawieniu `search_path=public, pg_temp` dla funkcji. Wynik `shadow_rows_visible=0` potwierdził, że tabela tymczasowa nie przejęła odczytu. Role `anon` i `authenticated` mają uprawnienie TEMP na bazie, mimo że nie mają CREATE w schemacie `public`. To potwierdza możliwość shadowingu w funkcjach SECURITY DEFINER, które używają niekwalifikowanych nazw relacji i nie umieszczają `pg_temp` jawnie na końcu ścieżki.
+
+Przygotowano osobny PR #102: https://github.com/sebastiansnopek87-boop/TnB-tatanabacznosci/pull/102. Migracja ustawia `pg_temp` na końcu ścieżki 19 publicznych funkcji SECURITY DEFINER; dla `admin_media_objects()` zachowuje schemat `storage`. Cztery funkcje z celowo pustym `search_path` pozostają bez zmian. Migracja zawiera asercję kontrolującą, że jawny `pg_temp` występuje na końcu ścieżki tam, gdzie jest ona ustawiona.
+
+Dla commita PR #102 `1b3030880b12d3428b065c8cb7896e83bcf34606` GitHub Actions potwierdził sukces obu workflow: Build (run 46575120282) oraz Supabase migration replay (run 46575120287). Testy regresyjne wykonane ręcznie w transakcji również potwierdziły brak widoczności markera po poprawce. PR pozostaje niescalony; migracji nie wdrażano na produkcję.
+
+### Dalsze porównanie wdrożonych funkcji Edge
+
+Ponownie pobrano pełne listy plików wdrożonych funkcji i porównano je z plikami na `main`. Dla ośmiu pozostałych funkcji potwierdzono, że konfiguracje `deno.json` i pliki wspólne w większości są zgodne, natomiast entrypointy nadal różnią się od repozytorium:
+
+| Funkcja | Wdrożona wersja | verify_jwt | Wynik plików |
+|---|---:|---:|---|
+| `tnb-pages` | 4 | false | `index.ts` i `_shared/legal-approval.ts` różne; pozostałe 4 pliki zgodne |
+| `tnb-library-admin` | 2 | false | `index.ts` różny; watermark i deno.json zgodne |
+| `tnb-library-delivery` | 1 | false | `index.ts` różny; registry, render i deno.json zgodne |
+| `tnb-contact` | 7 | false | `index.ts` różny; deno.json zgodny |
+| `tnb-notifications` | 1 | true | `index.ts` różny; registry, render i deno.json zgodne |
+| `tnb-consult` | 5 | false | `index.ts` różny; registry, render i deno.json zgodne |
+| `tnb-article-newsletter` | 1 | false | `index.ts` różny; registry, render i deno.json zgodne |
+| `tnb-admin` | 3 | true | entrypoint różni się rozmiarem i importami; wymaga dalszego mapowania ścieżek plików wdrożonych |
+
+Dla tych funkcji odczytane flagi `verify_jwt` odpowiadają wartościom w `supabase/config.toml` na `main`. Nie wykonano deployu. Różnice entrypointów pozostają blokadą dla bezpiecznego wdrożenia nowych wersji; wymagają diffu semantycznego, mapowania zależności oraz ustalenia, czy zawierają produkcyjne hotfixy.
