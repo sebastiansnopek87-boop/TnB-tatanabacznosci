@@ -145,3 +145,18 @@ Odczyt Supabase Database Linter przez `get_issues(type=all, severity=warning)` z
 Wśród funkcji widocznych w ostrzeżeniach są m.in. `article_is_public`, `article_stats`, `community_feed`, `community_feed_filtered`, `community_post_stats`, `community_search`, `community_sector_counts`, `library_can_read`, `has_role` i `ensure_my_identity`. Samo ostrzeżenie o dostępności nie dowodzi podatności: część RPC może być celowo publiczna, a funkcje `SECURITY DEFINER` mogą mieć poprawne ograniczenia wewnętrzne. Każdą trzeba sprawdzić pod kątem `search_path`, weryfikacji `auth.uid()`, walidacji parametrów i zakresu zwracanych danych przed zmianą grantów lub trybu wykonania.
 
 Nie zmieniono żadnych grantów, polityk RLS, funkcji SQL, ustawień Auth ani rozszerzeń. Następny krok to analiza definicji tych funkcji i migracji źródłowych, a potem przygotowanie minimalnych poprawek w migracjach repo oraz testów uprawnień anon/authenticated/admin.
+
+### Weryfikacja ostrzeżeń SECURITY DEFINER — kontrola grantów i definicji
+
+Wykonano dodatkowy odczyt definicji 13 RPC wskazanych przez linter oraz rzeczywistych grantów. Wyniki istotnie doprecyzowują wcześniejsze ostrzeżenia:
+- schemat `public` nie daje uprawnień CREATE rolom `anon`, `authenticated` ani `service_role`;
+- wszystkie sprawdzone funkcje mają jawne `search_path=public`;
+- funkcje dostępne dla gości mają jawnie przyznane EXECUTE rolom `anon` i/lub `authenticated`, a nie pozostawiony domyślny grant dla roli `PUBLIC`;
+- `article_poll_open`, `community_post_visible`, `ensure_my_identity`, `has_role` i `set_my_display_mode` nie są wykonywalne przez `anon`;
+- `has_role(_user_id, _role)` wymaga, aby przekazany identyfikator był równy `auth.uid()`, więc użytkownik nie może sprawdzić roli innego konta przez zmianę argumentu;
+- `community_feed` ogranicza feed gościa do opublikowanych wpisów publicznych, a dla zalogowanego użytkownika stosuje osobne warunki;
+- `library_can_read` zwraca jedynie decyzję dostępu do konkretnej pozycji, a nie jej treść lub plik.
+
+Źródłowe migracje repo potwierdzają, że jest to zamierzone zachowanie: `0060_security_definer_execution_hardening` odbiera PUBLIC wykonanie funkcji serwerowych i ogranicza wybrane RPC, a `harden_public_rpc_execute_grants` jawnie przywraca wybrane publiczne RPC dla `anon/authenticated`, jednocześnie sprawdzając brak grantów PUBLIC. W efekcie ostrzeżenie lintera o funkcjach SECURITY DEFINER dostępnych dla anon/authenticated nie jest samo w sobie dowodem błędu ani powodem do odbierania dostępu. Masowe REVOKE mogłoby zepsuć publiczny feed, statystyki i odczyt biblioteki.
+
+Pozostaje jednak osobny przegląd: testy negatywne RPC dla anonimowego użytkownika, zwykłego użytkownika i administratora; weryfikacja bezpiecznego search_path także względem `pg_temp`; przegląd funkcji i triggerów spoza tej listy. Nie wykonano zmian w bazie.
