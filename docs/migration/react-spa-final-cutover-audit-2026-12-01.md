@@ -20,18 +20,24 @@ Wszystkie katalogi Edge w repo mają odpowiadające sekcje w konfiguracji i istn
 
 ## Weryfikacja zgodności kodu Edge
 
-Porównano treść wdrożonych plików `index.ts` z wersją w repo dla wybranych funkcji, bez wykonywania deployu:
+Porównano wdrożony plik `index.ts` z repo dla wszystkich 29 funkcji, bez wykonywania deployu:
 
 | Funkcja | Wynik |
 |---|---|
-| `tnb-meetings` | zgodna treść `index.ts` |
+| `tnb-admin` | porównanie nierozstrzygnięte — odczyt wdrożonej funkcji nie zwrócił pliku `index.ts` |
 | `tnb-pages` | różna treść |
 | `tnb-library-admin` | różna treść |
 | `tnb-library-delivery` | różna treść |
 | `tnb-orders` | różna treść |
-| `tnb-admin` | odpowiedź odczytu wdrożonej funkcji nie zawierała pliku `index.ts`, porównanie nierozstrzygnięte |
+| `tnb-contact` | różna treść |
+| `tnb-notifications` | różna treść |
+| `tnb-payments` | różna treść |
+| `tnb-consult` | różna treść |
+| `tnb-article-newsletter` | różna treść |
+| `tnb-newsletter` | porównanie nierozstrzygnięte — odczyt wdrożonej funkcji nie zwrócił pliku `index.ts` |
+| Pozostałe 18 funkcji | zgodna treść `index.ts` |
 
-To jest lista kontrolna do pełnego porównania wszystkich 29 funkcji. Nie należy nadpisywać funkcji w podłączonym projekcie tylko po to, by wyrównać wersje: deploy natychmiast zmienia działający backend. Najpierw należy przeprowadzić porównanie całych katalogów, zależności i sekretów wymaganych przez każdą funkcję, następnie testy na stagingu i kontrolowany rollout.
+Wynik porównania dotyczy wyłącznie treści entrypointów `index.ts`. Nie potwierdza zgodności plików współdzielonych, `deno.json`, importów, sekretów, ustawień JWT ani zachowania funkcji. Dziewięć entrypointów różni się od repo, a dwa wymagają ponownego odczytu. Nie wolno ich automatycznie nadpisywać: deploy natychmiast zmienia działający backend. Najpierw trzeba ustalić, czy różnice są celowymi poprawkami produkcyjnymi czy niezsynchronizowanym kodem, porównać całe katalogi, a potem przetestować docelową wersję na stagingu i wykonać kontrolowany rollout.
 
 ## Stan danych odczytany z projektu Supabase
 
@@ -71,7 +77,7 @@ Migracje `checkout_idempotency` i `library_delivery_outbox` są obecne w histori
 
 ## Pozostałe bramki przed uznaniem migracji za ukończoną
 
-1. Dokończyć porównanie wszystkich 29 Edge Functions (entrypointy, importy, pliki współdzielone, konfiguracja JWT i zależności); przygotować bezpieczny plan synchronizacji na stagingu.
+1. Wyjaśnić 9 rozbieżnych entrypointów Edge i odzyskać 2 brakujące pliki z odczytu; następnie porównać kompletne katalogi, importy, ustawienia JWT i zależności oraz przygotować bezpieczny plan synchronizacji na stagingu.
 2. Odtworzyć oryginalne grafiki z oficjalnych zasobów projektu, sprawdzić format, rozmiar i SHA-256; nie zastępować ich grafikami generowanymi.
 3. Odzyskać i przenieść oryginalną zawartość oraz pliki z poprzedniego źródła danych; obecny odczyt tabel treści zwrócił zera.
 4. Przeprowadzić macierz testów funkcjonalnych dla gościa, użytkownika, admina i superadmina, w tym deep links, odświeżanie, back/forward, formularze, uploady, bibliotekę, CMS, artykuły, podcast, spotkania, społeczność i zamówienia.
