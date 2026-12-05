@@ -1,0 +1,260 @@
+# TnB React SPA — audyt przed zamknięciem migracji
+
+Data odczytu: 2026-12-01  
+Repozytorium: `sebastiansnopek87-boop/TnB-tatanabacznosci`  
+Punkt odniesienia: `6eac27d03f67666950553ba176212c8dfe7839e7`  
+Projekt Supabase: `pmdfiipontreuclfumdh`
+
+## Potwierdzony stan SPA i CI
+
+Odczyt drzewa Git dla wskazanego SHA potwierdził:
+- 61 tras React w `src/routes`;
+- 0 plików `*.functions.ts` i `*.server.ts` w `src/`;
+- 29 katalogów funkcji Edge z entrypointami w repo;
+- 29 sekcji funkcji w `supabase/config.toml`;
+- 71 plików SQL w `supabase/migrations`;
+- 71 pozycji w historii migracji odczytanej z projektu Supabase.
+
+Dla aktualnego SHA PR #101 `9bf01252e899309fc221e96488d05366a40bf36e` workflow GitHub Actions `46566620742` zakończył się sukcesem. Oba zadania zakończone jako `success`:
+- `build`: instalacja lockfile, build Vite, test fallbacku tras SPA, pokrycie tras i polskie fallbacki, TypeScript, granica SPA, izolacja legacy runtime, pokrycie źródeł Edge, testy checkout fingerprint, testy jednostkowe, skan builda i upload artefaktu;
+- `edge-payment-helper-tests`: testy podpisów webhooków, idempotencji checkoutu, autoryzacji cron, delivery outbox, kontraktów CMS i admina oraz typowanie funkcji Edge.
+
+Zielone CI potwierdza jakość sprawdzanych źródeł i builda. Nie potwierdza parytetu E2E, poprawności danych produkcyjnych ani działania wdrożenia na hostingu.
+
+## Ponowny odczyt i porównanie Edge
+
+Ponownie pobrano zawartość funkcji z projektu Supabase. Dla 11 wcześniej problematycznych funkcji odczytano pliki wdrożone, także w dwóch przypadkach, w których poprzedni odczyt nie zwrócił pliku pod prostą nazwą `index.ts`. Po normalizacji ścieżek:
+- 10 z 11 entrypointów różni się od `main`;
+- `tnb-newsletter/index.ts` jest zgodny z `main`;
+- `tnb-admin/index.ts` został odzyskany i różni się od `main`.
+
+| Funkcja | Wdrożony index.ts względem main |
+|---|---|
+| `tnb-pages` | różny |
+| `tnb-library-admin` | różny |
+| `tnb-library-delivery` | różny |
+| `tnb-orders` | różny |
+| `tnb-contact` | różny |
+| `tnb-notifications` | różny |
+| `tnb-payments` | różny |
+| `tnb-consult` | różny |
+| `tnb-article-newsletter` | różny |
+| `tnb-admin` | różny |
+| `tnb-newsletter` | zgodny |
+
+Pozostałe 18 funkcji miało zgodny entrypoint w poprzednim porównaniu. Łącznie aktualny obraz porównania entrypointów to 19 zgodnych i 10 rozbieżnych z 29 funkcji.
+
+### Pełniejsze porównanie plików płatności i zamówień
+
+Wykonano porównanie wszystkich plików zwróconych przez API dla `tnb-orders` i `tnb-payments`:
+
+| Funkcja / plik | Wynik |
+|---|---|
+| `tnb-orders/index.ts` | różny (wdrożony 31 866 znaków, repo 44 472) |
+| `tnb-orders/providers.ts` | zgodny |
+| `tnb-orders/registry.ts` | zgodny |
+| `tnb-orders/render.ts` | zgodny |
+| `tnb-orders/deno.json` | zgodny |
+| `tnb-payments/index.ts` | różny (wdrożony 22 109 znaków, repo 23 818) |
+| `tnb-payments/providers.ts` | różny (wdrożony 13 879 znaków, repo 12 496) |
+| `tnb-payments/registry.ts` | zgodny |
+| `tnb-payments/render.ts` | zgodny |
+| `tnb-payments/deno.json` | zgodny |
+
+W repozytorium `tnb-orders/index.ts` korzysta z dodatkowych mechanizmów: fingerprintu checkoutu, trwałej kolejki dostarczeń, walidacji cron i SMTP. Wdrożony entrypoint ma starszą, krótszą implementację i nie zawiera tych importów. W repozytorium `tnb-payments/index.ts` występują dodatkowe zabezpieczenia webhooków i jawny fail-closed przełącznik `TNB_PAYMENTS_OPERATIONS_ENABLED`; tych elementów nie ma w odczytanym wdrożonym entrypoincie. Różni się też adapter `providers.ts`.
+
+To jest istotny drift funkcjonalny i bezpieczeństwa, nie kosmetyczna różnica. Nie można jednak zakładać, że proste wdrożenie aktualnych plików jest bezpieczne: trzeba przeanalizować cały katalog, zależności współdzielone, zmienne środowiskowe, schematy tabel, kontrakty frontendowe i zachowanie istniejących zamówień. Nie wykonywano deployu ani testów transakcyjnych.
+
+Dla pozostałych rozbieżnych funkcji potwierdzono różnice entrypointów, ale pełne porównanie ich katalogów, zależności i ustawień pozostaje do wykonania. API odczytu zwraca pliki wdrożone, lecz nazwy ścieżek dla `tnb-admin` i `tnb-newsletter` zawierają prefiksy techniczne; po normalizacji można porównać właściwe entrypointy. Nie wolno uznawać samego zgodnego `index.ts` za zgodność całego katalogu.
+
+## Stan danych odczytany z projektu Supabase
+
+Odczyt wybranych liczników (bez zmian w bazie):
+
+| Tabela / zasób | Liczba |
+|---|---:|
+| `site_pages` | 0 |
+| `articles` | 0 |
+| `library_items` | 0 |
+| `podcast_episodes` | 0 |
+| `meetings` | 0 |
+| `community_posts` | 0 |
+| `contact_messages` | 0 |
+| `newsletter_subscribers` | 1 |
+| `auth.users` | 1 |
+| `storage.objects` | 4 |
+
+Sześć prywatnych bucketów Storage: `article-images`, `library-files`, `media`, `meeting-images`, `page-images`, `podcast-files`.
+
+W tym projekcie nie ma obecnie rekordów CMS, artykułów, biblioteki, podcastu, spotkań ani społeczności. Nie wolno uznać migracji treści za zakończoną ani wypełniać tabel danymi demonstracyjnymi. Trzeba ustalić właściwe źródło poprzedniej aplikacji, wykonać kopię, przenieść rekordy i pliki oraz porównać liczbę rekordów i sumy kontrolne. Nie wykonano zapisów ani kasowania danych.
+
+## Płatności — zakres zaakceptowany dla etapu SPA
+
+Dane sprzedawcy, sekrety i konfiguracja operatorów mają być uzupełniane po przeniesieniu aplikacji na produkcję. Przed cutover wymagane są:
+- kompletne UI administracyjne i checkout w React SPA;
+- komunikacja przez SPA i Supabase Edge Functions;
+- brak sekretów operatorów w przeglądarce;
+- obsługa statusów, błędów i bezpiecznego powrotu z checkoutu;
+- idempotencja zamówień i webhooków oraz weryfikacja podpisów;
+- czytelny status „oczekuje na konfigurację” dla niepodłączonych operatorów;
+- brak transakcji rzeczywistych, aktywacji LIVE i prób obciążenia przed konfiguracją po wdrożeniu.
+
+Migracje `checkout_idempotency` i `library_delivery_outbox` istnieją w historii Supabase. To nie dowodzi, że wdrożone funkcje Edge korzystają z aktualnych mechanizmów.
+
+## Hosting i synchronizacja
+
+Odczyt CodeMindAI wskazuje:
+- automatyczny deploy wyłączony;
+- skonfigurowany i wcześniej zweryfikowany cel CyberFolks: `tatanabacznosci/dist`;
+- ostatni zapisany deployment zakończony 23.11.2026 (192/192 pliki), a nie aktualny build PR #101;
+- synchronizacja GitHub ↔ CodeMindAI wskazuje SHA `6eac27d...`, podczas gdy PR #101 zawiera nowszy commit i nie jest scalony.
+
+Nie włączono deployu ani synchronizacji push/pull. Obecny stan nie potwierdza opublikowania aktualnej paczki SPA.
+
+## Pozostałe bramki przed ukończeniem migracji
+
+1. Dokończyć porównanie całych katalogów wszystkich rozbieżnych funkcji Edge, wraz z zależnościami `_shared`, plikami `deno.json`, ustawieniami JWT i wymaganymi env; ustalić, które różnice są celowymi poprawkami produkcyjnymi.
+2. Przygotować bezpieczny staging i testy kontraktowe/E2E przed jakimkolwiek wdrożeniem Edge, szczególnie dla płatności, zamówień, dostawy materiałów, CMS i admina.
+3. Odzyskać oryginalne grafiki z oficjalnych zasobów projektu, sprawdzić format, rozmiar i SHA-256; nie zastępować ich grafikami generowanymi.
+4. Odzyskać oryginalną zawartość i pliki poprzedniej aplikacji; obecny projekt Supabase ma puste tabele treści.
+5. Przeprowadzić macierz testów funkcjonalnych dla gościa, użytkownika, admina i superadmina, w tym deep links, odświeżanie, back/forward, formularze, uploady, bibliotekę, CMS, artykuły, podcast, spotkania, społeczność i zamówienia.
+6. Wykonać porównanie wizualne desktop/mobile z poprzednią aplikacją na tych samych widokach.
+7. Zweryfikować aktualny build statyczny na docelowym hostingu: routing SPA, nagłówki, cache, MIME, fallback i ścieżki assetów.
+8. Wykonać backup, próbę odtworzenia i plan rollbacku przed przełączeniem ruchu.
+9. Po cutover sprawdzić ścieżki produkcyjne i dopiero wtedy skonfigurować operatorów płatności.
+
+## Zasady bezpieczeństwa
+
+- Nie resetować podłączonego projektu Supabase.
+- Nie wykonywać importu danych bez ustalenia źródła i kopii zapasowej.
+- Nie wdrażać funkcji Edge bez porównania całego katalogu i testów.
+- Nie włączać płatności LIVE i nie zmieniać sekretów na etapie migracji SPA.
+- Nie scalać starych PR-ów ani draftów bez aktualizacji do bieżącego main i audytu diff.
+- Zielone CI nie potwierdza parytetu funkcjonalnego ani gotowości produkcyjnej.
+
+## Dodatkowy przegląd bezpieczeństwa Supabase
+
+Odczyt Supabase Database Linter przez `get_issues(type=all, severity=warning)` zwrócił kompletne wyniki kontroli security/performance/health. Wśród ostrzeżeń:
+- 8 funkcji `SECURITY DEFINER` dostępnych dla roli `anon`;
+- 13 funkcji `SECURITY DEFINER` dostępnych dla `authenticated`;
+- 94 polityki RLS z wywołaniami auth/current_setting, które mogą być niepotrzebnie ewaluowane dla każdego wiersza;
+- 10 przypadków wielu permissive policies dla tej samej roli i akcji;
+- wyłączona ochrona haseł przed wyciekami w Supabase Auth;
+- rozszerzenie `pg_net` zainstalowane w schemacie `public`.
+
+Wśród funkcji widocznych w ostrzeżeniach są m.in. `article_is_public`, `article_stats`, `community_feed`, `community_feed_filtered`, `community_post_stats`, `community_search`, `community_sector_counts`, `library_can_read`, `has_role` i `ensure_my_identity`. Samo ostrzeżenie o dostępności nie dowodzi podatności: część RPC może być celowo publiczna, a funkcje `SECURITY DEFINER` mogą mieć poprawne ograniczenia wewnętrzne. Każdą trzeba sprawdzić pod kątem `search_path`, weryfikacji `auth.uid()`, walidacji parametrów i zakresu zwracanych danych przed zmianą grantów lub trybu wykonania.
+
+Nie zmieniono żadnych grantów, polityk RLS, funkcji SQL, ustawień Auth ani rozszerzeń. Następny krok to analiza definicji tych funkcji i migracji źródłowych, a potem przygotowanie minimalnych poprawek w migracjach repo oraz testów uprawnień anon/authenticated/admin.
+
+### Weryfikacja ostrzeżeń SECURITY DEFINER — kontrola grantów i definicji
+
+Wykonano dodatkowy odczyt definicji 13 RPC wskazanych przez linter oraz rzeczywistych grantów. Wyniki istotnie doprecyzowują wcześniejsze ostrzeżenia:
+- schemat `public` nie daje uprawnień CREATE rolom `anon`, `authenticated` ani `service_role`;
+- wszystkie sprawdzone funkcje mają jawne `search_path=public`;
+- funkcje dostępne dla gości mają jawnie przyznane EXECUTE rolom `anon` i/lub `authenticated`, a nie pozostawiony domyślny grant dla roli `PUBLIC`;
+- `article_poll_open`, `community_post_visible`, `ensure_my_identity`, `has_role` i `set_my_display_mode` nie są wykonywalne przez `anon`;
+- `has_role(_user_id, _role)` wymaga, aby przekazany identyfikator był równy `auth.uid()`, więc użytkownik nie może sprawdzić roli innego konta przez zmianę argumentu;
+- `community_feed` ogranicza feed gościa do opublikowanych wpisów publicznych, a dla zalogowanego użytkownika stosuje osobne warunki;
+- `library_can_read` zwraca jedynie decyzję dostępu do konkretnej pozycji, a nie jej treść lub plik.
+
+Źródłowe migracje repo potwierdzają, że jest to zamierzone zachowanie: `0060_security_definer_execution_hardening` odbiera PUBLIC wykonanie funkcji serwerowych i ogranicza wybrane RPC, a `harden_public_rpc_execute_grants` jawnie przywraca wybrane publiczne RPC dla `anon/authenticated`, jednocześnie sprawdzając brak grantów PUBLIC. W efekcie ostrzeżenie lintera o funkcjach SECURITY DEFINER dostępnych dla anon/authenticated nie jest samo w sobie dowodem błędu ani powodem do odbierania dostępu. Masowe REVOKE mogłoby zepsuć publiczny feed, statystyki i odczyt biblioteki.
+
+Pozostaje jednak osobny przegląd: testy negatywne RPC dla anonimowego użytkownika, zwykłego użytkownika i administratora; weryfikacja bezpiecznego search_path także względem `pg_temp`; przegląd funkcji i triggerów spoza tej listy. Nie wykonano zmian w bazie.
+
+
+### Potwierdzony test shadowingu przez pg_temp i poprawka PR #102
+
+Dnia 2026-12-01 wykonano kontrolowany test w transakcji z rolą `anon`. Przy istniejącym `search_path=public` utworzono tymczasowe tabele o nazwach używanych przez `community_feed()`, w tym `community_posts`, i wstawiono marker `TEMP_SHADOW_PROBE`. RPC zwróciło ten marker z tabeli tymczasowej. Transakcję zakończono `ROLLBACK`; nie pozostały żadne zmiany danych.
+
+Powtórzono test po tymczasowym ustawieniu `search_path=public, pg_temp` dla funkcji. Wynik `shadow_rows_visible=0` potwierdził, że tabela tymczasowa nie przejęła odczytu. Role `anon` i `authenticated` mają uprawnienie TEMP na bazie, mimo że nie mają CREATE w schemacie `public`. To potwierdza możliwość shadowingu w funkcjach SECURITY DEFINER, które używają niekwalifikowanych nazw relacji i nie umieszczają `pg_temp` jawnie na końcu ścieżki.
+
+Przygotowano osobny PR #102: https://github.com/sebastiansnopek87-boop/TnB-tatanabacznosci/pull/102. Migracja ustawia `pg_temp` na końcu ścieżki 19 publicznych funkcji SECURITY DEFINER; dla `admin_media_objects()` zachowuje schemat `storage`. Cztery funkcje z celowo pustym `search_path` pozostają bez zmian. Migracja zawiera asercję kontrolującą, że jawny `pg_temp` występuje na końcu ścieżki tam, gdzie jest ona ustawiona.
+
+Dla commita PR #102 `1b3030880b12d3428b065c8cb7896e83bcf34606` GitHub Actions potwierdził sukces obu workflow: Build (run 46575120282) oraz Supabase migration replay (run 46575120287). Testy regresyjne wykonane ręcznie w transakcji również potwierdziły brak widoczności markera po poprawce. PR pozostaje niescalony; migracji nie wdrażano na produkcję.
+
+### Dalsze porównanie wdrożonych funkcji Edge
+
+Ponownie pobrano pełne listy plików wdrożonych funkcji i porównano je z plikami na `main`. Dla ośmiu pozostałych funkcji potwierdzono, że konfiguracje `deno.json` i pliki wspólne w większości są zgodne, natomiast entrypointy nadal różnią się od repozytorium:
+
+| Funkcja | Wdrożona wersja | verify_jwt | Wynik plików |
+|---|---:|---:|---|
+| `tnb-pages` | 4 | false | `index.ts` i `_shared/legal-approval.ts` różne; pozostałe 4 pliki zgodne |
+| `tnb-library-admin` | 2 | false | `index.ts` różny; watermark i deno.json zgodne |
+| `tnb-library-delivery` | 1 | false | `index.ts` różny; registry, render i deno.json zgodne |
+| `tnb-contact` | 7 | false | `index.ts` różny; deno.json zgodny |
+| `tnb-notifications` | 1 | true | `index.ts` różny; registry, render i deno.json zgodne |
+| `tnb-consult` | 5 | false | `index.ts` różny; registry, render i deno.json zgodne |
+| `tnb-article-newsletter` | 1 | false | `index.ts` różny; registry, render i deno.json zgodne |
+| `tnb-admin` | 3 | true | entrypoint różni się rozmiarem i importami; wymaga dalszego mapowania ścieżek plików wdrożonych |
+
+Dla tych funkcji odczytane flagi `verify_jwt` odpowiadają wartościom w `supabase/config.toml` na `main`. Nie wykonano deployu. Różnice entrypointów pozostają blokadą dla bezpiecznego wdrożenia nowych wersji; wymagają diffu semantycznego, mapowania zależności oraz ustalenia, czy zawierają produkcyjne hotfixy.
+
+
+### Audyt semantyczny kolejnych funkcji Edge — 2026-12-05
+
+Ponownie pobrano wdrożone pliki dla `tnb-admin`, `tnb-contact`, `tnb-notifications`, `tnb-consult` i `tnb-article-newsletter`, a następnie porównano je z `main`. We wszystkich pięciu funkcjach zestaw rozpoznanych akcji API jest taki sam jak w repozytorium. Odczytane flagi `verify_jwt` pozostają zgodne z `supabase/config.toml`.
+
+| Funkcja | Wersja wdrożona | verify_jwt | Dodatkowe ustalenie |
+|---|---:|---|---|
+| `tnb-admin` | 3 | true | Wdrożony entrypoint ma 39 097 znaków, repo 22 661. Wdrożona wersja zawiera logikę wyszukiwania i historii centrum kontroli inline; repo wydziela ją do `_shared/control-center-read.ts`. Import SMTP i kontrole ról admin/superadmin występują w obu wersjach. Nie wykazano różnicy zestawu akcji. |
+| `tnb-contact` | 7 | false | Wdrożona wersja zapisuje powiadomienie w trybie testowym (komentarz w kodzie opisuje zachowanie jako przechwycenie/renderowanie do logu). Repo dodaje ścieżkę SMTP zależną od `delivery_mode` i poprawnej konfiguracji. |
+| `tnb-notifications` | 1 | true | Zestaw 11 akcji i kontrole ról są zgodne. Repo importuje `sendSmtpMail` i `verifySmtp`; wdrożony entrypoint nie ma bezpośredniego importu/wysyłki SMTP. Repo zawiera dodatkową walidację połączenia przed przejściem na LIVE. |
+| `tnb-consult` | 5 | false | Zestaw 12 akcji i podział uprawnień użytkownik/admin są zgodne. Wdrożona wersja rejestruje wysyłkę powiadomień w trybie testowym; repo dodaje warunkową wysyłkę SMTP. |
+| `tnb-article-newsletter` | 1 | false | Zestaw 6 akcji oraz kontrola superadministratora dla wysyłki są zgodne. Repo dodaje bezpośrednią wysyłkę SMTP; wdrożony entrypoint nie importuje transportu SMTP. |
+
+Dodatkowo odczytano repozytoryjny `supabase/functions/_shared/smtp.ts`. Moduł wymaga poprawnych sekretów, zgodnego nadawcy i obsługuje ograniczenie portów SMTP na Supabase Edge. Nie wykonano testu połączenia ani wysyłki, nie zmieniono sekretów i nie przełączono żadnej konfiguracji LIVE.
+
+Wnioski:
+- Zgodność zestawu akcji API nie oznacza zgodności zachowania operacyjnego.
+- Dla kontaktu, powiadomień, konsultacji i newslettera artykułów repo zawiera ścieżki rzeczywistej wysyłki, których nie potwierdzono w wersjach wdrożonych. To zmiana wymagająca testów integracyjnych i jawnej konfiguracji po cutover.
+- `tnb-admin` wygląda na refaktoryzację logiki centrum kontroli z inline do modułu współdzielonego, ale pełna równoważność wyników wyszukiwania/historii wymaga testów kontraktowych na kopii danych.
+- Nie wykonano deployu, zmian w bazie, testów transakcyjnych ani rzeczywistych wysyłek. Żadna z tych różnic nie została uznana za zgodę na automatyczne wdrożenie.
+
+
+### Audyt kontraktu zamówień i płatności — 2026-12-05
+
+Porównano zestawy akcji API wdrożonych funkcji `tnb-orders` i `tnb-payments` z kodem `main`.
+
+| Funkcja | Wersja wdrożona | verify_jwt | Różnica kontraktu |
+|---|---:|---|---|
+| `tnb-orders` | 1 | false | Repo dodaje akcję `processDeliveryOutbox`; wdrożona wersja jej nie zawiera. |
+| `tnb-payments` | 1 | false | Zestaw 4 akcji administracyjnych jest taki sam; logika webhooków i warunków operacyjnych różni się. |
+
+Repozytoryjny `tnb-orders` dodaje:
+- fingerprint żądania checkoutu i kontrolę ponownego użycia klucza idempotencji z innymi danymi;
+- obsługę trwałej kolejki dostarczania materiałów przez `claim_library_delivery_outbox` i `finish_library_delivery_outbox`;
+- osobną akcję `processDeliveryOutbox`, chronioną kontrolą sekretu cron z Vault / zmiennych środowiskowych;
+- rozdzielenie potwierdzenia płatności od asynchronicznego dostarczania.
+
+Wdrożony `tnb-orders` nie udostępnia akcji `processDeliveryOutbox` i nie zawiera wskazanych mechanizmów. Jest to brak funkcjonalności operacyjnej, nie tylko refaktoryzacja. Przed cutover trzeba ustalić harmonogram wywołania outboxa, zweryfikować sekrety cron bez ujawniania ich wartości, potwierdzić istnienie i stan rekordów kolejki oraz przeprowadzić testy powtórzeń, awarii i ręcznego retry.
+
+Repozytoryjny `tnb-payments` korzysta z `payment-webhook.ts` i `TNB_PAYMENTS_OPERATIONS_ENABLED`. W kodzie są m.in. odrzucanie nieprawidłowego podpisu (HTTP 401), deduplikacja zdarzeń webhooka przez `payment_webhook_events`, kontrola środowiska płatności względem zamówienia oraz obsługa powiadomień oczekujących na zapis referencji transakcji. Wdrożony entrypoint nie zawiera jawnego fail-closed przełącznika `TNB_PAYMENTS_OPERATIONS_ENABLED` ani tych samych zabezpieczeń w aktualnej postaci. Nie wykonano testów z operatorami i nie można zakładać, że różnice są bezpieczne.
+
+### CI i artefakt PR #101 — 2026-12-05
+
+Dla aktualnego commita PR #101 `b283ea9a1b1c0813693f9c7f7cf02358dad4d4f1` workflow Build nr `47510591576` zakończył się sukcesem. Oba zadania (`build` oraz `edge-payment-helper-tests`) mają status `success`; wszystkie kroki builda, testów kontraktowych i type-check zakończyły się powodzeniem.
+
+Artefakt statycznej aplikacji:
+- nazwa: `tnb-react-spa-dist-e3f97791e43477bbf8a9deaaeb9810a72ff8f255`;
+- rozmiar: 1 183 591 bajtów;
+- SHA-256: `25dbfa109d8a171cb224113550d898b12d6e096413632269c0cf34dde16f902e`;
+- identyfikator artefaktu: `15928687223`;
+- termin wygaśnięcia: 2026-12-19 10:41 UTC.
+
+To potwierdza odtwarzalny build statyczny dla tego commita, nie wdrożenie na CyberFolks ani testy E2E działającej aplikacji. PR #101 zmienia wyłącznie dokumentację i pozostaje draft/open.
+
+
+### Kontrola harmonogramów i kolejki dostarczania — 2026-12-05
+
+Wykonano wyłącznie odczyt `cron.job` w podłączonym projekcie Supabase. Aktywne są dwa zadania:
+- `tnb-consult-reminders` co 15 minut;
+- `tnb-instagram-sync` co 30 minut.
+
+Nie ma aktywnego zadania `tnb-orders` / `processDeliveryOutbox`. Sprawdzono również migrację `20261129100000_library_delivery_outbox.sql`: jej komentarz jawnie przewiduje, że worker outboxa zostanie zaplanowany ręcznie dopiero po wdrożeniu i zweryfikowaniu Edge Function. Brak harmonogramu na obecnym etapie jest więc zgodny z intencją migracji, a nie samodzielnym dowodem awarii.
+
+Read-only liczniki w bazie:
+- `library_delivery_outbox`: 0 rekordów;
+- `library_orders`: 0 rekordów;
+- `payment_webhook_events`: 0 rekordów.
+
+Nie ujawniano ani nie odczytywano wartości sekretu Vault. Nie dodano harmonogramu i nie wywoływano Edge Function. Po wdrożeniu właściwej wersji `tnb-orders` trzeba utworzyć i przetestować harmonogram worker'a, dopiero po potwierdzeniu sekretu cron i monitoringu błędów. Ponieważ obecna kolejka i tabela zamówień są puste, nie ma dziś zaległych rekordów dostawy do przetworzenia w tym projekcie.
