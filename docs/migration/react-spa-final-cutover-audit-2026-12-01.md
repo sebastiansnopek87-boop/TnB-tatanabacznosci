@@ -242,3 +242,19 @@ Artefakt statycznej aplikacji:
 - termin wygaśnięcia: 2026-12-19 10:41 UTC.
 
 To potwierdza odtwarzalny build statyczny dla tego commita, nie wdrożenie na CyberFolks ani testy E2E działającej aplikacji. PR #101 zmienia wyłącznie dokumentację i pozostaje draft/open.
+
+
+### Kontrola harmonogramów i kolejki dostarczania — 2026-12-05
+
+Wykonano wyłącznie odczyt `cron.job` w podłączonym projekcie Supabase. Aktywne są dwa zadania:
+- `tnb-consult-reminders` co 15 minut;
+- `tnb-instagram-sync` co 30 minut.
+
+Nie ma aktywnego zadania `tnb-orders` / `processDeliveryOutbox`. Sprawdzono również migrację `20261129100000_library_delivery_outbox.sql`: jej komentarz jawnie przewiduje, że worker outboxa zostanie zaplanowany ręcznie dopiero po wdrożeniu i zweryfikowaniu Edge Function. Brak harmonogramu na obecnym etapie jest więc zgodny z intencją migracji, a nie samodzielnym dowodem awarii.
+
+Read-only liczniki w bazie:
+- `library_delivery_outbox`: 0 rekordów;
+- `library_orders`: 0 rekordów;
+- `payment_webhook_events`: 0 rekordów.
+
+Nie ujawniano ani nie odczytywano wartości sekretu Vault. Nie dodano harmonogramu i nie wywoływano Edge Function. Po wdrożeniu właściwej wersji `tnb-orders` trzeba utworzyć i przetestować harmonogram worker'a, dopiero po potwierdzeniu sekretu cron i monitoringu błędów. Ponieważ obecna kolejka i tabela zamówień są puste, nie ma dziś zaległych rekordów dostawy do przetworzenia w tym projekcie.
