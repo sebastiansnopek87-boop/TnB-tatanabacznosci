@@ -258,3 +258,48 @@ Read-only liczniki w bazie:
 - `payment_webhook_events`: 0 rekordów.
 
 Nie ujawniano ani nie odczytywano wartości sekretu Vault. Nie dodano harmonogramu i nie wywoływano Edge Function. Po wdrożeniu właściwej wersji `tnb-orders` trzeba utworzyć i przetestować harmonogram worker'a, dopiero po potwierdzeniu sekretu cron i monitoringu błędów. Ponieważ obecna kolejka i tabela zamówień są puste, nie ma dziś zaległych rekordów dostawy do przetworzenia w tym projekcie.
+
+### Audyt kontraktów CMS i Biblioteki oraz Storage — 2026-12-05
+
+Porównano wdrożone entrypointy `tnb-pages`, `tnb-library-admin` i `tnb-library-delivery` z `main` oraz adapterami React SPA.
+
+| Funkcja | Rozpoznane akcje wdrożone / repo | Wynik |
+|---|---:|---|
+| `tnb-pages` | 13 / 13 | Zestaw akcji zgodny |
+| `tnb-library-admin` | 11 / 11 | Zestaw akcji zgodny |
+| `tnb-library-delivery` | 4 / 4 | Zestaw akcji zgodny |
+
+Frontendowe adaptery `src/lib/api/pages.ts`, `src/lib/api/library.ts` i `src/lib/api/library-delivery.ts` kierują wywołania do tych samych nazw akcji i przekazują oczekiwane obiekty `data`. Repo zawiera testy kontraktów SPA dla stron i biblioteki oraz testy jednostkowe modułów polityki uploadu, watermarkingu, tokenów i dostawy.
+
+Różnice semantyczne pozostają:
+- `tnb-pages` w repo wydziela historię wersji, bezpieczną publikację dokumentów prawnych i publiczny odczyt do osobnych modułów. Wdrożony entrypoint ma starszą, bardziej zwartą implementację. Obie wersje rozpoznają te same akcje, ale nie wykonano testów równoważności na kopii treści.
+- `tnb-library-admin` w repo wydziela reguły MIME, rozmiarów i ścieżek uploadu oraz przetwarzanie PDF. Wdrożona wersja ma starszą implementację inline. Wymaga to testów uploadu i pobierania na plikach testowych.
+- `tnb-library-delivery` w repo dodaje politykę kwalifikacji bezpłatnych materiałów, honeypot/minimalny czas formularza, losowe tokeny i ich haszowanie oraz obsługę SMTP. Wdrożony entrypoint nie zawiera tych modułów. Nie wykonano testu rzeczywistej wysyłki.
+
+### Kontrola bucketów Storage — 2026-12-05
+
+Odczyt konfiguracji potwierdził, że buckety `library-files` i `page-images` są prywatne. Ich `file_size_limit` i `allowed_mime_types` są obecnie `NULL`, więc same ustawienia bucketów nie wymuszają ograniczeń MIME i rozmiaru. Migracja `20261115144703_0059_storage_private_buckets.sql` jawnie zakłada dostęp przez autoryzowane Edge Functions i krótkotrwałe podpisane adresy; nie tworzy polityk bezpośredniego dostępu do `storage.objects`. Odczyt `pg_policies` potwierdził brak takich polityk, a RLS tabeli `storage.objects` jest włączony. To odpowiada modelowi dostępu opartemu o signed URLs, pod warunkiem że wszystkie operacje przechodzą przez kontrolowane funkcje Edge.
+
+Liczniki:
+- `library-files`: 0 obiektów;
+- `page-images`: 0 obiektów;
+- `media`: 4 obiekty;
+- łącznie `storage.objects`: 4 obiekty.
+
+Wniosek: przed cutover trzeba potwierdzić, że funkcje Edge walidują typ i rozmiar przed wydaniem signed upload URL oraz ponownie sprawdzają ścieżkę i typ przy finalizacji. Repo ma testy tych reguł, ale obecna konfiguracja bucketów sama ich nie egzekwuje. Nie zmieniano bucketów, polityk ani obiektów.
+
+### Kontrola ról i zakresu testów React SPA — 2026-12-05
+
+Odczyt `src/routes/_authenticated/route.tsx` potwierdza, że trasy chronione wymagają prawidłowej sesji Supabase (`auth.getUser()`). Layout administratora dodatkowo wywołuje `getAdminStatus()` i nie renderuje panelu, gdy rola admin nie jest potwierdzona. Testy `admin-api.test.ts` i `users-api.test.ts` sprawdzają bearer token, odrzucanie braku sesji, odpowiedzi 403 i ograniczenie zmian ról do superadministratora. Zmiana ról ma również sprawdzane niezmienniki ostatniego superadministratora.
+
+Drzewo repo zawiera 61 tras React i testy kontraktowe wielu modułów (m.in. admin, użytkownicy, artykuły, spotkania, podcast, biblioteka, zamówienia i płatności). Nie znaleziono jednak skonfigurowanego Playwright/Cypress ani odrębnego zestawu testów przeglądarkowych E2E. Obecne testy kontraktowe i jednostkowe nie dowodzą działania pełnych przepływów w przeglądarce ani parytetu desktop/mobile. Macierz E2E pozostaje bramką przed cutover.
+
+### Kontrola funkcji SECURITY DEFINER outbox — 2026-12-05
+
+Ponownie odczytano cztery funkcje z pustym `search_path`: `get_tnb_cron_secret()`, `enqueue_paid_order_delivery()`, `claim_library_delivery_outbox(text, integer)` i `finish_library_delivery_outbox(uuid, text, text, boolean)`. Wszystkie mają `SECURITY DEFINER`, `search_path=""` i nie mają EXECUTE dla `anon` ani `authenticated`; EXECUTE przyznano `service_role` oraz właścicielowi `postgres`. Definicje używają kwalifikowanych nazw obiektów `public.*`, a funkcja sekretu odwołuje się jawnie do `vault.decrypted_secrets`. Funkcja triggerowa `enqueue_paid_order_delivery()` jest podpięta do `public.library_orders` jako `AFTER UPDATE OF status, paid_at`, z warunkiem przejścia `paid_at` z NULL do wartości. Funkcje claim/finish używają blokad wierszy i kontrolują stan lease oraz retry.
+
+Pusty `search_path` jest w tym przypadku zamierzonym hardeningiem: funkcje nie polegają na niekwalifikowanych tabelach z `public`, więc nie wymagają dopisania `pg_temp`. Nie zmieniono ich definicji ani grantów. Odczytane liczniki `library_orders`, `library_delivery_outbox` i `payment_webhook_events` nadal wynoszą 0.
+
+### Status PR i CI — 2026-12-05
+
+Dla najnowszego commita PR #101 `1e3d55cb2db90babe703c2a1f5cceff20b849d65` oba check-runs zakończyły się sukcesem: `build` i `edge-payment-helper-tests`. PR #101 pozostaje otwarty, draft, mergeable. PR #102 pozostaje otwarty, draft, mergeable; jego Build i Supabase migration replay wcześniej zakończyły się sukcesem. Żaden z PR nie został scalony ani wdrożony.
