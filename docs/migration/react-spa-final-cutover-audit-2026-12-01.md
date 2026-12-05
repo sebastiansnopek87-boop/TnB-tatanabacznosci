@@ -188,3 +188,24 @@ Ponownie pobrano pełne listy plików wdrożonych funkcji i porównano je z plik
 | `tnb-admin` | 3 | true | entrypoint różni się rozmiarem i importami; wymaga dalszego mapowania ścieżek plików wdrożonych |
 
 Dla tych funkcji odczytane flagi `verify_jwt` odpowiadają wartościom w `supabase/config.toml` na `main`. Nie wykonano deployu. Różnice entrypointów pozostają blokadą dla bezpiecznego wdrożenia nowych wersji; wymagają diffu semantycznego, mapowania zależności oraz ustalenia, czy zawierają produkcyjne hotfixy.
+
+
+### Audyt semantyczny kolejnych funkcji Edge — 2026-12-05
+
+Ponownie pobrano wdrożone pliki dla `tnb-admin`, `tnb-contact`, `tnb-notifications`, `tnb-consult` i `tnb-article-newsletter`, a następnie porównano je z `main`. We wszystkich pięciu funkcjach zestaw rozpoznanych akcji API jest taki sam jak w repozytorium. Odczytane flagi `verify_jwt` pozostają zgodne z `supabase/config.toml`.
+
+| Funkcja | Wersja wdrożona | verify_jwt | Dodatkowe ustalenie |
+|---|---:|---|---|
+| `tnb-admin` | 3 | true | Wdrożony entrypoint ma 39 097 znaków, repo 22 661. Wdrożona wersja zawiera logikę wyszukiwania i historii centrum kontroli inline; repo wydziela ją do `_shared/control-center-read.ts`. Import SMTP i kontrole ról admin/superadmin występują w obu wersjach. Nie wykazano różnicy zestawu akcji. |
+| `tnb-contact` | 7 | false | Wdrożona wersja zapisuje powiadomienie w trybie testowym (komentarz w kodzie opisuje zachowanie jako przechwycenie/renderowanie do logu). Repo dodaje ścieżkę SMTP zależną od `delivery_mode` i poprawnej konfiguracji. |
+| `tnb-notifications` | 1 | true | Zestaw 11 akcji i kontrole ról są zgodne. Repo importuje `sendSmtpMail` i `verifySmtp`; wdrożony entrypoint nie ma bezpośredniego importu/wysyłki SMTP. Repo zawiera dodatkową walidację połączenia przed przejściem na LIVE. |
+| `tnb-consult` | 5 | false | Zestaw 12 akcji i podział uprawnień użytkownik/admin są zgodne. Wdrożona wersja rejestruje wysyłkę powiadomień w trybie testowym; repo dodaje warunkową wysyłkę SMTP. |
+| `tnb-article-newsletter` | 1 | false | Zestaw 6 akcji oraz kontrola superadministratora dla wysyłki są zgodne. Repo dodaje bezpośrednią wysyłkę SMTP; wdrożony entrypoint nie importuje transportu SMTP. |
+
+Dodatkowo odczytano repozytoryjny `supabase/functions/_shared/smtp.ts`. Moduł wymaga poprawnych sekretów, zgodnego nadawcy i obsługuje ograniczenie portów SMTP na Supabase Edge. Nie wykonano testu połączenia ani wysyłki, nie zmieniono sekretów i nie przełączono żadnej konfiguracji LIVE.
+
+Wnioski:
+- Zgodność zestawu akcji API nie oznacza zgodności zachowania operacyjnego.
+- Dla kontaktu, powiadomień, konsultacji i newslettera artykułów repo zawiera ścieżki rzeczywistej wysyłki, których nie potwierdzono w wersjach wdrożonych. To zmiana wymagająca testów integracyjnych i jawnej konfiguracji po cutover.
+- `tnb-admin` wygląda na refaktoryzację logiki centrum kontroli z inline do modułu współdzielonego, ale pełna równoważność wyników wyszukiwania/historii wymaga testów kontraktowych na kopii danych.
+- Nie wykonano deployu, zmian w bazie, testów transakcyjnych ani rzeczywistych wysyłek. Żadna z tych różnic nie została uznana za zgodę na automatyczne wdrożenie.
