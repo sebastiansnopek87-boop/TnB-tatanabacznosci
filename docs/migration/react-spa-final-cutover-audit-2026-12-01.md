@@ -209,3 +209,36 @@ Wnioski:
 - Dla kontaktu, powiadomień, konsultacji i newslettera artykułów repo zawiera ścieżki rzeczywistej wysyłki, których nie potwierdzono w wersjach wdrożonych. To zmiana wymagająca testów integracyjnych i jawnej konfiguracji po cutover.
 - `tnb-admin` wygląda na refaktoryzację logiki centrum kontroli z inline do modułu współdzielonego, ale pełna równoważność wyników wyszukiwania/historii wymaga testów kontraktowych na kopii danych.
 - Nie wykonano deployu, zmian w bazie, testów transakcyjnych ani rzeczywistych wysyłek. Żadna z tych różnic nie została uznana za zgodę na automatyczne wdrożenie.
+
+
+### Audyt kontraktu zamówień i płatności — 2026-12-05
+
+Porównano zestawy akcji API wdrożonych funkcji `tnb-orders` i `tnb-payments` z kodem `main`.
+
+| Funkcja | Wersja wdrożona | verify_jwt | Różnica kontraktu |
+|---|---:|---|---|
+| `tnb-orders` | 1 | false | Repo dodaje akcję `processDeliveryOutbox`; wdrożona wersja jej nie zawiera. |
+| `tnb-payments` | 1 | false | Zestaw 4 akcji administracyjnych jest taki sam; logika webhooków i warunków operacyjnych różni się. |
+
+Repozytoryjny `tnb-orders` dodaje:
+- fingerprint żądania checkoutu i kontrolę ponownego użycia klucza idempotencji z innymi danymi;
+- obsługę trwałej kolejki dostarczania materiałów przez `claim_library_delivery_outbox` i `finish_library_delivery_outbox`;
+- osobną akcję `processDeliveryOutbox`, chronioną kontrolą sekretu cron z Vault / zmiennych środowiskowych;
+- rozdzielenie potwierdzenia płatności od asynchronicznego dostarczania.
+
+Wdrożony `tnb-orders` nie udostępnia akcji `processDeliveryOutbox` i nie zawiera wskazanych mechanizmów. Jest to brak funkcjonalności operacyjnej, nie tylko refaktoryzacja. Przed cutover trzeba ustalić harmonogram wywołania outboxa, zweryfikować sekrety cron bez ujawniania ich wartości, potwierdzić istnienie i stan rekordów kolejki oraz przeprowadzić testy powtórzeń, awarii i ręcznego retry.
+
+Repozytoryjny `tnb-payments` korzysta z `payment-webhook.ts` i `TNB_PAYMENTS_OPERATIONS_ENABLED`. W kodzie są m.in. odrzucanie nieprawidłowego podpisu (HTTP 401), deduplikacja zdarzeń webhooka przez `payment_webhook_events`, kontrola środowiska płatności względem zamówienia oraz obsługa powiadomień oczekujących na zapis referencji transakcji. Wdrożony entrypoint nie zawiera jawnego fail-closed przełącznika `TNB_PAYMENTS_OPERATIONS_ENABLED` ani tych samych zabezpieczeń w aktualnej postaci. Nie wykonano testów z operatorami i nie można zakładać, że różnice są bezpieczne.
+
+### CI i artefakt PR #101 — 2026-12-05
+
+Dla aktualnego commita PR #101 `b283ea9a1b1c0813693f9c7f7cf02358dad4d4f1` workflow Build nr `47510591576` zakończył się sukcesem. Oba zadania (`build` oraz `edge-payment-helper-tests`) mają status `success`; wszystkie kroki builda, testów kontraktowych i type-check zakończyły się powodzeniem.
+
+Artefakt statycznej aplikacji:
+- nazwa: `tnb-react-spa-dist-e3f97791e43477bbf8a9deaaeb9810a72ff8f255`;
+- rozmiar: 1 183 591 bajtów;
+- SHA-256: `25dbfa109d8a171cb224113550d898b12d6e096413632269c0cf34dde16f902e`;
+- identyfikator artefaktu: `15928687223`;
+- termin wygaśnięcia: 2026-12-19 10:41 UTC.
+
+To potwierdza odtwarzalny build statyczny dla tego commita, nie wdrożenie na CyberFolks ani testy E2E działającej aplikacji. PR #101 zmienia wyłącznie dokumentację i pozostaje draft/open.
