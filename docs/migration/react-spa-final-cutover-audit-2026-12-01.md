@@ -370,3 +370,33 @@ Kontrakty API dla tych czterech funkcji są zgodne z frontendem SPA. Największa
 ### CI po aktualizacji audytu — 2026-12-07
 
 Commit `a559f96a792d802fd76fe0cc6a5b2ff32c5d1374` uruchomił workflow Build nr `47921180811`. Oba zadania zakończyły się `success`: `build` oraz `edge-payment-helper-tests`. Nie wystąpiły kroki zakończone błędem. To potwierdza testy źródeł i budowanie SPA dla aktualnego commita PR #101, ale nie zastępuje testów E2E i integracyjnych na stagingu.
+
+
+### Etap odbioru SPA: testy przeglądarkowe i gotowość przełączenia — 2026-12-07
+
+**Kontrola testów repozytorium**
+- Przeskanowano pełne drzewo `main` pod kątem Playwright, Cypress, plików E2E i specyfikacji przeglądarkowych. Nie znaleziono konfiguracji ani testów Playwright/Cypress/E2E.
+- `package.json` definiuje `build`, `preview`, `lint`, `typecheck` i zestawy Vitest (Control Center, CMS pages, podcast i unit). Workflow CI ma dodatkowe smoke testy fallbacku SPA, pokrycia tras, granicy SPA, izolacji legacy runtime oraz skan builda.
+- To daje kontrolę kompilacji, typów i logiki jednostkowej, ale nie sprawdza realnych interakcji w przeglądarce: logowania, odświeżenia deep linków, uploadu, sesji, ról, płatności, formularzy i zachowania mobile. Brak E2E jest blockerem odbioru produkcyjnego.
+
+**Minimalny zakres wymaganych testów E2E przed cutover**
+1. Gość: strona główna, CMS/public pages, biblioteka publiczna, newsletter i formularz kontaktowy.
+2. Użytkownik: rejestracja/logowanie/wylogowanie, odświeżenie chronionej trasy, profil, społeczność, podcast, spotkania i własne zamówienia.
+3. Administrator: panel, CMS (draft → legal approval → publish → history/restore), biblioteka (upload, walidacja, watermark, delivery), konsultacje, wiadomości i powiadomienia.
+4. Superadmin: role, ustawienia i operacje zastrzeżone; próby dostępu bez uprawnień muszą kończyć się odmową.
+5. Zakupy: checkout w trybie testowym, powtórzenie tego samego żądania, odrzucony webhook, poprawny podpis w sandboxie, duplikat webhooka, zwrot/cofnięcie dostępu i ponowienie dostarczenia. Żadnych płatności LIVE.
+6. Routing: bezpośrednie wejście i odświeżenie każdej grupy tras, linki zewnętrzne, 404 i powrót po logowaniu.
+7. Urządzenia: desktop i viewport mobilny; kluczowe przepływy bez poziomego overflow i utraty funkcji.
+
+**Gotowość hostingu**
+- W historii projektu odczytano, że hosting jest skonfigurowany dla builda `dist`, ale autodeploy pozostaje wyłączony. W tym etapie nie zmieniono ustawień ani nie wywołano deployu.
+- Odczyt konfiguracji deploy dla alternatywnego identyfikatora projektu zwrócił `mcp_project_restricted`; nie traktuję tego jako dowodu stanu konfiguracji. Przed przełączeniem trzeba ponownie potwierdzić właściwy projekt/target przez uprawniony odczyt.
+- Brak E2E, brak odzyskanych oryginalnych grafik strony głównej i nierozstrzygnięte źródło danych starej aplikacji oznaczają, że obecnie nie ma podstaw do bezpiecznego przełączenia produkcji.
+
+**CI i migracja bezpieczeństwa**
+- Dla aktualnego commita audytu `d71f4eb96b08eea9cb23c9ce4ea3fa945d52672b` workflow `47927760130` zakończył się sukcesem w obu zadaniach: `build` i `edge-payment-helper-tests`.
+- PR #102: build `46575120282` zakończył się sukcesem w obu zadaniach, a replay migracji na izolowanym lokalnym Supabase (`46575120287`) również zakończył się sukcesem. Migracja nadal nie została zastosowana do produkcyjnej bazy.
+- PR #101 i #102 pozostają otwarte/draft. Nie scalono ich w tym etapie.
+
+**Decyzja**
+Następnym technicznym zadaniem jest uruchomienie przeglądarkowego harnessu E2E na izolowanym stagingu oraz odtworzenie minimalnych, zanonimizowanych danych testowych. Dopiero po uzyskaniu stabilnego środowiska należy dodać testy i przeprowadzić odbiór całych przepływów. Nie wolno używać produkcyjnych kont klientów ani wykonywać transakcji LIVE w testach.
