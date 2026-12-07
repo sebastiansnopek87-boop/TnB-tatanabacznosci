@@ -336,3 +336,37 @@ Różnice tych funkcji nie uzasadniają bezpośredniego deployu na produkcję. R
 Dla commita `368d3e7b16866e8a3143e5365251520ed0dd67be` workflow Build nr `47558831062` zakończył się sukcesem. Oba zadania są `success`: `build` (Vite build, fallback tras SPA, pokrycie tras, TypeScript, granica SPA, izolacja legacy runtime, konfiguracja Edge, testy checkout fingerprint, testy jednostkowe, skan builda i upload artefaktu) oraz `edge-payment-helper-tests` (webhooki, idempotencja checkoutu, cron/outbox, kontrakty CMS/admina, upload, watermarking i dostawa biblioteki).
 
 To potwierdza zielone CI dla dokumentacyjnego PR #101 i testowanych źródeł. Nie zastępuje testów E2E, testów integracyjnych ze stagingiem ani weryfikacji wdrożenia. PR #101 nadal jest draft/open, a zmiany nie zostały scalone.
+
+
+### Audyt semantyczny powiadomień, konsultacji, newslettera i centrum kontroli — 2026-12-07
+
+Ponownie pobrano wdrożone entrypointy `tnb-notifications`, `tnb-consult`, `tnb-article-newsletter` i `tnb-admin` oraz porównano je z `main`. Nie wykonywano wysyłek, wywołań produkcyjnych ani deployu.
+
+**Powiadomienia, konsultacje i newsletter artykułów**
+
+| Funkcja | Akcje API zgodne | Wdrożony / repo `index.ts` | Ustalenie |
+|---|---:|---:|---|
+| `tnb-notifications` | 11 / 11 | 19 510 / 22 128 znaków | Zgodne akcje, role i główne ścieżki zapisu/logowania. Repo dodaje import transportu SMTP. |
+| `tnb-consult` | 12 / 12 | 29 728 / 31 022 znaki | Zgodne akcje, role i obsługa rezerwacji. Repo dodaje import transportu SMTP. |
+| `tnb-article-newsletter` | 6 / 6 | 22 674 / 24 420 znaków | Zgodne akcje i kontrole administracyjne/superadmin. Repo dodaje import transportu SMTP. |
+
+W każdej z tych trzech funkcji rozpoznany zestaw akcji jest identyczny z `main`. Wdrożone i repozytoryjne wersje zawierają obsługę zapisu do bazy, logowania, obsługi błędów oraz trybów dostawy; różnica wykryta na poziomie entrypointu dotyczy przede wszystkim bezpośredniego transportu SMTP. Wdrożone entrypointy nie importują `sendSmtpMail`/`smtpConfig`, repozytoryjne importują wspólny moduł `supabase/functions/_shared/smtp.ts`.
+
+To nie jest zgoda na automatyczną aktualizację. Przed wdrożeniem trzeba sprawdzić konfigurację `delivery_mode`, zachowanie trybu testowego, odbiorców, szablony, retry, deduplikację i logi dla każdej akcji wysyłkowej. W szczególności nie wykonano połączenia SMTP ani rzeczywistej wysyłki, a sekrety i ustawienia LIVE pozostają niezmienione.
+
+**`tnb-admin` i Control Center**
+
+- Zestaw 16 rozpoznanych akcji API jest zgodny między wdrożonym entrypointem i `main`.
+- Wdrożony `index.ts` ma 39 097 znaków; repozytoryjny 22 661. Wdrożona wersja zawiera logikę wyszukiwania i historii Control Center inline, repo wydziela ją do `_shared/control-center-read.ts`.
+- Repo ma trzy zestawy testów: 10 testów modułu odczytu, 12 testów kontraktów/query buildera oraz 8 testów adaptera frontendowego. Pokrywają m.in. odmowę przed odczytem dla nieautoryzowanego żądania, escapowanie filtrów PostgREST, wyszukiwanie materiałów, ograniczenia wyników, paginację historii, stałą granicę czasu, brak duplikatów, scope obiektu oraz nieujawnianie odbiorców i payloadów maili.
+- W testach adaptera są również niezmienniki dostępu do materiału: dostęp wymaga potwierdzenia płatności po stronie serwera, nie wynika z `is_test`, a cofnięcie dostępu i zwrot pozostają respektowane.
+
+Testy repozytorium dają sensowną ochronę nowej implementacji, ale nie są porównawczym testem wdrożonej wersji na tych samych danych. Przed zastąpieniem inline kodu należy uruchomić testy kontraktowe na kopii danych i porównać wyniki wyszukiwania oraz historii dla tych samych przypadków.
+
+**Wniosek**
+
+Kontrakty API dla tych czterech funkcji są zgodne z frontendem SPA. Największa różnica operacyjna w trzech modułach komunikacyjnych to dodany w repo transport SMTP; w `tnb-admin` jest to refaktoryzacja Control Center z dodatkowymi testami, której równoważność wyników wymaga porównania na stagingu. Nie zmieniono produkcyjnych funkcji, danych, sekretów ani harmonogramów.
+
+### CI po aktualizacji audytu — 2026-12-07
+
+Commit `a559f96a792d802fd76fe0cc6a5b2ff32c5d1374` uruchomił workflow Build nr `47921180811`. Oba zadania zakończyły się `success`: `build` oraz `edge-payment-helper-tests`. Nie wystąpiły kroki zakończone błędem. To potwierdza testy źródeł i budowanie SPA dla aktualnego commita PR #101, ale nie zastępuje testów E2E i integracyjnych na stagingu.
