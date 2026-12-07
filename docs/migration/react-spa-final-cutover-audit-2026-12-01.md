@@ -400,3 +400,24 @@ Commit `a559f96a792d802fd76fe0cc6a5b2ff32c5d1374` uruchomił workflow Build nr `
 
 **Decyzja**
 Następnym technicznym zadaniem jest uruchomienie przeglądarkowego harnessu E2E na izolowanym stagingu oraz odtworzenie minimalnych, zanonimizowanych danych testowych. Dopiero po uzyskaniu stabilnego środowiska należy dodać testy i przeprowadzić odbiór całych przepływów. Nie wolno używać produkcyjnych kont klientów ani wykonywać transakcji LIVE w testach.
+
+
+### Dalszy audyt semantyczny Edge Functions — 2026-12-07
+
+Ponownie pobrano aktywne wersje funkcji z podłączonego projektu Supabase i porównano entrypointy z `main`. To porównanie źródeł, nie dowód równoważności działania na danych produkcyjnych.
+
+| Funkcja | Wersja wdrożona | Długość deployed / repo | Wynik |
+|---|---:|---:|---|
+| `tnb-pages` | 4 | 30 209 / 29 672 znaków | 12 nazw akcji zgodnych |
+| `tnb-library-admin` | 2 | 22 801 / 20 843 znaków | entrypoint różny; nazwy akcji nie są zapisane w prostych `case` i wymagają porównania routera żądań |
+| `tnb-library-delivery` | 1 | 16 692 / 17 514 znaków | entrypoint różny; wymagane porównanie handlerów i kontraktów |
+| `tnb-contact` | 7 | 12 257 / 13 294 znaków | entrypoint różny; wymagane testy transportu |
+
+**Szczegóły różnic**
+- `tnb-pages`: zestaw 12 akcji zgodny. Repozytorium zawiera dodatkową obsługę historii/wersjonowania w wydzielonym module. Wdrożony kod ma starszą implementację inline. Nie uznaję tego za potwierdzenie zgodności danych wersji ani publikacji prawnej; potrzebny jest test kontraktowy na kopii treści.
+- `tnb-library-admin`: wdrożony entrypoint jest większy. Obie wersje zawierają obsługę watermarkingu, ale repozytorium ma wydzielone polityki uploadu i watermarkingu oraz testy walidacji. Wdrożony entrypoint nie jest równoważny bajtowo; należy porównać walidację MIME/rozmiaru/ścieżki, finalizację uploadu i generowanie PDF na kopii plików.
+- `tnb-library-delivery`: deployed zawiera bezpośrednio `crypto.subtle`, a repozytorium przenosi część obsługi tokenów do osobnego modułu. Repozytorium dodaje obsługę SMTP i jawny `delivery_mode`; nie stwierdzam na podstawie samego wyszukiwania tokenów, że deployed nie ma ochrony antybotowej lub haszowania tokenów. Konieczne są testy równoważności tokenów, TTL, rate limiting, podpisanych URL i ścieżek darmowego/zakupionego dostępu.
+- `tnb-contact`: repozytorium dodaje ścieżkę SMTP zależną od `delivery_mode` i konfiguracji. Wdrożony kod ma odmienną implementację. Przed aktywacją SMTP trzeba przetestować tryb testowy, brak konfiguracji, błędne dane, błąd dostawcy i brak ujawnienia treści formularza w logach.
+
+**Wniosek operacyjny**
+Wszystkie cztery funkcje pozostają w grupie driftu. Nazwy akcji `tnb-pages` są zgodne, ale nie wystarcza to do deployu. Nie wdrażano żadnej z nich, nie zmieniano sekretów ani ustawień SMTP. Przed aktualizacją trzeba wykonać testy kontraktowe na odizolowanej kopii danych, przejrzeć komplet plików zależnych i potwierdzić kompatybilność z aktualnym frontendem.
