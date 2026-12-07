@@ -303,3 +303,36 @@ Pusty `search_path` jest w tym przypadku zamierzonym hardeningiem: funkcje nie p
 ### Status PR i CI — 2026-12-05
 
 Dla najnowszego commita PR #101 `1e3d55cb2db90babe703c2a1f5cceff20b849d65` oba check-runs zakończyły się sukcesem: `build` i `edge-payment-helper-tests`. PR #101 pozostaje otwarty, draft, mergeable. PR #102 pozostaje otwarty, draft, mergeable; jego Build i Supabase migration replay wcześniej zakończyły się sukcesem. Żaden z PR nie został scalony ani wdrożony.
+
+### Uzupełniający audyt semantyczny CMS, biblioteki i kontaktu — 2026-12-07
+
+Ponownie pobrano aktualne wersje wdrożone `tnb-pages`, `tnb-library-admin`, `tnb-library-delivery` i `tnb-contact` oraz porównano je z `main`. To analiza źródeł; nie wykonano deployu ani wywołań produkcyjnych.
+
+**`tnb-pages`**
+- Wdrożony `index.ts` ma logikę publikacji dokumentów prawnych inline; repo wydziela ją do `legal-publish.ts` i `legal-approval.ts`.
+- Repozytoryjny `legal-approval.ts` jest dłuższy (2 603 znaki) od wdrożonego (1 226 znaków) i dodaje `isLegalApprovalVerified`, które wiąże zatwierdzenie z niezmienną wersją, digestem treści, stroną, administratorem i zdarzeniem audytowym.
+- Wdrożony `index.ts` również wykonuje kontrolę digestu, zapis wersji i zdarzenia zatwierdzenia, ale nie ma wydzielonej weryfikacji pełnego łańcucha w tym samym module. Wymagane są testy publikacji, zmiany treści między zatwierdzeniem a publikacją, odtworzenia wersji i weryfikacji zdarzeń.
+
+**`tnb-library-admin`**
+- Zestaw 11 rozpoznanych akcji API jest zgodny z repo.
+- Wdrożony entrypoint ma 22 801 znaków, repo 20 843. Wdrożony kod zawiera starszą implementację inline; repo wydziela politykę uploadu i watermarkingu PDF do modułów z testami.
+- Obie wersje zawierają kontrolę roli administratora, podpisane URL uploadu, walidację MIME/ścieżek i pipeline watermarkingu. Samo występowanie tych mechanizmów nie dowodzi identyczności limitów ani walidacji przy finalizacji. Wymagane są testy na kopii plików: typy dozwolone/zabronione, limity 5 MB okładki i 25 MB pliku, zgodność rozszerzenia z MIME, path traversal, watermark PDF i ponowienie przetwarzania.
+
+**`tnb-library-delivery`**
+- Zestaw 4 rozpoznanych akcji API jest zgodny.
+- Wdrożony entrypoint ma 16 692 znaki, repo 17 514. W obu wersjach występują mechanizmy antybotowe i haszowanie tokenów (w repo wydzielone do `delivery-policy.ts` i `token.ts`). Nie należy więc opisywać tych zabezpieczeń jako zupełnie nieobecnych w wersji wdrożonej.
+- Repo dodaje ścieżkę SMTP i jawny zapis trybu dostawy (`live`/`test`) oraz logowanie idempotentne. Wdrożony entrypoint nie importuje `sendSmtpMail` ani `smtpConfig`. Przed aktualizacją trzeba przetestować kwalifikację materiału, TTL 24/72 godziny, zużycie tokenu, powtórne żądanie, nieprawidłowy token i zachowanie bez konfiguracji SMTP.
+
+**`tnb-contact`**
+- Repo dodaje import wspólnego transportu SMTP. Ścieżka repo zapisuje wiadomość i obsługuje tryb `test`, gdy ustawienie nie zezwala na LIVE lub SMTP nie jest skonfigurowane; wysyłka LIVE zależy od `delivery_mode` i poprawnej konfiguracji.
+- Wdrożona wersja ma starszą ścieżkę przechwytywania/testowego logowania i nie importuje wspólnego SMTP. To zmienia operacyjne dostarczanie wiadomości, więc aktualizacja wymaga sprawdzenia tabel logów, idempotencji, odbiorcy, szablonów i zachowania UI przy trybie testowym.
+- Nie wykonano testowej ani rzeczywistej wysyłki. Sekrety SMTP pozostają nietknięte.
+
+**Wniosek wdrożeniowy**
+Różnice tych funkcji nie uzasadniają bezpośredniego deployu na produkcję. Repo zawiera wartościowe zabezpieczenia i modułowe testy, ale część zachowań jest obecna w obu wersjach w innej strukturze, a część (SMTP/logowanie) zmienia zachowanie operacyjne. Następny bezpieczny krok to przygotowanie kopii/stagingu z odtworzonymi danymi testowymi i testów kontraktowych dla tych konkretnych różnic. Dopiero po ich zaliczeniu można przygotować oddzielne wdrożenia funkcji z planem rollbacku.
+
+### Ponowna kontrola CI PR #101 — 2026-12-07
+
+Dla commita `368d3e7b16866e8a3143e5365251520ed0dd67be` workflow Build nr `47558831062` zakończył się sukcesem. Oba zadania są `success`: `build` (Vite build, fallback tras SPA, pokrycie tras, TypeScript, granica SPA, izolacja legacy runtime, konfiguracja Edge, testy checkout fingerprint, testy jednostkowe, skan builda i upload artefaktu) oraz `edge-payment-helper-tests` (webhooki, idempotencja checkoutu, cron/outbox, kontrakty CMS/admina, upload, watermarking i dostawa biblioteki).
+
+To potwierdza zielone CI dla dokumentacyjnego PR #101 i testowanych źródeł. Nie zastępuje testów E2E, testów integracyjnych ze stagingiem ani weryfikacji wdrożenia. PR #101 nadal jest draft/open, a zmiany nie zostały scalone.
