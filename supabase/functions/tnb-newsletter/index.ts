@@ -306,9 +306,8 @@ async function requirePrelaunchAdmin(db: Db, req: Request) {
   if (!match) throw new HttpError(401, "Sesja wygasła. Zaloguj się ponownie.");
   const { data, error } = await db.auth.getUser(match[1]);
   if (error || !data.user) throw new HttpError(401, "Sesja wygasła. Zaloguj się ponownie.");
-  const { data: role, error: roleError } = await db.from("user_roles")
-    .select("id").eq("user_id", data.user.id).eq("role", "admin").maybeSingle();
-  if (roleError || !role) throw new HttpError(403, "Brak uprawnień administratora.");
+  const { data: isAdmin, error: roleError } = await db.rpc("has_role", { _user_id: data.user.id, _role: "admin" });
+  if (roleError || !isAdmin) throw new HttpError(403, "Brak uprawnień administratora.");
   return data.user;
 }
 
