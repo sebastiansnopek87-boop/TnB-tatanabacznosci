@@ -50,14 +50,7 @@ const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("prelaunchUnsubscribe"), data: z.object({ token: z.string().uuid() }) }),
   z.object({ action: z.literal("adminListPrelaunch"), data: prelaunchAdminFilter }),
 ]);
-const actionSchema = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("subscribe"), data: subscribeSchema }),
-  z.object({ action: z.literal("unsubscribe"), data: unsubscribeSchema }),
-  z.object({ action: z.literal("confirm"), data: z.object({ token: z.string().uuid() }) }),
-  z.object({ action: z.literal("prelaunchSignup"), data: prelaunchSignupSchema }),
-  z.object({ action: z.literal("prelaunchUnsubscribe"), data: z.object({ token: z.string().uuid() }) }),
-  z.object({ action: z.literal("adminListPrelaunch"), data: prelaunchAdminFilter }),
-]);
+
 
 function secret(...names: string[]): string | null {
   for (const name of names) {
@@ -225,9 +218,9 @@ const PRELAUNCH_CONSENT_TEXT = "Wyrażam zgodę na przetwarzanie mojego imienia 
 
 async function hashPrelaunchIp(ip: string | null): Promise<string | null> {
   if (!ip) return null;
-  const secret = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? Deno.env.get("SUPABASE_SECRET_KEY") ?? "";
-  if (!secret) throw new HttpError(503, "Usługa zapisu jest chwilowo niedostępna.");
-  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const keyMaterial = secret("SUPABASE_SECRET_KEYS", "SUPABASE_SECRET_KEY", "SUPABASE_SERVICE_ROLE_KEY");
+  if (!keyMaterial) throw new HttpError(503, "Usługa zapisu jest chwilowo niedostępna.");
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(keyMaterial), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode("tnb-prelaunch-ip:" + ip));
   return Array.from(new Uint8Array(signature), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
@@ -341,12 +334,32 @@ Deno.serve(async (req: Request) => {
     const parsed = actionSchema.safeParse(await req.json().catch(() => null));
     if (!parsed.success) return json({ message: "Nieprawidłowe żądanie." }, 400);
     const db = supabaseClient();
-    if (parsed.data.action === "subscribe") return json(await subscribe(db, req, parsed.data.data));
-    if (parsed.data.action === "confirm") return json(await confirm(db, parsed.data.data.token));
-    return json(await unsubscribe(db, parsed.data.data));
+    switch (parsed.data.action) {
+      case "subscribe":
+        return json(await subscribe(db, req, parsed.data.data));
+      case "confirm":
+        return json(await confirm(db, parsed.data.data.token));
+      case "unsubscribe":
+        return json(await unsubscribe(db, parsed.data.data));
+      case "prelaunchSignup":
+        return json(await prelaunchSignup(db, req, parsed.data.data));
+      case "prelaunchUnsubscribe":
+        return json(await prelaunchUnsubscribe(db, parsed.data.data.token));
+      case "adminListPrelaunch":
+        return json(await adminListPrelaunch(db, req, parsed.data.data));
+    }
   } catch (error) {
-    const status = error instanceof Error && error.message === "Zapis odrzucony przez filtr antyspamowy." ? 400 : 400;
-    const message = error instanceof Error ? error.message : "Wystąpił błąd serwera.";
+    const status = error instanceof HttpError
+      ? error.status
+      : error instanceof Error && error.message === "Zapis odrzucony przez filtr antyspamowy."
+        ? 400
+        : 500;
+    const message = error instanceof HttpError
+      ? error.message
+      : status === 500
+        ? "Wystąpił błąd serwera."
+        : error instanceof Error ? error.message : "Wystąpił błąd serwera.";
+    if (status === 500) console.error("newsletter endpoint", error);
     return json({ message }, status);
   }
 });
