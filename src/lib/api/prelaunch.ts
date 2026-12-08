@@ -61,6 +61,6 @@ export function signupPrelaunch({ data }: { data: z.input<typeof prelaunchSignup
 export function unsubscribePrelaunch({ data }: { data: { token: string } }): Promise<{ ok: true }> {
   return invoke({ action: "prelaunchUnsubscribe", data });
 }
-export function listPrelaunchSignups({ data }: { data: { status: PrelaunchStatus } }): Promise<PrelaunchListResult> {
-  return invoke<PrelaunchListResult>({ action: "adminListPrelaunch", data }, true);
+export function listPrelaunchSignups({ data }: { data: { status: PrelaunchStatus; offset?: number; limit?: number; search?: string } }): Promise<PrelaunchListResult> {
+  return invoke<PrelaunchListResult>({ action: "adminListPrelaunch", data: { offset: 0, limit: 50, search: "", ...data } }, true);
 }
