@@ -17,7 +17,7 @@ const STATUS_LABEL: Record<Exclude<PrelaunchStatus, "all">, string> = {
 
 function csvCell(value: unknown) {
   const raw = value == null ? "" : String(value);
-  const safe = /^[=+\\-@\\t\\r]/.test(raw) ? "'" + raw : raw;
+  const safe = /^[=+\\-@\t\r]/.test(raw) ? "'" + raw : raw;
   return `"${safe.replace(/"/g, '""')}"`;
 }
 
@@ -43,7 +43,7 @@ function PrelaunchAdmin() {
         all.push(...result.rows);
       }
       const lines = [columns.join(","), ...all.map((row) => columns.map((column) => csvCell(column === "status" ? STATUS_LABEL[row.status] : row[column])).join(","))];
-      const blob = new Blob(["\\uFEFF" + lines.join("\\r\\n")], { type: "text/csv;charset=utf-8" });
+      const blob = new Blob([String.fromCharCode(0xfeff) + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
       const anchor = document.createElement("a");
       const url = URL.createObjectURL(blob);
       anchor.href = url;
