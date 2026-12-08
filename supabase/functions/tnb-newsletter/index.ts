@@ -311,25 +311,7 @@ async function adminListPrelaunch(db: Db, req: Request, filter: z.infer<typeof p
     .order("consent_given_at", { ascending: false })
     .range(filter.offset, filter.offset + filter.limit - 1);
   if (filter.status !== "all") query = query.eq("status", filter.status);
-  const term = filter.search.replace(/[\\%_]/g, "\\async function adminListPrelaunch(db: Db, req: Request, status: z.infer<typeof prelaunchAdminFilter>["status"]) {
-  const user = await requirePrelaunchAdmin(db, req);
-  let query = db.from("prelaunch_signups")
-    .select("id,first_name,email,status,consent_version,consent_given_at,created_at,withdrawn_at,notified_at", { count: "exact" })
-    .order("consent_given_at", { ascending: false }).limit(1000);
-  if (status !== "all") query = query.eq("status", status);
-  const [{ data: rows, error, count }, active, withdrawn, notified] = await Promise.all([
-    query,
-    db.from("prelaunch_signups").select("id", { count: "exact", head: true }).eq("status", "active"),
-    db.from("prelaunch_signups").select("id", { count: "exact", head: true }).eq("status", "withdrawn"),
-    db.from("prelaunch_signups").select("id", { count: "exact", head: true }).eq("status", "notified"),
-  ]);
-  if (error || active.error || withdrawn.error || notified.error) throw new HttpError(503, "Nie udało się pobrać listy przedpremierowej.");
-  await db.from("admin_events").insert({
-    type: "prelaunch_list_viewed", actor: user.id, object_kind: "prelaunch", result: "ok",
-    detail: "Odczyt listy osób oczekujących",
-  });
-  return { rows: rows ?? [], total: count ?? 0, counts: { active: active.count ?? 0, withdrawn: withdrawn.count ?? 0, notified: notified.count ?? 0 } };
-}");
+  const term = filter.search.replace(/[\\%_]/g, "\\$&");
   if (term) query = query.or(`first_name.ilike.%${term}%,email.ilike.%${term}%`);
   const [{ data: rows, error, count }, active, withdrawn, notified] = await Promise.all([
     query,
@@ -344,7 +326,6 @@ async function adminListPrelaunch(db: Db, req: Request, filter: z.infer<typeof p
   });
   return { rows: rows ?? [], total: count ?? 0, counts: { active: active.count ?? 0, withdrawn: withdrawn.count ?? 0, notified: notified.count ?? 0 }, offset: filter.offset, limit: filter.limit };
 }
-
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
   if (req.method !== "POST") return json({ message: "Niedozwolona metoda." }, 405);
