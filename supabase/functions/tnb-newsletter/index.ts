@@ -38,6 +38,9 @@ const prelaunchSignupSchema = z.object({
 });
 const prelaunchAdminFilter = z.object({
   status: z.enum(["all", "active", "withdrawn", "notified"]).default("all"),
+  offset: z.number().int().min(0).max(1000000).default(0),
+  limit: z.number().int().min(1).max(100).default(50),
+  search: z.string().trim().max(100).default(""),
 });
 const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("subscribe"), data: subscribeSchema }),
@@ -301,7 +304,14 @@ async function requirePrelaunchAdmin(db: Db, req: Request) {
   return data.user;
 }
 
-async function adminListPrelaunch(db: Db, req: Request, status: z.infer<typeof prelaunchAdminFilter>["status"]) {
+async function adminListPrelaunch(db: Db, req: Request, filter: z.infer<typeof prelaunchAdminFilter>) {
+  const user = await requirePrelaunchAdmin(db, req);
+  let query = db.from("prelaunch_signups")
+    .select("id,first_name,email,status,consent_version,consent_given_at,created_at,withdrawn_at,notified_at", { count: "exact" })
+    .order("consent_given_at", { ascending: false })
+    .range(filter.offset, filter.offset + filter.limit - 1);
+  if (filter.status !== "all") query = query.eq("status", filter.status);
+  const term = filter.search.replace(/[\\%_]/g, "\\async function adminListPrelaunch(db: Db, req: Request, status: z.infer<typeof prelaunchAdminFilter>["status"]) {
   const user = await requirePrelaunchAdmin(db, req);
   let query = db.from("prelaunch_signups")
     .select("id,first_name,email,status,consent_version,consent_given_at,created_at,withdrawn_at,notified_at", { count: "exact" })
@@ -319,6 +329,20 @@ async function adminListPrelaunch(db: Db, req: Request, status: z.infer<typeof p
     detail: "Odczyt listy osób oczekujących",
   });
   return { rows: rows ?? [], total: count ?? 0, counts: { active: active.count ?? 0, withdrawn: withdrawn.count ?? 0, notified: notified.count ?? 0 } };
+}");
+  if (term) query = query.or(`first_name.ilike.%${term}%,email.ilike.%${term}%`);
+  const [{ data: rows, error, count }, active, withdrawn, notified] = await Promise.all([
+    query,
+    db.from("prelaunch_signups").select("id", { count: "exact", head: true }).eq("status", "active"),
+    db.from("prelaunch_signups").select("id", { count: "exact", head: true }).eq("status", "withdrawn"),
+    db.from("prelaunch_signups").select("id", { count: "exact", head: true }).eq("status", "notified"),
+  ]);
+  if (error || active.error || withdrawn.error || notified.error) throw new HttpError(503, "Nie udało się pobrać listy przedpremierowej.");
+  await db.from("admin_events").insert({
+    type: "prelaunch_list_viewed", actor: user.id, object_kind: "prelaunch", result: "ok",
+    detail: "Odczyt listy osób oczekujących",
+  });
+  return { rows: rows ?? [], total: count ?? 0, counts: { active: active.count ?? 0, withdrawn: withdrawn.count ?? 0, notified: notified.count ?? 0 }, offset: filter.offset, limit: filter.limit };
 }
 
 Deno.serve(async (req: Request) => {
@@ -332,7 +356,7 @@ Deno.serve(async (req: Request) => {
     if (parsed.data.action === "confirm") return json(await confirm(db, parsed.data.data.token));
     if (parsed.data.action === "prelaunchSignup") return json(await prelaunchSignup(db, req, parsed.data.data));
     if (parsed.data.action === "prelaunchUnsubscribe") return json(await prelaunchUnsubscribe(db, parsed.data.data.token));
-    if (parsed.data.action === "adminListPrelaunch") return json(await adminListPrelaunch(db, req, parsed.data.data.status));
+    if (parsed.data.action === "adminListPrelaunch") return json(await adminListPrelaunch(db, req, parsed.data.data));
     return json(await unsubscribe(db, parsed.data.data));
   } catch (error) {
     const status = error instanceof HttpError ? error.status : 400;
