@@ -18,4 +18,14 @@ describe("prelaunch signup consent", () => {
     expect(edgeSource).toContain(PRELAUNCH_CONSENT_TEXT);
     expect(edgeSource).toContain(`const PRELAUNCH_CONSENT_VERSION = "${PRELAUNCH_CONSENT_VERSION}"`);
   });
+
+  it("routes every prelaunch action through the shared Edge Function handler", () => {
+    const edgeSource = readFileSync("supabase/functions/tnb-newsletter/index.ts", "utf8");
+    expect(edgeSource.match(/const actionSchema =/g)).toHaveLength(1);
+    expect(edgeSource).toContain('case "prelaunchSignup":');
+    expect(edgeSource).toContain('case "prelaunchUnsubscribe":');
+    expect(edgeSource).toContain('case "adminListPrelaunch":');
+    expect(edgeSource).toContain("await prelaunchSignup(db, req, parsed.data.data)");
+    expect(edgeSource).toContain("await adminListPrelaunch(db, req, parsed.data.data)");
+  });
 });
