@@ -54,7 +54,7 @@ function PrelaunchAdmin() {
           <span>Łącznie: <strong>{data.total}</strong></span>
         </div>
       )}
-      <div className="mt-6 flex flex-wrap items-end gap-3">
+      <div className="mt-6 flex flex-wrap items-end gap-3">\n        <div className="space-y-1"><label className="text-sm" htmlFor="prelaunch-search">Szukaj osoby lub e-maila</label><input id="prelaunch-search" value={search} onChange={(event) => { setSearch(event.target.value); setPage(0); }} maxLength={100} placeholder="Imię lub adres e-mail" className="h-10 w-64 rounded-md border border-input bg-background px-3 text-sm" /></div>
         <div className="space-y-1">
           <label className="text-sm" htmlFor="prelaunch-status">Status</label>
           <Select value={status} onValueChange={(value) => setStatus(value as PrelaunchStatus)}>
@@ -67,9 +67,9 @@ function PrelaunchAdmin() {
             </SelectContent>
           </Select>
         </div>
-        <Button type="button" onClick={exportCsv} disabled={!data?.rows.length}>Eksportuj CSV ({data?.rows.length ?? 0})</Button>
+        <Button type="button" onClick={exportCsv} disabled={!data?.total}>Eksportuj pełną listę CSV ({data?.total ?? 0})</Button>
       </div>
-      {data && data.total > data.rows.length && <p className="mt-4 text-sm text-amber-600">Wyświetlono {data.rows.length} z {data.total} zapisów. Eksport CSV obejmuje tylko widoczne rekordy.</p>}
+      {data && <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground"><span>Wyświetlono {data.rows.length} z {data.total} pasujących zapisów · strona {page + 1} z {Math.max(1, Math.ceil(data.total / pageSize))}</span><div className="flex gap-2"><Button variant="outline" disabled={page === 0 || isLoading} onClick={() => setPage((value) => Math.max(0, value - 1))}>Poprzednia</Button><Button variant="outline" disabled={!data || (page + 1) * pageSize >= data.total || isLoading} onClick={() => setPage((value) => value + 1)}>Następna</Button></div></div>}
       <p className="mt-4 border border-border/60 bg-card p-4 text-sm text-muted-foreground">
         Wysyłka informacji o uruchomieniu nie jest jeszcze aktywna. Najpierw trzeba skonfigurować i przetestować pocztę. Lista nie uruchamia automatycznej wysyłki.
       </p>
