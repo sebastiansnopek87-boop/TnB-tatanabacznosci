@@ -54,8 +54,11 @@ describe("newsletter SPA contract", () => {
     expect(edge).toContain(NEWSLETTER_CONSENT_TEXT);
     for (const action of ["subscribe", "unsubscribe", "confirm"]) {
       expect(edge).toContain('z.literal("' + action + '")');
-      if (action !== "unsubscribe") expect(edge).toContain('parsed.data.action === "' + action + '"');
+      expect(edge).toContain('case "' + action + '":');
     }
+    expect(edge).toContain("await subscribe(db, req, parsed.data.data)");
+    expect(edge).toContain("await unsubscribe(db, parsed.data.data)");
+    expect(edge).toContain("await confirm(db, parsed.data.data.token)");
     expect(edge).toContain("data.elapsedMs < 1500");
     expect(edge).toContain("data.website");
     expect(edge).toContain("count ?? 0) >= 5");
