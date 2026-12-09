@@ -231,6 +231,10 @@ async function hashPrelaunchToken(token: string): Promise<string> {
 }
 
 async function prelaunchSignup(db: Db, req: Request, data: z.infer<typeof prelaunchSignupSchema>) {
+  // Fail closed until the public privacy notice and controller details are published.
+  if (Deno.env.get("PRELAUNCH_SIGNUPS_ENABLED") !== "true") {
+    throw new HttpError(503, "Zapisy przedpremierowe są chwilowo wyłączone.");
+  }
   if (data.website || data.elapsedMs < 1500) throw new HttpError(400, "Zapis odrzucony przez filtr antyspamowy.");
   const ip = req.headers.get("cf-connecting-ip") ?? req.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
   const ipHash = await hashPrelaunchIp(ip ?? null);
