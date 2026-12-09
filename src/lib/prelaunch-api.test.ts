@@ -17,6 +17,8 @@ describe("prelaunch signup consent", () => {
     const edgeSource = readFileSync("supabase/functions/tnb-newsletter/index.ts", "utf8");
     expect(edgeSource).toContain(PRELAUNCH_CONSENT_TEXT);
     expect(edgeSource).toContain(`const PRELAUNCH_CONSENT_VERSION = "${PRELAUNCH_CONSENT_VERSION}"`);
+    expect(edgeSource).toContain('Deno.env.get("PRELAUNCH_SIGNUPS_ENABLED") !== "true"');
+    expect(edgeSource).toContain("Zapisy przedpremierowe są chwilowo wyłączone.");
   });
 
   it("routes every prelaunch action through the shared Edge Function handler", () => {
