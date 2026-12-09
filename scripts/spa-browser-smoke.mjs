@@ -1,4 +1,5 @@
-import { chromium } from "playwright";
+const playwrightModule = process.env.PLAYWRIGHT_MODULE ?? "playwright";
+const { chromium } = await import(playwrightModule);
 
 const baseUrl = process.env.TNB_E2E_BASE_URL ?? "http://127.0.0.1:4173";
 const routes = [
