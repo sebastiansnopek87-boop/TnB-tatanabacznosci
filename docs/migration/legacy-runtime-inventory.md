@@ -1,3 +1,25 @@
+# Korekta inwentaryzacji — stan na 2026-12-09
+
+> Ta korekta zastępuje wcześniejsze liczniki i statusy plików runtime w historycznych sekcjach poniżej. Starsze wpisy pozostają jako zapis przebiegu migracji, nie jako opis bieżącego drzewa.
+
+## Stan zweryfikowany w Git
+
+Audyt wykonano na `main`, commit `ba889d6856505001cac0dbd852bbae33bd7e0475`, na podstawie pełnego drzewa Git:
+
+- `src/`: **0** plików zakończonych `.functions.ts` lub `.server.ts`.
+- `src/`: **0** plików middleware o nazwach `auth-middleware` lub `auth-attacher`.
+- `supabase/functions/`: **30** katalogów funkcji Edge.
+- `supabase/functions/tnb-editor-materials/ai/editor.server.ts` jest kodem backendowej Edge Function, a nie pozostałością runtime'u frontendowego.
+- Płatności w kliencie są obsługiwane przez adaptery SPA, m.in. `src/lib/api/orders.ts` i `src/lib/api/payments.ts`; logika providerów, podpisy i webhooki pozostają po stronie Edge Functions `tnb-orders` i `tnb-payments`.
+
+## Interpretacja tabel historycznych
+
+Nazwy takie jak `src/lib/orders.functions.ts`, `src/lib/orders.server.ts`, `src/lib/payments.functions.ts` i `src/lib/payments/providers.server.ts` występują w dalszej części dokumentu jako historyczne źródła lub punkty porównania. Nie są obecnymi plikami w `src/`. Nie należy traktować ich jako otwartych zadań usunięcia ani ponownej migracji.
+
+## Zakres, którego ten audyt nie potwierdza
+
+Brak plików legacy w `src/` potwierdza granicę statyczną repozytorium, ale sam w sobie nie dowodzi pełnej równoważności funkcjonalnej ani poprawności produkcyjnego hostingu. Nadal wymagają osobnej weryfikacji: trasy i fallback SPA na docelowym hostingu, kontrakty wszystkich adapterów, produkcyjny drift Edge Functions oraz pełny cykl płatności w sandboxie.
+
 # Inwentaryzacja pozostałości TanStack Start
 
 Stan zweryfikowany 2026-11-29 na `main`. Poprzedni opis liczebności był nieaktualny.
