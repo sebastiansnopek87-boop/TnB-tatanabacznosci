@@ -84,7 +84,7 @@ jobs:
         run: deno check --config supabase/functions/tnb-library-admin/deno.json supabase/functions/tnb-library-admin/index.ts
 
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - name: Checkout
@@ -131,9 +131,12 @@ jobs:
         run: node scripts/check-route-coverage.mjs
 
       - name: Install isolated Chromium test runner
+        shell: bash
         run: |
-          npm install --no-save --package-lock=false playwright@1.56.1
-          npx playwright install --with-deps chromium
+          PLAYWRIGHT_DIR="$(mktemp -d)"
+          echo "PLAYWRIGHT_DIR=$PLAYWRIGHT_DIR" >> "$GITHUB_ENV"
+          npm install --prefix "$PLAYWRIGHT_DIR" --no-save --package-lock=false playwright@1.56.1
+          "$PLAYWRIGHT_DIR/node_modules/.bin/playwright" install --with-deps chromium
 
       - name: Browser smoke test for React SPA deep links
         shell: bash
@@ -151,7 +154,7 @@ jobs:
             echo "::error::Vite preview did not start for browser smoke tests."
             exit 1
           fi
-          node scripts/spa-browser-smoke.mjs
+          PLAYWRIGHT_MODULE="$PLAYWRIGHT_DIR/node_modules/playwright/index.mjs" node scripts/spa-browser-smoke.mjs
 
       - name: TypeScript validation
         run: bun run typecheck
