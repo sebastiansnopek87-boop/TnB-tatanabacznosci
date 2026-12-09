@@ -13,7 +13,7 @@ describe("prelaunch signup consent", () => {
   it("uses a separate one-time launch consent, not newsletter consent", () => {
     expect(PRELAUNCH_CONSENT_VERSION).toBe("2026-11-22");
     expect(PRELAUNCH_CONSENT_TEXT).toContain("jednorazowej informacji");
-    expect(PRELAUNCH_CONSENT_TEXT).toContain("Nie oznacza subskrypcji newslettera");
+    expect(PRELAUNCH_CONSENT_TEXT).toContain("Zapis nie oznacza subskrypcji newslettera");
     const edgeSource = readFileSync("supabase/functions/tnb-newsletter/index.ts", "utf8");
     expect(edgeSource).toContain(PRELAUNCH_CONSENT_TEXT);
     expect(edgeSource).toContain(`const PRELAUNCH_CONSENT_VERSION = "${PRELAUNCH_CONSENT_VERSION}"`);
