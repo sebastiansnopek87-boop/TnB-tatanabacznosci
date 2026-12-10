@@ -70,3 +70,49 @@ Brak różnic w nazwach akcji nie dowodzi równoważności zachowania, autoryzac
 ## Ograniczenia
 
 Ten raport nie potwierdza pełnego parytetu funkcjonalnego ani gotowości produkcyjnej. Nie wykonano testów end-to-end na kopii danych produkcyjnych, nie potwierdzono hostingu SPA i nie sprawdzono wszystkich funkcji Edge. Wyniki opisują porównane źródła i wskazują konkretne obszary do dalszej walidacji.
+
+
+## Addendum — kontynuacja audytu źródeł (2026-12-10)
+
+Kontynuowano porównanie pełnych plików paczek wdrożonych z plikami na `main`. Porównanie normalizuje wyłącznie różnice ścieżek importów `../_shared/` i `./_shared/` oraz końce linii. Nie zmienia kodu produkcyjnego.
+
+### Funkcje zgodne na poziomie plików
+
+- `tnb-editor-materials` v2: 9/9 plików zgodnych, w tym `ai/editor.server.ts`. Ten plik pozostaje backendowym modułem Edge Function, a nie frontendowym runtime.
+- `tnb-platform` v5: 2/2 pliki zgodne.
+- `tnb-templates` v4: 4/4 pliki zgodne.
+- `tnb-media` v3: 2/2 pliki zgodne.
+- `tnb-voice` v4: 4/4 pliki zgodne.
+- `tnb-assets` v4: 2/2 pliki zgodne.
+
+W tych sześciu funkcjach porównane pliki odpowiadają `main`; sam wynik nie zastępuje testów runtime ani weryfikacji konfiguracji sekretów i danych.
+
+### Różnice wymagające zachowania obecnego ograniczenia wysyłki
+
+#### `tnb-contact` v7
+
+- `deno.json` jest zgodny.
+- Produkcyjny `index.ts` ma 12 257 znaków, a `main` 13 294.
+- Produkcja zapisuje powiadomienia wyłącznie w trybie testowym: `mode: "test"`, status `simulated`, z zachowaniem wyrenderowanej treści w dzienniku.
+- `main` dodaje adapter SMTP i wybiera tryb `live`, gdy `email_settings.delivery_mode === "live"` oraz konfiguracja SMTP jest kompletna. Wtedy wykonuje wysyłkę i zapisuje status `sent` albo `failed`.
+- Produkcyjna wersja jest w tym obszarze bardziej zachowawcza. Nie wdrażać automatycznie `main` do produkcji, ponieważ może to aktywować rzeczywistą wysyłkę po zmianie ustawień dostawy. Przed ewentualnym wdrożeniem wymagane są: jawna decyzja o uruchomieniu poczty, weryfikacja konfiguracji nadawcy i odbiorców, test sandbox oraz kontrola uprawnień do zmiany `delivery_mode`.
+
+#### `tnb-consult` v5
+
+- `registry.ts`, `render.ts` i `deno.json` są zgodne.
+- Produkcyjny `index.ts` ma 29 728 znaków, a `main` 31 022.
+- Produkcja wymusza `mode: "test"`, zapisuje status `simulated` i maskuje wrażliwe zmienne przed renderowaniem wiadomości.
+- `main` dodaje SMTP i wybór trybu `live` zależny od `delivery_mode` oraz kompletności konfiguracji SMTP, wraz z zapisem wyników wysyłki.
+- Tak jak w `tnb-contact`, nie wdrażać automatycznie nowego kodu. Wymaga to osobnej decyzji o uruchomieniu maili i testów sandbox; do tego czasu utrzymać zachowanie testowe.
+
+### Stan PR i CI
+
+- PR #105: Build oraz oba joby zakończyły się sukcesem. Job `edge-payment-helper-tests` przeszedł testy kontraktów i typowanie; job `build` przeszedł build, testy tras SPA, TypeScript, granice SPA, testy jednostkowe, skan artefaktu i lint.
+- PR #101, #103, #104 i #105 pozostają otwarte; żaden nie został scalony w ramach tej kontynuacji.
+- Status mergeable z GitHuba nie jest równoznaczny z zatwierdzeniem przez review ani zgodą na wdrożenie.
+
+### Zaktualizowana decyzja
+
+1. Nie wykonywać deployu `tnb-contact` ani `tnb-consult` bez jawnego zatwierdzenia przejścia poczty z trybu testowego na live.
+2. Zachować produkcyjny tryb symulacji SMTP, dopóki konfiguracja prawna, operacyjna i testy dostarczania nie będą zatwierdzone.
+3. Kontynuować audyt pozostałych funkcji i oddzielić zgodność kodu od zgodności zachowania oraz bezpieczeństwa runtime.
