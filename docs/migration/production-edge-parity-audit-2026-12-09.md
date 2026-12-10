@@ -116,3 +116,33 @@ W tych sześciu funkcjach porównane pliki odpowiadają `main`; sam wynik nie za
 1. Nie wykonywać deployu `tnb-contact` ani `tnb-consult` bez jawnego zatwierdzenia przejścia poczty z trybu testowego na live.
 2. Zachować produkcyjny tryb symulacji SMTP, dopóki konfiguracja prawna, operacyjna i testy dostarczania nie będą zatwierdzone.
 3. Kontynuować audyt pozostałych funkcji i oddzielić zgodność kodu od zgodności zachowania oraz bezpieczeństwa runtime.
+
+
+## Addendum — kontynuacja audytu (2026-12-10, kolejna partia)
+
+### Potwierdzona zgodność plików produkcyjnych
+
+Porównano pełne pliki z `main`, normalizując wyłącznie końce linii i ścieżki importów wspólnych modułów.
+
+- `tnb-guest-comments` v1: 4/4 pliki zgodne.
+- `tnb-recommend` v1: 2/2 pliki zgodne.
+- `tnb-youtube` v2: 2/2 pliki zgodne.
+- `tnb-avatar` v2: 2/2 pliki zgodne.
+- `tnb-brand` v4: 2/2 pliki zgodne.
+- `tnb-health` v3: 1/1 plik zgodny.
+
+### `tnb-article-newsletter` v1 — produkcja nadal w trybie symulacji
+
+- `registry.ts`, `render.ts` i `deno.json` są zgodne.
+- Produkcyjny `index.ts` ma 22 674 znaki, `main` 24 420.
+- Produkcja zawsze zapisuje wysyłkę w trybie `test`, ze statusem `simulated`, i nie dostarcza wiadomości.
+- `main` dodaje wybór trybu live na podstawie `email_settings.delivery_mode` i kompletności SMTP, a następnie może wykonać wysyłkę newslettera, oznaczyć wysłane wiadomości i zapisać status `sent`.
+- Nie wdrażać automatycznie `main` do produkcji. Zmiana może uruchomić rzeczywistą wysyłkę newslettera, jeśli ustawienia dostawy są live. Wymaga osobnej decyzji, potwierdzenia zgód odbiorców, konfiguracji nadawcy, limitów, testów sandbox i kontrolowanego testu odbiorczego.
+
+### Ochrona produkcyjnej poczty — decyzja wspólna
+
+W `tnb-contact`, `tnb-consult` i `tnb-article-newsletter` produkcyjne paczki wymuszają tryb symulacji, podczas gdy `main` zawiera możliwość SMTP live. Ta rozbieżność jest świadomą barierą bezpieczeństwa do czasu formalnego uruchomienia poczty. Nie należy jej usuwać przez masowy deploy. Analogicznie należy sprawdzić `tnb-newsletter` i `tnb-notifications` przed zmianą trybu dostawy.
+
+### Kontrola PR #105
+
+Commit rozszerzający audyt ma przebieg Build zakończony sukcesem (run `48590559194`). PR pozostaje otwarty i draft; brak podstaw do samodzielnego scalenia bez review.
