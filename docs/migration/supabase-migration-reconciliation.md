@@ -156,3 +156,50 @@ na produkcji ani zmian w `schema_migrations`.
 Read-only snapshot katalogu produkcyjnego zapisano w `catalog-prod.txt`.
 Snapshot obejmuje definicje tabel, kolumn, indeksów, constraintów, funkcji,
 triggerów, RLS, grantów oraz nazwy jobów cron i sekretów Vault bez ich wartości.
+
+
+## Porównanie katalogu CI z produkcją — 2026-12-11
+
+**Źródła i identyfikacja**
+- CI: workflow run `48834668489`, commit `0d9f08274ae6358101489388afdeed33bc24a892`, artefakt `catalog-ci` (65 rekordów).
+- Produkcja: `catalog-prod.txt` z read-only snapshotu projektu `pmdfiipontreuclfumdh` (65 rekordów).
+- CI: replay wszystkich migracji na pustej, izolowanej bazie zakończył się sukcesem; testy DB, snapshot i upload artefaktu również zakończone sukcesem.
+- Porównanie nie wymagało ponowienia workflow. Nie wykonano żadnych zapisów na produkcji.
+
+### Obiekty należące do migracji
+
+| Migracja | Obiekt | CI vs produkcja | Wynik |
+|---|---|---|---|
+| `20261201025809_checkout_idempotency` | Kolumny `library_orders.checkout_idempotency_key`, `checkout_request_fingerprint`, `checkout_state` wraz z typami, nullability i defaultem | Zgodne | PASS |
+| `20261201025809_checkout_idempotency` | Constraint `library_orders_checkout_key_fingerprint_check` | Zgodny | PASS |
+| `20261201025809_checkout_idempotency` | Indeks częściowy `library_orders_checkout_idempotency_uidx` | Zgodny | PASS |
+| `20261201025809_checkout_idempotency` | Tabela `library_checkout_sessions`, kolumny, PK, UNIQUE, FK i indeksy | Zgodne | PASS |
+| `20261201025809_checkout_idempotency` | RLS włączone; brak polityk; granty tabeli wyłącznie dla `service_role` | Zgodne | PASS |
+| `20261201025817_library_delivery_outbox` | Tabela `library_delivery_outbox` i wszystkie kolumny/defaulty | Zgodne | PASS |
+| `20261201025817_library_delivery_outbox` | PK, FK, UNIQUE oraz CHECK dla attempts/event_key/status | Zgodne | PASS |
+| `20261201025817_library_delivery_outbox` | Indeksy `library_delivery_outbox_ready_idx` i `library_delivery_outbox_stale_idx` | Zgodne | PASS |
+| `20261201025817_library_delivery_outbox` | RLS włączone; brak polityk; granty tabeli wyłącznie dla `service_role` | Zgodne | PASS |
+| `20261201025817_library_delivery_outbox` | Funkcja `enqueue_paid_order_delivery()` — definicja, SECURITY DEFINER, `search_path = ''`, grant EXECUTE | Zgodne | PASS |
+| `20261201025817_library_delivery_outbox` | Funkcje `claim_library_delivery_outbox(text, integer)` i `finish_library_delivery_outbox(uuid, text, text, boolean)` — definicje, SECURITY DEFINER, `search_path = ''`, grant EXECUTE | Zgodne | PASS |
+| `20261201025817_library_delivery_outbox` | Funkcja `get_tnb_cron_secret()` — definicja, SECURITY DEFINER, `search_path = ''`, grant EXECUTE | Zgodne | PASS |
+| `20261201025817_library_delivery_outbox` | Trigger `library_orders_enqueue_paid_delivery` | Zgodny | PASS |
+
+Definicje funkcji mają różnice formatowania wynikające z formatowania/serializacji katalogu, ale ich wykonywalna treść i ustawienia bezpieczeństwa są zgodne. Snapshot potwierdza także brak client grants dla funkcji outbox i dostęp EXECUTE dla `service_role`.
+
+### Różnice poza zakresem tych dwóch migracji
+
+| Obiekt / różnica | CI | Produkcja | Klasyfikacja |
+|---|---|---|---|
+| Cron `tnb-library-delivery-outbox` | Brak w izolowanym CI | Aktywny, harmonogram `* * * * *` | Późniejsza konfiguracja operacyjna / ręczne utworzenie; migracja outbox celowo nie tworzy joba |
+| Cron `tnb-consult-reminders` | Obecny, `*/15 * * * *` | Obecny, `*/15 * * * *` | Zgodny |
+| Cron `tnb-instagram-sync` | Obecny, `*/30 * * * *` | Obecny, `*/30 * * * *` | Zgodny |
+| Vault secret name `TNB_CRON_SECRET` | Obecna nazwa | Obecna nazwa | Zgodne; wartości sekretu nie odczytywano |
+| Pozostałe kolumny, constrainty, indeksy i polityki `library_orders` | Obecne | Obecne | Elementy schematu spoza zakresu tych dwóch migracji; odtworzone również przez wcześniejsze migracje w CI, bez różnicy katalogowej między środowiskami |
+
+W produkcji job outbox jest aktywny i uruchamia się co minutę. Jego obecność jest zgodna z intencją migracji: migracja tworzy tabelę, funkcje i trigger, ale pozostawia harmonogram operatorowi po wdrożeniu Edge Function. Różnica CI/produkcja w tym punkcie jest oczekiwana i nie stanowi brakującego obiektu migracji.
+
+### Wniosek
+
+W zakresie obiektów tworzonych przez migracje checkout idempotency i library delivery outbox **nie stwierdzono rozbieżności katalogowej między CI a produkcją**. Jedyna istotna różnica w snapshotach to aktywny produkcyjny job cron outbox, którego izolowane CI nie odtwarza, ponieważ nie jest tworzony przez migrację. Nie stwierdzono potrzeby naprawiania schematu ani wykonywania zmian na produkcji.
+
+PR #109 pozostaje otwarty, w trybie draft, niescalony. Wynik porównania nie oznacza zgody na merge ani na wdrożenie migracji `20261201043000_harden_security_definer_temp_search_path.sql`.
