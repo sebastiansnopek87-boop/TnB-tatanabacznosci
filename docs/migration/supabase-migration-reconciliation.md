@@ -11,7 +11,7 @@ Odczyt wykonany bez zmian w bazie i bez deployu:
 
 - Aktywny projekt Supabase: `pmdfiipontreuclfumdh`, status `ACTIVE_HEALTHY`.
 - Historia Supabase: 69 migracji; repozytorium `main`: 70 plików SQL.
-- Jedynym plikiem repo, którego wersji nie ma w historii Supabase, jest `20261125190000_checkout_idempotency.sql`. Nie znaleziono migracji zapisanej w bazie bez odpowiadającego pliku w repo.
+- Jedynym plikiem repo, którego wersji nie ma w historii Supabase, jest `20261201025809_checkout_idempotency.sql`. Nie znaleziono migracji zapisanej w bazie bez odpowiadającego pliku w repo.
 - Migracja przeszła odtworzenie na pustym, izolowanym Supabase w CI dla PR #38 (25.11.2026). Nie oznacza to, że została zastosowana w produkcji.
 - Produkcyjne `public.library_orders` nie ma kolumn `checkout_idempotency_key`, `checkout_request_fingerprint`, `checkout_state`; nie ma też tabeli `public.library_checkout_sessions`.
 - Produkcyjna Edge Function `tnb-orders` jest aktywna w wersji 1, zaktualizowana 2026-11-15 20:42:29 UTC. Jej `index.ts` różni się od `main` i nie zawiera obsługi klucza idempotencji. Pozostałe cztery pliki funkcji (`providers.ts`, `registry.ts`, `render.ts`, `deno.json`) są identyczne z repo.
@@ -21,7 +21,7 @@ Odczyt wykonany bez zmian w bazie i bez deployu:
 
 1. Wykonać i zweryfikować kopię bezpieczeństwa produkcyjnej bazy.
 2. Uzgodnić sposób zastosowania dokładnie tej migracji z historią Supabase; nie oznaczać jej jako wykonanej ręcznie i nie tworzyć pustych migracji zastępczych.
-3. Zastosować `20261125190000_checkout_idempotency.sql` jeden raz i odczytowo potwierdzić kolumny, indeks unikalny, tabelę sesji oraz brak dostępu `anon`/`authenticated` do tabeli sesji.
+3. Zastosować `20261201025809_checkout_idempotency.sql` jeden raz i odczytowo potwierdzić kolumny, indeks unikalny, tabelę sesji oraz brak dostępu `anon`/`authenticated` do tabeli sesji.
 4. Wdrożyć `tnb-orders` z bieżącego `main`, zachowując dotychczasowe `verify_jwt=false` i wewnętrzne kontrole uprawnień. Porównać wdrożone pliki z repo po deployu.
 5. Dopiero potem opublikować statyczny `dist` na CyberFolks. Przed płatnościami live wykonać testy operatorów w sandbox: pojedyncze żądanie, podwójne kliknięcie, odświeżenie karty i powrót z operatora. Każdy wariant ma zachować jeden rekord zamówienia i jedną transakcję operatora.
 6. Włączyć płatności live dopiero po potwierdzeniu wyników testów i konfiguracji operatorów.
@@ -140,3 +140,19 @@ To nie jest drobna kosmetyczna różnica. Z samej tabeli historii można odzyska
 Dodatkowo sprawdzono historię GitHub dla ścieżki `supabase/migrations`. Zwróciła jeden commit dodający plik `20261116100000_tnb_cron_jobs.sql`; zapytanie o ścieżkę `0000_contact_messages.sql` nie zwróciło żadnego commitu. W aktualnej historii tego repo nie ma więc poprzednich plików źródłowych, które można po prostu przywrócić przez checkout starszego commitu.
 
 Wniosek: nie odtworzę brakujących 65 migracji z samej historii Git tego repo. Trzeba odzyskać je z oryginalnego projektu/backupów lub przygotować i zatwierdzić pełny baseline schematu. Nie będę generować atrap migracji ani oznaczać wersji jako wykonanych bez ich rzeczywistej treści.
+
+
+## Uzgodnienie nazw migracji checkout/outbox — 2026-12-11
+
+Produkcyjna historia `supabase_migrations.schema_migrations` zawiera wpisy
+`20261201025809` i `20261201025817`. Wykonywalny SQL migracji outbox został
+porównany po usunięciu komentarzy SQL i normalizacji białych znaków; instrukcje
+wykonywalne są zgodne z plikiem źródłowym. Migracja checkout ma zgodny SQL.
+
+Repozytorium zmienia nazwy plików źródłowych na odpowiadające wersjom
+produkcyjnym. Treści migracji pozostają bez zmian. Nie wykonano żadnych zapisów
+na produkcji ani zmian w `schema_migrations`.
+
+Read-only snapshot katalogu produkcyjnego zapisano w `catalog-prod.txt`.
+Snapshot obejmuje definicje tabel, kolumn, indeksów, constraintów, funkcji,
+triggerów, RLS, grantów oraz nazwy jobów cron i sekretów Vault bez ich wartości.
