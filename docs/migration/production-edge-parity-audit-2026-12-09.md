@@ -146,3 +146,56 @@ W `tnb-contact`, `tnb-consult` i `tnb-article-newsletter` produkcyjne paczki wym
 ### Kontrola PR #105
 
 Commit rozszerzający audyt ma przebieg Build zakończony sukcesem (run `48590559194`). PR pozostaje otwarty i draft; brak podstaw do samodzielnego scalenia bez review.
+
+
+## Addendum — aktualny stan wdrożeń Edge Functions (2026-12-11)
+
+Wykonano ponowny, wyłącznie odczytowy odczyt listy Edge Functions z produkcyjnego
+projektu Supabase `pmdfiipontreuclfumdh`. API zwróciło 29 funkcji; poniższa
+tabela zawiera wszystkie 29 pozycji, ich aktualną wersję wdrożoną i
+`updated_at` z metadanych wdrożenia (UTC).
+
+| Funkcja | Wersja | updated_at |
+| --- | ---: | --- |
+| `tnb-recommend` | 1 | 2026-11-15 22:29:02.449 UTC |
+| `tnb-articles` | 1 | 2026-11-15 20:08:47.421 UTC |
+| `tnb-avatar` | 2 | 2026-11-15 20:19:53.000 UTC |
+| `tnb-media` | 3 | 2026-11-15 20:16:46.927 UTC |
+| `tnb-notifications` | 1 | 2026-11-15 20:35:41.313 UTC |
+| `tnb-brand` | 4 | 2026-11-15 19:59:54.142 UTC |
+| `tnb-editor-materials` | 2 | 2026-11-15 22:48:18.091 UTC |
+| `tnb-guest-comments` | 1 | 2026-11-15 22:09:00.286 UTC |
+| `tnb-voice` | 4 | 2026-11-16 14:20:59.866 UTC |
+| `tnb-editor-ai` | 1 | 2026-11-15 22:36:13.247 UTC |
+| `tnb-admin` | 3 | 2026-11-22 17:52:41.027 UTC |
+| `tnb-consult` | 5 | 2026-11-16 14:20:54.755 UTC |
+| `tnb-youtube` | 2 | 2026-11-15 20:35:59.326 UTC |
+| `tnb-payments` | 2 | 2026-12-09 08:07:52.687 UTC |
+| `tnb-users` | 4 | 2026-11-15 19:45:28.101 UTC |
+| `tnb-podcast` | 1 | 2026-11-15 20:27:34.279 UTC |
+| `tnb-health` | 3 | 2026-11-15 20:01:06.877 UTC |
+| `tnb-orders` | 2 | 2026-12-09 08:07:49.155 UTC |
+| `tnb-assets` | 4 | 2026-11-15 20:15:34.993 UTC |
+| `tnb-platform` | 5 | 2026-11-22 17:52:47.613 UTC |
+| `tnb-library-admin` | 2 | 2026-11-15 22:34:17.348 UTC |
+| `tnb-media-admin` | 1 | 2026-11-15 20:22:39.099 UTC |
+| `tnb-article-newsletter` | 1 | 2026-11-15 22:27:23.581 UTC |
+| `tnb-pages` | 4 | 2026-11-15 19:59:13.729 UTC |
+| `tnb-meetings` | 2 | 2026-11-15 22:07:04.057 UTC |
+| `tnb-newsletter` | 2 | 2026-11-22 17:52:44.529 UTC |
+| `tnb-contact` | 7 | 2026-11-16 15:41:30.081 UTC |
+| `tnb-library-delivery` | 1 | 2026-11-15 22:29:59.631 UTC |
+| `tnb-templates` | 4 | 2026-11-15 19:59:02.954 UTC |
+
+### Korekta zakresu wniosków dotyczących `tnb-orders`
+
+`tnb-orders` ma obecnie wersję produkcyjną v2 z `updated_at =
+2026-12-09 08:07:49.155 UTC`. Wersja ta została wdrożona 9 grudnia 2026.
+Wdrożony kod zawiera obsługę akcji `processDeliveryOutbox` i worker kolejki
+dostaw. Z tego powodu wcześniejsze wnioski o rozbieżności `tnb-orders`
+z audytów z 2026-12-01 i 2026-12-05 wymagają ponownej weryfikacji na
+aktualnych paczkach produkcyjnych.
+
+To addendum jest wyłącznie inwentaryzacją metadanych produkcyjnych. Zgodnie z
+zakresem etapu nie porównywano żadnej z 29 funkcji z `main`, nie oceniano
+parytetu źródeł i nie wykonywano wdrożeń ani zmian konfiguracji.
