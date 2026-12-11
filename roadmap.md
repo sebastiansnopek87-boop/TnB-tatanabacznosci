@@ -224,7 +224,7 @@
 - [x] Potwierdzono produkcyjną Edge Function `tnb-editor-ai` v1 ACTIVE; `index.ts` jest identyczny z `main`.
 - [x] Panel asystenta redakcyjnego korzysta z `src/lib/api/editor-ai.ts` dla 15 akcji; test obejmuje dashboard, źródła, ustawienia, analizę, propozycje, role superadmin i scrubPii.
 - [x] Usunięto `src/lib/editor-ai.functions.ts`; test nie zależy już od handlera Start.
-- [x] Licznik z tego wpisu jest historyczny; aktualny stan opisuje sekcja „Status migracji — 2026-12-11” poniżej.functions.ts` / `*.server.ts` oraz 2 middleware Start.
+- [x] Licznik z tego wpisu jest historyczny; aktualny stan opisuje sekcja „Status migracji — 2026-12-11” poniżej.
 - [ ] Regresja asystenta: dodawanie źródeł, ustawienia, test połączenia AI, analiza, propozycje i rozwijanie propozycji na środowisku testowym.
 
 
@@ -233,7 +233,7 @@
 - [x] Adapter `src/lib/api/meetings.ts` obejmuje 16 akcji publicznych, użytkownika i administratora; Edge rozdziela ADMIN_ACTIONS/AUTH_ACTIONS, wymusza zgody, honeypot, elapsedMs i limity uploadu.
 - [x] Test kontraktu zachowuje parytet 16 akcji, role, walidację i granice uploadu, bez importu Start.
 - [x] Usunięto `src/lib/meetings.functions.ts`; `meetings-notify.server.ts` pozostaje do sprawdzenia zależności pozostałych modułów.
-- [x] Licznik z tego wpisu jest historyczny; aktualny stan opisuje sekcja „Status migracji — 2026-12-11” poniżej.functions.ts` / `*.server.ts` i 2 middleware Start.
+- [x] Licznik z tego wpisu jest historyczny; aktualny stan opisuje sekcja „Status migracji — 2026-12-11” poniżej.
 - [ ] Regresja spotkań: publiczna lista i szczegóły, rejestracja, zgody, odwołanie, lista uczestników, statusy, obraz i powiadomienia.
 
 
