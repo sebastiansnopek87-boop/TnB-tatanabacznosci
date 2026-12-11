@@ -79,7 +79,7 @@ async function auditPage(page, route, viewportLabel) {
     || lowerText.includes("nie udało się wczytać strony") || lowerText.includes("application error")
     || lowerText.includes("internal server error")) record(label, "widoczny tekst strony błędu / Not found");
   for (const image of state.images) if (!image.loaded) record(label, "obraz nie załadował się: " + image.src);
-  for (const background of state.backgrounds) {
+  const backgroundResults = await Promise.all(state.backgrounds.map(async (background) => {
     const loaded = await page.evaluate((url) => new Promise((resolve) => {
       const image = new Image();
       const timeout = setTimeout(() => resolve(false), 8000);
@@ -87,8 +87,9 @@ async function auditPage(page, route, viewportLabel) {
       image.onerror = () => { clearTimeout(timeout); resolve(false); };
       image.src = url;
     }), background);
-    if (!loaded) record(label, "obraz tła nie załadował się: " + background);
-  }
+    return { background, loaded };
+  }));
+  for (const result of backgroundResults) if (!result.loaded) record(label, "obraz tła nie załadował się: " + result.background);
   for (const error of assetErrors) record(label, error);
   for (const error of pageErrors) record(label, "błąd przeglądarki: " + error);
 }
