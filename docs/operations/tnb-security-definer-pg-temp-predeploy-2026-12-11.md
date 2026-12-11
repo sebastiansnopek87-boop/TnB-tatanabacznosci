@@ -543,23 +543,23 @@ Rollback przywraca pierwotne wartości `search_path` z produkcyjnego `proconfig`
 ```sql
 ALTER FUNCTION public.admin_media_objects() SET search_path = public, storage;
 ALTER FUNCTION public.article_comment_guard() SET search_path = public;
-ALTER FUNCTION public.article_is_public(_article uuid) SET search_path = public;
-ALTER FUNCTION public.article_poll_open(_article uuid, _opt integer) SET search_path = public;
-ALTER FUNCTION public.article_stats(_article uuid) SET search_path = public;
-ALTER FUNCTION public.community_feed(_sort text, _only_mine boolean, _offset integer, _limit integer) SET search_path = public;
-ALTER FUNCTION public.community_feed_filtered(_sort text, _only_mine boolean, _offset integer, _limit integer, _sector text, _author text) SET search_path = public;
-ALTER FUNCTION public.community_post_stats(_post uuid) SET search_path = public;
-ALTER FUNCTION public.community_post_visible(_post uuid) SET search_path = public;
-ALTER FUNCTION public.community_search(_q text) SET search_path = public;
+ALTER FUNCTION public.article_is_public(uuid) SET search_path = public;
+ALTER FUNCTION public.article_poll_open(uuid, integer) SET search_path = public;
+ALTER FUNCTION public.article_stats(uuid) SET search_path = public;
+ALTER FUNCTION public.community_feed(text, boolean, integer, integer) SET search_path = public;
+ALTER FUNCTION public.community_feed_filtered(text, boolean, integer, integer, text, text) SET search_path = public;
+ALTER FUNCTION public.community_post_stats(uuid) SET search_path = public;
+ALTER FUNCTION public.community_post_visible(uuid) SET search_path = public;
+ALTER FUNCTION public.community_search(text) SET search_path = public;
 ALTER FUNCTION public.community_sector_counts() SET search_path = public;
 ALTER FUNCTION public.community_set_author() SET search_path = public;
-ALTER FUNCTION public.ensure_identities(_ids uuid[]) SET search_path = public;
+ALTER FUNCTION public.ensure_identities(uuid[]) SET search_path = public;
 ALTER FUNCTION public.ensure_my_identity() SET search_path = public;
-ALTER FUNCTION public.has_role(_user_id uuid, _role public.app_role) SET search_path = public;
-ALTER FUNCTION public.library_can_read(_item uuid) SET search_path = public;
+ALTER FUNCTION public.has_role(uuid, public.app_role) SET search_path = public;
+ALTER FUNCTION public.library_can_read(uuid) SET search_path = public;
 ALTER FUNCTION public.meeting_capacity_guard() SET search_path = public;
-ALTER FUNCTION public.set_my_display_mode(_mode text) SET search_path = public;
-ALTER FUNCTION public.tnb_display_name(_uid uuid) SET search_path = public;
+ALTER FUNCTION public.set_my_display_mode(text) SET search_path = public;
+ALTER FUNCTION public.tnb_display_name(uuid) SET search_path = public;
 ```
 
 ## Kolejność wdrożenia po zgodzie
