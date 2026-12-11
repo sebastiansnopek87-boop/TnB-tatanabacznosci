@@ -5,8 +5,11 @@ const { chromium } = process.env.PLAYWRIGHT_MODULE
 
 const baseUrl = process.env.TNB_E2E_BASE_URL ?? "http://127.0.0.1:4173";
 const routeTree = await readFile("src/routeTree.gen.ts", "utf8");
-const routeSection = routeTree.split("export interface FileRoutesByFullPath {")[1]?.split("\\n}")[0] ?? "";
-const routePaths = [...routeSection.matchAll(/^\\s*'([^']+)':/gm)].map((match) => match[1]);
+const routeStart = routeTree.indexOf("export interface FileRoutesByFullPath {");
+const routeSection = routeStart < 0 ? "" : routeTree.slice(routeStart).split(String.fromCharCode(10) + "}")[0];
+const routePaths = routeSection.split(String.fromCharCode(10)).map((line) => line.trim())
+  .filter((line) => line.startsWith("'") && line.includes("':"))
+  .map((line) => line.slice(1, line.indexOf("':")));
 const publicRoutes = [...new Set(routePaths)].filter((route) =>
   !route.startsWith("/admin") && !route.startsWith("/moje-tnb")
   && !route.startsWith("/ustawienia-konta") && !route.startsWith("/api/")
@@ -20,6 +23,7 @@ const routePatterns = routePaths.filter((route) => !route.startsWith("/api/")).m
   };
 });
 const failures = [];
+const discoveredDynamic = new Set();
 const assetFailures = new Set(["image", "font", "stylesheet", "script"]);
 const browser = await chromium.launch({ headless: true });
 
@@ -55,20 +59,24 @@ async function auditPage(page, route, viewportLabel) {
   if (!response || response.status() !== 200) record(label, "oczekiwano HTTP 200, otrzymano " + (response?.status() ?? "brak odpowiedzi"));
   await page.waitForTimeout(200);
   const state = await page.evaluate(() => {
-    const text = document.body?.innerText?.replace(/\\s+/g, " ").trim() ?? "";
+    const text = document.body?.innerText?.trim() ?? "";
     const images = [...document.images].map((image) => ({ src: image.currentSrc || image.src, loaded: image.complete && image.naturalWidth > 0 }));
     const backgrounds = [...document.querySelectorAll("*")].flatMap((element) => {
       const value = getComputedStyle(element).backgroundImage;
       if (!value || value === "none") return [];
-      return [...value.matchAll(/url\\(["']?(.*?)["']?\\)/g)].map((match) => match[1]).filter((url) => /^https?:/i.test(url));
+      return value.split("url(").slice(1).map((part) => {
+        const raw = part.slice(0, part.indexOf(")")).trim();
+        return raw.startsWith("'") || raw.startsWith('"') ? raw.slice(1, -1) : raw;
+      }).filter((url) => url.startsWith("http://") || url.startsWith("https://"));
     });
     const main = document.querySelector("main");
     return { text, h1: !!document.querySelector("h1"), mainText: main?.innerText?.trim() ?? "", images, backgrounds };
   });
   if (!state.h1 && state.mainText.length < 40) record(label, "pusta treść: brak h1 i sensownej treści main");
-  if (/Not found|Nie znaleziono strony|Nie udało się wczytać strony|Application error|Internal Server Error/i.test(state.text)) {
-    record(label, "widoczny tekst strony błędu / Not found");
-  }
+  const lowerText = state.text.toLowerCase();
+  if (lowerText.includes("not found") || lowerText.includes("nie znaleziono strony")
+    || lowerText.includes("nie udało się wczytać strony") || lowerText.includes("application error")
+    || lowerText.includes("internal server error")) record(label, "widoczny tekst strony błędu / Not found");
   for (const image of state.images) if (!image.loaded) record(label, "obraz nie załadował się: " + image.src);
   for (const background of state.backgrounds) {
     const loaded = await page.evaluate((url) => new Promise((resolve) => {
@@ -93,9 +101,8 @@ try {
     }
   }
 
-  // Resolve parameterized public routes only from real links rendered by their public listing pages.
+  // Resolve parameterized public routes only from real links rendered by public listing pages.
   const dynamicRoutes = routePaths.filter((route) => route.includes("$") && !route.startsWith("/api/") && !route.startsWith("/admin"));
-  const discoveredDynamic = new Set();
   for (const listing of ["/artykuly", "/biblioteka", "/podcast", "/spotkania", "/spolecznosc"]) {
     const listingPage = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     await listingPage.goto(new URL(listing, baseUrl).toString(), { waitUntil: "networkidle", timeout: 45000 }).catch(() => {});
