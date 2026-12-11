@@ -40,18 +40,23 @@ async function auditPage(page, route, viewportLabel) {
   const label = viewportLabel + " " + route;
   const pageErrors = [];
   const assetErrors = [];
+  const imageHttpErrors = new Map();
+  const imageRequestFailures = new Map();
   page.on("pageerror", (error) => pageErrors.push(error.message));
   page.on("console", (message) => {
     if (message.type() === "error") pageErrors.push("console: " + message.text());
   });
   page.on("response", (response) => {
     const request = response.request();
-    if (assetFailures.has(request.resourceType()) && response.status() >= 400) {
+    if (request.resourceType() === "image" && response.status() >= 400) {
+      imageHttpErrors.set(response.url(), response.status());
+    } else if (assetFailures.has(request.resourceType()) && response.status() >= 400) {
       assetErrors.push(request.resourceType() + " HTTP " + response.status() + " " + response.url());
     }
   });
   page.on("requestfailed", (request) => {
-    if (assetFailures.has(request.resourceType())) assetErrors.push(request.resourceType() + " failed " + request.url());
+    if (request.resourceType() === "image") imageRequestFailures.set(request.url(), request.failure()?.errorText ?? "request failed");
+    else if (assetFailures.has(request.resourceType())) assetErrors.push(request.resourceType() + " failed " + request.url());
   });
   const response = await page.goto(new URL(route, baseUrl).toString(), { waitUntil: "domcontentloaded", timeout: 45000 }).catch((error) => {
     record(label, "nawigacja nie powiodła się: " + error.message); return null;
@@ -78,7 +83,15 @@ async function auditPage(page, route, viewportLabel) {
   if (lowerText.includes("not found") || lowerText.includes("nie znaleziono strony")
     || lowerText.includes("nie udało się wczytać strony") || lowerText.includes("application error")
     || lowerText.includes("internal server error")) record(label, "widoczny tekst strony błędu / Not found");
-  for (const image of state.images) if (!image.loaded) record(label, "obraz nie załadował się: " + image.src);
+  for (const [url, status] of imageHttpErrors) record(label, "OBRAZ HTTP " + status + ": " + url);
+  for (const [url, reason] of imageRequestFailures) record(label, "OBRAZ REQUEST FAILED (" + reason + "): " + url);
+  for (const image of state.images) {
+    if (!image.loaded) record(label, "OBRAZ RENDER FAILED (naturalWidth=0): " + image.src);
+    else if (!imageHttpErrors.has(image.src)) {
+      // Successful rendering is reported independently from the HTTP status listener.
+      // Cross-origin image rendering may succeed even when response metadata is unavailable.
+    }
+  }
   const backgroundResults = await Promise.all(state.backgrounds.map(async (background) => {
     const loaded = await page.evaluate((url) => new Promise((resolve) => {
       const image = new Image();
