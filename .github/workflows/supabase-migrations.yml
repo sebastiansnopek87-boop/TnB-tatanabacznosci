@@ -75,9 +75,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \\
-            --no-psqlrc --set=ON_ERROR_STOP=1 --tuples-only --no-align \\
-            --file=scripts/catalog-snapshot.sql > catalog-ci.txt
+          psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" --no-psqlrc --set=ON_ERROR_STOP=1 --tuples-only --no-align --file=scripts/catalog-snapshot.sql > catalog-ci.txt
           test -s catalog-ci.txt
 
       - name: Upload catalog snapshot
