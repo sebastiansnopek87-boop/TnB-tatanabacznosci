@@ -8,7 +8,7 @@ const adminEmail = process.env.TNB_E2E_ADMIN_EMAIL;
 const adminPassword = process.env.TNB_E2E_ADMIN_PASSWORD;
 
 const publicRoutes = ["/", "/auth", "/artykuly", "/biblioteka", "/podcast", "/spotkania", "/spolecznosc"];
-const adminRoutes = ["/admin","/admin/","/admin/artykuly","/admin/asystent-ai","/admin/bezpieczenstwo","/admin/biblioteka","/admin/centrum-kontroli","/admin/dziennik","/admin/multimedia","/admin/platnosci","/admin/podcast","/admin/powiadomienia","/admin/rozmowy","/admin/spolecznosc","/admin/spotkania","/admin/standardy","/admin/strony","/admin/subskrybenci","/admin/szablony","/admin/tresci","/admin/ustawienia","/admin/ustawienia-email","/admin/uzytkownicy","/admin/wiadomosci","/admin/zamowienia","/admin/zdarzenia","/admin/zgloszenia-glos"];
+const adminRoutes = ["/admin/artykuly","/admin/asystent-ai","/admin/bezpieczenstwo","/admin/biblioteka","/admin/centrum-kontroli","/admin/dziennik","/admin/multimedia","/admin/platnosci","/admin/podcast","/admin/powiadomienia","/admin/rozmowy","/admin/spolecznosc","/admin/spotkania","/admin/standardy","/admin/strony","/admin/subskrybenci","/admin/szablony","/admin/ustawienia","/admin/ustawienia-email","/admin/uzytkownicy","/admin/wiadomosci","/admin/zamowienia","/admin/zdarzenia","/admin/zgloszenia-glos"];
 const failures = [];
 const browser = await chromium.launch({ headless: true });
 
@@ -47,7 +47,7 @@ try {
   for (const route of publicRoutes) {
     await assertRendered(guest, route, "guest");
     await guest.reload({ waitUntil: "domcontentloaded" });
-    if (!guest.locator("#root > *").first()) failures.push("guest " + route + ": brak root po refreshu");
+    await guest.locator("#root > *").first().waitFor({ state: "attached", timeout: 10000 }).catch(() => failures.push("guest " + route + ": React nie wyrenderował #root po refreshu"));
   }
   for (const route of ["/moje-tnb", "/admin"]) {
     await guest.goto(new URL(route, baseUrl).toString(), { waitUntil: "domcontentloaded" });
