@@ -63,7 +63,7 @@
 - [x] Filmowa sekcja „pięć etapów życia”: jeden blok na początku istniejącego szkicu home, pięć obrazów i edytowalne pola; 33 testy stron i 19 regresji PASS, build OK, zapis/odczyt i przywrócenie próbnego nagłówka PASS; 7 dotychczasowych sekcji oraz publiczna / niezmienione, bez publikacji. Przesyłanie nowych zdjęć w tym etapie nie było testowane.
 
 ## React SPA migration — continuation 2026-11-16
-- [x] Usunięto legacy handlery TanStack Start: komentarze gościnne (#39), newsletter (#40), newsletter artykułów (#41), rekomendacje (#42), kontakt (#43), podcast (#44) oraz szablony (#47). Każdy etap miał test kontraktowy i CI PASS; PR #45 wydzielił wspólny schemat sekcji CMS. Stan po scaleniu: 33 pliki `*.functions.ts` / `*.server.ts` i 2 middleware nadal wymagają audytu oraz migracji testów.
+- [x] Usunięto legacy handlery TanStack Start: komentarze gościnne (#39), newsletter (#40), newsletter artykułów (#41), rekomendacje (#42), kontakt (#43), podcast (#44) oraz szablony (#47). Każdy etap miał test kontraktowy i CI PASS; PR #45 wydzielił wspólny schemat sekcji CMS. Stan i licznik z tego wpisu są historyczne; aktualny stan opisuje sekcja „Status migracji — 2026-12-11” poniżej.
 - [x] Synchronize the 10 deployed Supabase Edge Functions missing from the repository into `supabase/functions`, including their deployed source files and Deno import maps.
 - [x] Align `supabase/config.toml` JWT settings for those functions with the active Supabase deployment.
 - [x] Verify Supabase/GitHub Edge Function parity: 29 active functions, 29 source directories and 29 explicit config sections. Compared every deployed function file (including shared modules and Deno import maps) byte-for-byte with GitHub; all match. Found and deployed the newer GitHub `tnb-contact` source as version 7; `verify_jwt=false` remains as configured.
@@ -86,12 +86,10 @@
 - [x] Frontend SPA — statyczny CSR: `index.html` + `src/main.tsx` uruchamiają React przez `createRoot` i TanStack Router; Vite używa bezpośrednio pluginów React/Router/Tailwind/tsconfig-paths. Brak SSR shell i `Scripts`; metadane tras są obsługiwane przez `HeadContent` renderowany do `document.head`.
 - [x] Produkcyjny runtime odłączony od TanStack Start: Vite buduje statyczne `dist`; usunięto `src/start.ts` i `src/server.ts`, nazwę pakietu zmieniono na `tnb-react-spa`. Legacy `*.functions.ts` / `*.server.ts` pozostają jeszcze w źródłach dla testów regresyjnych i rollbacku. `@tanstack/react-start` jest wyłącznie w `devDependencies`; `nitro` i `@lovable.dev/vite-tanstack-config` zostały usunięte z manifestu i lockfile.
 - [x] CI po przełączeniu: `bun install --frozen-lockfile`, `vite build`, smoke test 14 tras głębokich i `.htaccess`, `tsc --noEmit`, 98 testów jednostkowych, skan `dist` pod kątem kodu/sekretów serwerowych i lint — PASS.
-- [ ] Przenieść testy logiki pozostałych modułów `*.functions.ts` do testów Supabase Edge Functions, następnie usunąć nieużywane moduły TanStack Start i samą zależność `@tanstack/react-start` z `devDependencies`. Nie usuwać modułów, dopóki ich przypadki testowe nie mają odpowiedników.
 - [ ] Zweryfikować wdrożenie `dist` na CyberFolks: fallback, odświeżanie tras, logowanie, callback Instagrama i przepływy zakupowe. Następnie wykonać autoryzowane E2E gość/użytkownik/admin/superadmin.
 - [ ] Reconcile the generated Supabase types and migration inventory with the live project. Current read-only check (2026-11-27): 69 migrations in Supabase vs 70 SQL files in repo; only `20261125190000_checkout_idempotency.sql` is pending in production. Apply it only through the documented backup → migration → Edge Function → CyberFolks release sequence in `docs/migration/supabase-migration-reconciliation.md`.
 - [x] Consultation calendar regression tests: Warsaw winter/summer conversion, DST transition, round-trip, date arithmetic and exact 2-hour cancellation boundary; included in Vitest CI (PR #11, all checks PASS).
 - [x] Added a CI isolation gate scanning the full `src/` tree: browser/runtime source cannot import legacy `*.functions.ts` / `*.server.ts` modules or the server-only Supabase admin client. The 33 remaining `*.functions.ts` / `*.server.ts` files and 2 Start middleware files are retained as isolated migration/rollback references; they are not yet deleted.
-- [ ] Complete the remaining 33-file legacy inventory and 2 Start middleware files module by module: verify each operation has a matching Supabase Edge Function/API adapter and regression coverage, then remove obsolete sources and `@tanstack/react-start`. Do not remove rollback references before equivalent tests pass.
 - [x] Biblioteka — rekomendacje: test kontraktu `recommendLibrary` React SPA ↔ `tnb-recommend` sprawdza payload, limity wejścia (10–600 znaków), brak treści premium w katalogu, propagację błędów i pustą odpowiedź. Po CI PASS usunięto `recommend.functions.ts` i `ai/recommend.server.ts` w PR #42.
 - [x] Extracted the platform settings validation schema and public-column allowlist into `src/lib/platform-schema.ts`; its regression tests no longer import the legacy `platform.functions.ts` module. This is the first test module decoupled from TanStack Start.
 - [x] CI on commit `9b9c1c0c`: static build, deep-route fallback, TypeScript, SPA boundary, legacy-runtime isolation, 29 Edge Function source/config checks, 104 unit tests, dist secret scan and changed-file lint — PASS.
@@ -161,7 +159,7 @@
 - [x] Potwierdzono produkcyjną Edge Function `tnb-platform` v5 ACTIVE; `index.ts` jest identyczny z `main`.
 - [x] Potwierdzono, że ekran ustawień, efekty wizualne i widoczność modułów korzystają z adaptera `src/lib/api/platform.ts`; publiczne ustawienia i układ podcastu korzystają z bezpośredniego odczytu anon z allowlistą kolumn.
 - [x] Rozszerzono test kontraktu o brakującą akcję `setPrelaunchSettings`, wszystkie 7 akcji Edge, role admin/superadmin oraz brak publicznego dostępu do pól billing.
-- [x] Usunięto `src/lib/platform.functions.ts` z gałęzi migracyjnej. Pozostaje 30 plików `*.functions.ts` / `*.server.ts` oraz 2 middleware Start.
+- [x] Usunięto `src/lib/platform.functions.ts` z gałęzi migracyjnej. Licznik z tego wpisu jest historyczny; aktualny stan opisuje sekcja „Status migracji — 2026-12-11” poniżej.
 - [ ] CI i regresja panelu ustawień: zapis platformy, prelaunch, efekty wizualne, widoczność modułów, layout podcastu i odczyt bezpieczeństwa.
 
 
@@ -169,7 +167,7 @@
 - [x] Potwierdzono produkcyjną Edge Function `tnb-brand` v4 ACTIVE; `index.ts` jest identyczny z `main`.
 - [x] Potwierdzono, że panel marki korzysta z `src/lib/api/brand.ts` i Edge Function, w tym uploadu podpisanego, finalnej weryfikacji pliku oraz ograniczeń superadmin.
 - [x] Test kontraktu obejmuje wszystkie 4 akcje, dokładne payloady, Bearer, błędy uprawnień, limity uploadu i granicę storage.
-- [x] Usunięto `src/lib/brand.functions.ts` z gałęzi migracyjnej. Pozostaje 29 plików `*.functions.ts` / `*.server.ts` oraz 2 middleware Start.
+- [x] Usunięto `src/lib/brand.functions.ts` z gałęzi migracyjnej. Licznik z tego wpisu jest historyczny; aktualny stan opisuje sekcja „Status migracji — 2026-12-11” poniżej.
 - [ ] CI i regresja uploadu logo, favicon, obrazu OG oraz nagłówka strony na środowisku testowym.
 
 
@@ -177,7 +175,7 @@
 - [x] Potwierdzono produkcyjną Edge Function `tnb-users` v4 ACTIVE; `index.ts` jest identyczny z `main`.
 - [x] Potwierdzono, że ekran zarządzania użytkownikami korzysta z `src/lib/api/users.ts` i `tnb-users` dla listy, szczegółów oraz zmian ról.
 - [x] Test kontraktu zachowuje kontrolę Bearer, admin/superadmin, RPC `admin_set_user_role` i ochronę ostatniego superadministratora; usunięto zależność testu od pliku legacy.
-- [x] Usunięto `src/lib/users.functions.ts` z gałęzi migracyjnej. Pozostaje 28 plików `*.functions.ts` / `*.server.ts` oraz 2 middleware Start.
+- [x] Usunięto `src/lib/users.functions.ts` z gałęzi migracyjnej. Licznik z tego wpisu jest historyczny; aktualny stan opisuje sekcja „Status migracji — 2026-12-11” poniżej.
 - [ ] Regresja panelu użytkowników na środowisku testowym: wyszukiwanie, szczegóły konta, nadawanie i odbieranie ról z próbą ochrony ostatniego superadministratora.
 
 
@@ -217,17 +215,16 @@
 
 
 ## React SPA migration — reconciliation 2026-11-27
-- [x] Uzgodniono licznik na podstawie aktualnego drzewa `main`: 24 pliki `*.functions.ts` / `*.server.ts` oraz 2 middleware Start, łącznie 26 pozostałych plików legacy.
+- [x] Uzgodnienie liczników z 2026-11-27 zachowano jako historię; wartości nie opisują aktualnego drzewa.
 - [x] PR #51, #52, #53, #54, #55, #56, #57 i #59 są scalone; PR #58 celowo zamknięto bez scalania, ponieważ `legal-pages.test.ts` nadal zależy od `pages.functions.ts`.
 - [ ] Przenieść testy logiki Centrum Kontroli i publikacji dokumentów prawnych z handlerów Start do warstwy współdzielonej/Edge przed usunięciem odpowiednio `control-center.functions.ts` i `pages.functions.ts`.
-- [ ] Kontynuować modułową migrację pozostałych 24 modułów/pliki legacy; nie usuwać `auth-middleware.ts` i `auth-attacher.ts` przed migracją wszystkich zależności.
 
 
 ## React SPA migration — continuation 2026-11-27 (editor AI)
 - [x] Potwierdzono produkcyjną Edge Function `tnb-editor-ai` v1 ACTIVE; `index.ts` jest identyczny z `main`.
 - [x] Panel asystenta redakcyjnego korzysta z `src/lib/api/editor-ai.ts` dla 15 akcji; test obejmuje dashboard, źródła, ustawienia, analizę, propozycje, role superadmin i scrubPii.
 - [x] Usunięto `src/lib/editor-ai.functions.ts`; test nie zależy już od handlera Start.
-- [x] Po scaleniu etapu pozostaną 23 pliki `*.functions.ts` / `*.server.ts` oraz 2 middleware Start.
+- [x] Licznik z tego wpisu jest historyczny; aktualny stan opisuje sekcja „Status migracji — 2026-12-11” poniżej.functions.ts` / `*.server.ts` oraz 2 middleware Start.
 - [ ] Regresja asystenta: dodawanie źródeł, ustawienia, test połączenia AI, analiza, propozycje i rozwijanie propozycji na środowisku testowym.
 
 
@@ -236,7 +233,7 @@
 - [x] Adapter `src/lib/api/meetings.ts` obejmuje 16 akcji publicznych, użytkownika i administratora; Edge rozdziela ADMIN_ACTIONS/AUTH_ACTIONS, wymusza zgody, honeypot, elapsedMs i limity uploadu.
 - [x] Test kontraktu zachowuje parytet 16 akcji, role, walidację i granice uploadu, bez importu Start.
 - [x] Usunięto `src/lib/meetings.functions.ts`; `meetings-notify.server.ts` pozostaje do sprawdzenia zależności pozostałych modułów.
-- [x] Po scaleniu etapu pozostaną 22 pliki `*.functions.ts` / `*.server.ts` i 2 middleware Start.
+- [x] Licznik z tego wpisu jest historyczny; aktualny stan opisuje sekcja „Status migracji — 2026-12-11” poniżej.functions.ts` / `*.server.ts` i 2 middleware Start.
 - [ ] Regresja spotkań: publiczna lista i szczegóły, rejestracja, zgody, odwołanie, lista uczestników, statusy, obraz i powiadomienia.
 
 
@@ -255,3 +252,16 @@
 - [x] Usunięto `consult.functions.ts` i `consult.server.ts`; test sprawdza brak obu handlerów i obecność cron guard w Edge.
 - [x] Po scaleniu etapu pozostaną 16 plików `*.functions.ts` / `*.server.ts` oraz 2 middleware Start.
 - [ ] Regresja konsultacji: dostępne terminy, rezerwacja, token, konto użytkownika, anulowanie, panel admina, availability i blokowanie dat.
+
+
+## Status migracji — 2026-12-11 (stan zweryfikowany na `main`)
+
+- [x] Migracja modułów legacy z katalogu `src/`: zakończona. PR #104 oraz audyt drzewa `main` potwierdzają 0 plików `*.functions.ts` i `*.server.ts` w `src/`. Historyczne wpisy dokumentują kolejne etapy, nie bieżący stan.
+- [x] Usunięcie `@tanstack/react-start` z `package.json`: zakończone. Potwierdzone w `package.json` na commit `c19020082d8f29585d0efc40bbc2f3d20e1c3fcf`. Nie oznacza to jeszcze oczyszczenia lockfile.
+- [ ] Oczyścić `bun.lock` z osieroconych pakietów TanStack Start.
+- [ ] Dodać i uruchomić pełne E2E z logowaniem użytkownika i administratora; dane testowe wyłącznie przez sekrety GitHub.
+- [ ] Uzgodnić różnice produkcyjnych Edge Functions względem repozytorium opisane w PR #105; bez wdrożeń do czasu osobnego przeglądu.
+- [ ] Wykonać kontrolowany dry-run migracji `20261201043000`; bez trybu push.
+- [ ] Zweryfikować hosting CyberFolks: statyczny build, fallback tras, odświeżanie deep linków, logowanie i callbacki.
+- [ ] Zaktualizować PR #103 względem aktualnego `main`, ponownie przejrzeć migrację SQL i zmiany newslettera, następnie przedstawić do review. Nie scalać automatycznie.
+
