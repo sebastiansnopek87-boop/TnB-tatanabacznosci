@@ -116,3 +116,102 @@ These queries are observational. Run them against the TNB database only.
   browser session.
 - The cron job must use the TNB Vault secret and the TNB `tnb-orders` function.
   Do not copy its credential or endpoint into another project.
+
+
+## Production observation — 2026-12-11 (read-only)
+
+The production registration was inspected without changing it. The job remains
+active by explicit operator decision.
+
+| Field | Observed value |
+| --- | --- |
+| Job name | `tnb-library-delivery-outbox` |
+| Job ID | `3` |
+| Schedule | `* * * * *` (every minute) |
+| Active | `true` |
+| Target | TNB `tnb-orders` Edge Function |
+| Action | `processDeliveryOutbox` |
+| Deployed Edge Function | `tnb-orders` v2 |
+| Function updated_at | `2026-12-09 08:07:49 UTC` |
+| Cron runs recorded | `3421` |
+| Failed cron runs recorded | `0` |
+| Outbox rows | `0` |
+| Orders with non-null `paid_at` | `0` |
+| Job creator / registration time | Not established; `cron.job` exposes neither field |
+
+The latest 20 rows in `cron.job_run_details` were all `succeeded`, with
+`return_message = '1 row'`. In the preceding 24-hour observation window,
+`net._http_response` contained 360 HTTP 200 responses with the worker's
+empty-queue result:
+`{"claimed":0,"sent":0,"simulated":0,"skipped":0,"needsReview":0}`.
+This means the scheduled invocation and worker route responded successfully;
+it does not establish that a real paid-order delivery has been exercised.
+
+The deployed v2 source explicitly handles `input.action ===
+"processDeliveryOutbox"`, verifies the cron bearer credential, and calls the
+outbox worker. No secret value was read or recorded. The job was left active;
+no `cron.alter_job` was run.
+
+### Read-only verification queries
+
+Job registration (the command is inspected separately with its Authorization
+value redacted before recording):
+
+```sql
+select jobid, jobname, schedule, active, username, database
+from cron.job
+where jobname = 'tnb-library-delivery-outbox';
+```
+
+Recent runs and total failures:
+
+```sql
+select jobid, status, return_message, start_time, end_time
+from cron.job_run_details
+where jobid = (
+  select jobid from cron.job
+  where jobname = 'tnb-library-delivery-outbox'
+)
+order by start_time desc
+limit 20;
+
+select count(*) filter (
+         where status not in ('succeeded', 'running')
+       ) as failed_runs,
+       count(*) as total_runs
+from cron.job_run_details
+where jobid = (
+  select jobid from cron.job
+  where jobname = 'tnb-library-delivery-outbox'
+);
+```
+
+HTTP responses during the preceding 24 hours (response bodies only; no
+request headers or personal data):
+
+```sql
+select status_code, content_type, content, timed_out, error_msg, created
+from net._http_response
+where created >= now() - interval '24 hours'
+order by created desc;
+```
+
+Queue and paid-order counts:
+
+```sql
+select status, count(*)
+from public.library_delivery_outbox
+group by status;
+
+select count(*) as paid_orders
+from public.library_orders
+where paid_at is not null;
+```
+
+The function deployment metadata was read from the Supabase Edge Functions
+management API; the deployed source was inspected for the action dispatch.
+The cron history and repository history do not establish who registered the
+production job or when. The migration deliberately does not create it, and
+this runbook says registration must follow Edge Function deployment and
+testing. Do not infer the job creator from `cron.job.username`: that is the
+execution database role, not an authenticated record of the original actor.
