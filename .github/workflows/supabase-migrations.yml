@@ -6,6 +6,7 @@ on:
       - "supabase/config.toml"
       - "supabase/migrations/**"
       - "supabase/tests/**"
+      - "scripts/catalog-snapshot.sql"
       - ".github/workflows/supabase-migrations.yml"
   push:
     branches:
@@ -67,3 +68,20 @@ jobs:
         run: |
           set -euo pipefail
           supabase migration list --local
+
+      - name: Capture catalog snapshot
+        shell: bash
+        run: |
+          set -euo pipefail
+          psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \\
+            --no-psqlrc --set=ON_ERROR_STOP=1 --tuples-only --no-align \\
+            --file=scripts/catalog-snapshot.sql > catalog-ci.txt
+          test -s catalog-ci.txt
+
+      - name: Upload catalog snapshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: catalog-ci
+          path: catalog-ci.txt
+          if-no-files-found: error
+          retention-days: 14
