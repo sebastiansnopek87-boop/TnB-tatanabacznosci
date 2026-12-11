@@ -226,7 +226,7 @@ jobs:
           node-version: 22.23.4
 
       - name: Generate npm lockfile from package manifest
-        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+        run: npm install --ignore-scripts --no-audit --no-fund
 
       - name: Verify clean npm installation
         run: npm ci --ignore-scripts --no-audit --no-fund
