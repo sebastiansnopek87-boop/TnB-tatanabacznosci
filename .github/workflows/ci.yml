@@ -124,7 +124,7 @@ jobs:
         run: |
           test -f dist/.htaccess
           grep -Fq 'RewriteRule . /index.html [L]' dist/.htaccess
-          bun run preview -- --host localhost > /tmp/tnb-preview.log 2>&1 &
+          bun run preview -- --host localhost --port 5173 --strictPort > /tmp/tnb-preview.log 2>&1 &
           PREVIEW_PID=$!
           trap 'kill "$PREVIEW_PID" 2>/dev/null || true' EXIT
           READY=0
@@ -158,8 +158,10 @@ jobs:
 
       - name: Browser smoke test for React SPA deep links
         shell: bash
+        env:
+          TNB_E2E_BASE_URL: http://localhost:5173
         run: |
-          bun run preview -- --host localhost > /tmp/tnb-browser-preview.log 2>&1 &
+          bun run preview -- --host localhost --port 5173 --strictPort > /tmp/tnb-browser-preview.log 2>&1 &
           PREVIEW_PID=$!
           trap 'kill "$PREVIEW_PID" 2>/dev/null || true' EXIT
           READY=0
@@ -230,12 +232,13 @@ jobs:
       - name: Authenticated React SPA E2E (read-only)
         shell: bash
         env:
+          TNB_E2E_BASE_URL: http://localhost:5173
           TNB_E2E_USER_EMAIL: ${{ secrets.TNB_E2E_USER_EMAIL }}
           TNB_E2E_USER_PASSWORD: ${{ secrets.TNB_E2E_USER_PASSWORD }}
           TNB_E2E_ADMIN_EMAIL: ${{ secrets.TNB_E2E_ADMIN_EMAIL }}
           TNB_E2E_ADMIN_PASSWORD: ${{ secrets.TNB_E2E_ADMIN_PASSWORD }}
         run: |
-          bun run preview -- --host localhost > /tmp/tnb-auth-preview.log 2>&1 &
+          bun run preview -- --host localhost --port 5173 --strictPort > /tmp/tnb-auth-preview.log 2>&1 &
           PREVIEW_PID=$!
           trap 'kill "$PREVIEW_PID" 2>/dev/null || true' EXIT
           READY=0
