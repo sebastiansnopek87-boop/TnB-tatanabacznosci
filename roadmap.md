@@ -82,7 +82,7 @@
 - [x] Payment callbacks: `tnb-orders` sends new provider notifications directly to `tnb-payments?provider=...`; P24/Tpay/PayU signature checks and provider confirmation remain in the Edge Function. The live database had no orders for these providers, so the three obsolete TanStack webhook routes were removed.
 - [x] Public media: article, avatar, brand, page, library, meeting and podcast image URLs now always target their existing Supabase Edge Functions; the seven duplicate TanStack image-serving routes and their local fallbacks were removed. Publication/reference checks and private-avatar visibility checks remain in the Edge Functions.
 - [x] Instagram OAuth callback: `tnb-voice` now accepts the Meta GET callback, validates the existing single-use 10-minute state, exchanges the code server-side and redirects to the admin panel. `public/.htaccess` forwards the existing callback path to the Edge Function, so the Meta redirect URI remains unchanged.
-- [x] Cron: konsultacje i Instagram przeniesione do aktywnych zadań pg_cron → Supabase Edge Functions; sekret TNB_CRON_SECRET w Vault, walidacja w obu funkcjach; potwierdzono aktywne harmonogramy co 15 i 30 minut. Usunięto zbędne endpointy cron TanStack Start z aplikacji. Test wykonania zadań i dostarczenia wiadomości pozostaje osobnym sprawdzeniem operacyjnym.
+- [x] Cron: konsultacje i Instagram przeniesione do aktywnych zadań pg_cron → Supabase Edge Functions; sekret TNB_CRON_SECRET w Vault, walidacja w obu funkcjach; potwierdzono aktywne harmonogramy co 15 i 30 minut. Usunięto zbędne endpointy cron TanStack Start z aplikacji. Test wykonania zadań i dostarczenia wiadomości Licznik z tego etapu jest historyczny; aktualny stan podaje sekcja „Status migracji — 2026-12-11”.
 - [x] Frontend SPA — statyczny CSR: `index.html` + `src/main.tsx` uruchamiają React przez `createRoot` i TanStack Router; Vite używa bezpośrednio pluginów React/Router/Tailwind/tsconfig-paths. Brak SSR shell i `Scripts`; metadane tras są obsługiwane przez `HeadContent` renderowany do `document.head`.
 - [x] Produkcyjny runtime odłączony od TanStack Start: Vite buduje statyczne `dist`; usunięto `src/start.ts` i `src/server.ts`, nazwę pakietu zmieniono na `tnb-react-spa`. Legacy `*.functions.ts` / `*.server.ts` pozostają jeszcze w źródłach dla testów regresyjnych i rollbacku. `@tanstack/react-start` jest wyłącznie w `devDependencies`; `nitro` i `@lovable.dev/vite-tanstack-config` zostały usunięte z manifestu i lockfile.
 - [x] CI po przełączeniu: `bun install --frozen-lockfile`, `vite build`, smoke test 14 tras głębokich i `.htaccess`, `tsc --noEmit`, 98 testów jednostkowych, skan `dist` pod kątem kodu/sekretów serwerowych i lint — PASS.
@@ -116,7 +116,7 @@
 - [x] Zamówienia/płatności — audyt idempotencji i dostaw wykonany read-only 2026-11-16; potwierdzono brak idempotency key zamówienia, brak outbox/worker, nieatomowe `afterPaid` i blokadę automatycznego retry przez stały unikalny klucz wiadomości. Schemat live ma 40+ migracji w historii, repo zawiera obecnie tylko jeden plik migracji — przed nową migracją wymagane uzgodnienie pełnej historii. Raport: `docs/migration/orders-idempotency-outbox-audit.md`. Brak zmian w DB i danych.
 - [ ] Zamówienia/płatności — uzgodnić kompletny łańcuch migracji repo ↔ Supabase, następnie wdrożyć idempotency key i atomowy outbox z workerem retry. Nie stosować zmian live przed uzgodnieniem schematu i testami współbieżności.
 
-- [x] React SPA boundary — potwierdzono statyczny entrypoint Vite/React/TanStack Router oraz brak importów legacy w UI. Pozostaje 41 plików `.functions.ts`/`.server.ts` i 2 middleware TanStack Start (43 łącznie); `@tanstack/react-start` pozostaje w devDependencies do czasu bezpiecznego usunięcia tych modułów.
+- [x] React SPA boundary — potwierdzono statyczny entrypoint Vite/React/TanStack Router oraz brak importów legacy w UI. Licznik z tego etapu jest historyczny; aktualny stan podaje sekcja „Status migracji — 2026-12-11”.functions.ts`/`.server.ts` i 2 middleware TanStack Start (43 łącznie); `@tanstack/react-start` pozostaje w devDependencies do czasu bezpiecznego usunięcia tych modułów.
 - [x] Supabase migration drift — odczytano 66 wersji migracji w aktywnym projekcie; repo zawiera 1 plik SQL, którego timestamp nie zgadza się z wpisem historii. Lista i plan uzgodnienia: `docs/migration/supabase-migration-reconciliation.md`. Nie wykonano zmian w DB.
 - [ ] Supabase migration recovery — odzyskać oryginalne pliki migracji z wiarygodnego źródła lub zatwierdzić pełny baseline/snapshot; bez tego nie wdrażać nowych zmian schematu.
 - [ ] React SPA completion — migracja wszystkich 43 pozostałych modułów legacy, usunięcie `@tanstack/react-start` z manifestu i lockfile, testy regresji oraz czysta instalacja.
@@ -151,7 +151,7 @@
 - [x] Zweryfikowano produkcyjne Edge Functions: `tnb-voice` v4 i `tnb-youtube` v2 są aktywne; pliki produkcyjne `index.ts` są identyczne z `main`.
 - [x] Potwierdzono, że publiczne i administracyjne komponenty Głosu TNB używają adapterów `src/lib/api/voice.ts` oraz `src/lib/api/youtube.ts`, a nie TanStack Start.
 - [x] Dodano testy kontraktowe 11 akcji przeglądarkowych Głosu TNB oraz 12 akcji YouTube; sprawdzają dispatch, payloady, sesję, walidację zgłoszenia, bramki admin/cron i zgodność z Edge.
-- [x] Usunięto `src/lib/voice.functions.ts` i `src/lib/youtube.server.ts` z gałęzi migracyjnej. Po tym etapie pozostają 31 plików `*.functions.ts` / `*.server.ts` i 2 middleware Start; usunięcie zależności Start nastąpi dopiero po migracji wszystkich pozostałych modułów.
+- [x] Usunięto `src/lib/voice.functions.ts` i `src/lib/youtube.server.ts` z gałęzi migracyjnej. Licznik z tego etapu jest historyczny; aktualny stan podaje sekcja „Status migracji — 2026-12-11”.functions.ts` / `*.server.ts` i 2 middleware Start; usunięcie zależności Start nastąpi dopiero po migracji wszystkich pozostałych modułów.
 - [ ] Potwierdzić CI dla PR i przeprowadzić regresję Głos TNB: zgłoszenie historii, status/notatka administratora, lista filmów publicznych, synchronizacja YouTube, edycja i publikacja filmu oraz OAuth Instagram.
 
 
@@ -183,7 +183,7 @@
 - [x] Potwierdzono produkcyjną Edge Function `tnb-articles` v1 ACTIVE; `index.ts` jest identyczny z `main`.
 - [x] Test kontraktu obejmuje 15 wywołań Edge i 2 odczyty bezpośrednie admina z kontrolą roli/RLS; zachowuje walidację slugów, operacje trash/restore/purge, upload, ankiety i moderację komentarzy.
 - [x] Usunięto `src/lib/articles.functions.ts` z gałęzi migracyjnej; test nie zależy już od pliku Start.
-- [x] Po scaleniu bieżącego etapu pozostanie 27 plików `*.functions.ts` / `*.server.ts` i 2 middleware Start.
+- [x] Licznik z tego etapu jest historyczny; aktualny stan podaje sekcja „Status migracji — 2026-12-11”.functions.ts` / `*.server.ts` i 2 middleware Start.
 - [ ] Regresja CMS artykułów na środowisku testowym: tworzenie/edycja, publikacja, upload obrazu, ankieta, komentarze, kosz i trwałe usuwanie.
 
 
@@ -191,7 +191,7 @@
 - [x] Potwierdzono produkcyjną Edge Function `tnb-media-admin` v1 ACTIVE; `index.ts` jest identyczny z `main`.
 - [x] Test kontraktu obejmuje 5 akcji, Bearer, allowlistę originów, limit i MIME uploadu, weryfikację metadanych oraz fail-closed przy usuwaniu używanego pliku.
 - [x] Usunięto `src/lib/media.functions.ts` z gałęzi migracyjnej; test nie zależy już od Start.
-- [x] Po scaleniu etapu pozostanie 26 plików `*.functions.ts` / `*.server.ts` i 2 middleware Start.
+- [x] Licznik z tego etapu jest historyczny; aktualny stan podaje sekcja „Status migracji — 2026-12-11”.functions.ts` / `*.server.ts` i 2 middleware Start.
 - [ ] Regresja biblioteki mediów: filtrowanie, podgląd szczegółów, upload, finalizacja i próba usunięcia pliku wykorzystywanego przez inne moduły.
 
 
@@ -201,7 +201,7 @@
 - [x] Istniejący test kontraktu obejmuje wszystkie 14 akcji Edge, sesję Bearer, kontrolę admin/superadmin, walidację oraz guard nawigacyjny `getAdminStatus`.
 - [x] Usunięto `src/lib/admin.functions.ts`; panel korzysta z `src/lib/api/admin.ts` i Edge.
 - [ ] Przenieść test `control-center-360.test.ts` z handlerów Start na Edge `tnb-admin`, a następnie usunąć `control-center.functions.ts`.
-- [x] Po scaleniu bieżącej części etapu pozostało 25 plików `*.functions.ts` / `*.server.ts` i 2 middleware Start.
+- [x] Licznik z tego etapu jest historyczny; aktualny stan podaje sekcja „Status migracji — 2026-12-11”.functions.ts` / `*.server.ts` i 2 middleware Start.
 - [ ] Regresja panelu i Centrum Kontroli: dashboard, wiadomości, subskrybenci, społeczność, raporty, dziennik zdarzeń, wyszukiwanie i historia.
 
 
@@ -210,7 +210,7 @@
 - [x] Panel AI korzysta z `src/lib/api/editor-materials.ts` dla wszystkich 15 akcji; typy i reguły UI pochodzą z `src/lib/editor-materials.ts`, nie z handlera Start.
 - [x] Test kontraktu sprawdza 15 akcji, Edge allowlist, server-side auth, superadmin guard i odmowę uprawnień.
 - [x] Usunięto `src/lib/editor-materials.functions.ts`; test nie zależy już od Start.
-- [x] Po scaleniu etapu pozostały 24 pliki `*.functions.ts` / `*.server.ts` oraz 2 middleware Start.
+- [x] Licznik z tego etapu jest historyczny; aktualny stan podaje sekcja „Status migracji — 2026-12-11”.functions.ts` / `*.server.ts` oraz 2 middleware Start.
 - [ ] Regresja AI materials: tworzenie, generowanie tekstu i obrazu, aktualizacja, wersjonowanie, status, przekazanie do publikacji.
 
 
@@ -241,7 +241,7 @@
 - [x] Przeszukano pozostałe moduły legacy pod kątem zależności od czterech helperów; nie znaleziono importerów.
 - [x] Usunięto `instagram.server.ts`, `ai/editor.server.ts`, `ai/run-id.server.ts` i `meetings-notify.server.ts`, które pozostały osierocone po migracji Voice/YouTube, AI i Spotkań.
 - [x] Rozszerzono testy kontraktowe Voice, Editor AI i Meetings o asercje braku tych helperów.
-- [x] Po scaleniu pozostanie 18 plików `*.functions.ts` / `*.server.ts` oraz 2 middleware Start.
+- [x] Licznik z tego etapu jest historyczny; aktualny stan podaje sekcja „Status migracji — 2026-12-11”.functions.ts` / `*.server.ts` oraz 2 middleware Start.
 - [ ] Potwierdzić pełny CI i kontynuować migrację pozostałych modułów; middleware pozostają do czasu usunięcia wszystkich zależności.
 
 
