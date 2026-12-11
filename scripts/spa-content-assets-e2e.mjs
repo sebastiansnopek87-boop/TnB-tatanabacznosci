@@ -62,14 +62,13 @@ async function auditPage(page, route, viewportLabel) {
   const state = await page.evaluate(() => {
     const text = document.body?.innerText?.trim() ?? "";
     const images = [...document.images].map((image) => ({ src: image.currentSrc || image.src, loaded: image.complete && image.naturalWidth > 0 }));
-    const backgrounds = [...document.querySelectorAll("*")].flatMap((element) => {
+    const backgrounds = [...new Set([...document.querySelectorAll("*")].flatMap((element) => {
       const value = getComputedStyle(element).backgroundImage;
       if (!value || value === "none") return [];
       return value.split("url(").slice(1).map((part) => {
         const raw = part.slice(0, part.indexOf(")")).trim();
         return raw.startsWith("'") || raw.startsWith('"') ? raw.slice(1, -1) : raw;
-      }).filter((url) => url.startsWith("http://") || url.startsWith("https://"));
-    });
+      }).filter((url) => url.startsWith("http://") || url.startsWith("https://"))))];
     const main = document.querySelector("main");
     return { text, h1: !!document.querySelector("h1"), mainText: main?.innerText?.trim() ?? "", images, backgrounds };
   });
@@ -82,8 +81,9 @@ async function auditPage(page, route, viewportLabel) {
   for (const background of state.backgrounds) {
     const loaded = await page.evaluate((url) => new Promise((resolve) => {
       const image = new Image();
-      image.onload = () => resolve(image.naturalWidth > 0);
-      image.onerror = () => resolve(false);
+      const timeout = setTimeout(() => resolve(false), 8000);
+      image.onload = () => { clearTimeout(timeout); resolve(image.naturalWidth > 0); };
+      image.onerror = () => { clearTimeout(timeout); resolve(false); };
       image.src = url;
     }), background);
     if (!loaded) record(label, "obraz tła nie załadował się: " + background);
