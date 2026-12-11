@@ -93,6 +93,39 @@ try {
     }
   }
 
+  // Resolve parameterized public routes only from real links rendered by their public listing pages.
+  const dynamicRoutes = routePaths.filter((route) => route.includes("$") && !route.startsWith("/api/") && !route.startsWith("/admin"));
+  const discoveredDynamic = new Set();
+  for (const listing of ["/artykuly", "/biblioteka", "/podcast", "/spotkania", "/spolecznosc"]) {
+    const listingPage = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    await listingPage.goto(new URL(listing, baseUrl).toString(), { waitUntil: "networkidle", timeout: 45000 }).catch(() => {});
+    const hrefs = await listingPage.locator('a[href^="/"]').evaluateAll((links) => links.map((link) => link.getAttribute("href") ?? ""));
+    for (const href of hrefs) {
+      const pathname = new URL(href, baseUrl).pathname;
+      if (dynamicRoutes.some((template) => {
+        const parts = template.split("/").filter(Boolean);
+        const actual = pathname.split("/").filter(Boolean);
+        return parts.length === actual.length && parts.every((part, index) => part.startsWith("$") || part === actual[index]);
+      })) discoveredDynamic.add(pathname);
+    }
+    await listingPage.close();
+  }
+  for (const route of discoveredDynamic) {
+    for (const width of [1280, 390]) {
+      const page = await browser.newPage({ viewport: { width, height: 900 } });
+      await auditPage(page, route, width + "px");
+      await page.close();
+    }
+  }
+  const undiscoveredDynamic = dynamicRoutes.filter((template) => {
+    const parts = template.split("/").filter(Boolean);
+    return ![...discoveredDynamic].some((pathname) => {
+      const actual = pathname.split("/").filter(Boolean);
+      return parts.length === actual.length && parts.every((part, index) => part.startsWith("$") || part === actual[index]);
+    });
+  });
+  if (undiscoveredDynamic.length) console.log("DYNAMIC ROUTES WITHOUT PUBLIC FIXTURES: " + undiscoveredDynamic.join(", "));
+
   const navPage = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   await navPage.goto(baseUrl, { waitUntil: "networkidle", timeout: 45000 });
   await navPage.getByRole("button", { name: "Menu" }).click();
@@ -111,4 +144,4 @@ if (failures.length) {
   for (const failure of failures) console.error(" - " + failure);
   process.exit(1);
 }
-console.log("OK: " + publicRoutes.length + " public static routes passed at desktop 1280px and mobile 390px; menu/footer route targets, images, fonts, CSS, JS and browser errors checked. Parameterized public routes require real content fixtures and are not falsely tested with fabricated slugs/tokens.");
+console.log("OK: " + publicRoutes.length + " public static routes and " + discoveredDynamic.size + " discovered dynamic routes passed at desktop 1280px and mobile 390px; menu/footer route targets, images, fonts, CSS, JS and browser errors checked.");
