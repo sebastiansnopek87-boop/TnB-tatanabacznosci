@@ -255,3 +255,29 @@
 - [x] Usunięto `consult.functions.ts` i `consult.server.ts`; test sprawdza brak obu handlerów i obecność cron guard w Edge.
 - [x] Po scaleniu etapu pozostaną 16 plików `*.functions.ts` / `*.server.ts` oraz 2 middleware Start.
 - [ ] Regresja konsultacji: dostępne terminy, rezerwacja, token, konto użytkownika, anulowanie, panel admina, availability i blokowanie dat.
+
+
+---
+
+## Bieżący stan projektu — 2026-12-11 (uzupełnienie po PR #110)
+
+> Ten wpis jest aktualnym punktem odniesienia dla dalszych prac. Starsze liczniki plików TanStack Start w sekcjach z 16–27 listopada są historyczne i nie opisują bieżącego drzewa. Przed kolejnym etapem trzeba ponownie policzyć pliki i zależności na aktualnym `main`.
+
+### React SPA
+- [x] Produkcyjny frontend przełączony na statyczny CSR: `index.html`, `src/main.tsx`, React `createRoot`, TanStack Router i Vite `dist`.
+- [x] Usunięto `src/start.ts` i `src/server.ts`; produkcyjny runtime nie używa już TanStack Start.
+- [ ] Dokończyć odświeżoną inwentaryzację legacy `*.functions.ts` / `*.server.ts` i middleware na aktualnym `main`; historyczne wartości 16/18/23/24/33/41 nie mogą być używane jako aktualny licznik.
+- [ ] Przenieść pozostałe testy zależne od handlerów Start do testów współdzielonych/Edge, usunąć tylko potwierdzone osierocone moduły i zależność `@tanstack/react-start` dopiero po wykazaniu braku zależności.
+- [ ] Potwierdzić pełną regresję krytycznych ścieżek i wdrożenie statycznego `dist` na docelowym hostingu.
+
+### Supabase — uzgodnienie migracji i deploy
+- [x] PR #109 scalony: uzgodniono historię migracji checkout/outbox, dodano replay CI oraz snapshoty katalogów CI/produkcji.
+- [x] PR #110 scalony merge commitem `c19020082d8f29585d0efc40bbc2f3d20e1c3fcf`; workflow `.github/workflows/supabase-deploy-migration.yml` jest na `main`.
+- [x] Build #1065 i Supabase migration replay #180 dla commita PR #110 potwierdzone przez właściciela jako zielone.
+- [ ] Uruchomić workflow **Supabase production migration deploy** w trybie `dry-run`, commit `83ec7ce30df59645b64a4b1b1d6ef499ff076139`.
+- [ ] Zachować numer runu i pełne logi kroków `Verify checkout and CLI version`, `List linked migration history`, `Run linked database push dry-run`, `Require exactly the approved migration`.
+- [ ] Zatrzymać się po dry-run i uzyskać osobną zgodę właściciela. **Nie uruchamiać trybu `push` bez tej zgody.**
+- [ ] Po ewentualnym zatwierdzonym wdrożeniu wykonać kontrole A–E i porównać je z baseline opisanym w `docs/operations/tnb-security-definer-pg-temp-predeploy-2026-12-11.md`.
+
+### Reguła aktualizacji
+Każdy scalony etap musi dopisać do roadmapy datę, PR/commit, zakres, testy i wynik CI. Oddzielnie zapisuj status kodu, CI, wdrożenia produkcyjnego i E2E. Szczegółowy kontekst, decyzje bezpieczeństwa i aktualne priorytety znajdują się w `PROJECT_CONTEXT.md`.
