@@ -12,10 +12,12 @@ on:
     branches:
       - chore/restore-supabase-migrations-20261117
       - feat/checkout-idempotency-mainline-2026-11-25
+      - chore/reconcile-supabase-migration-versions
     paths:
       - "supabase/config.toml"
       - "supabase/migrations/**"
       - "supabase/tests/**"
+      - "scripts/catalog-snapshot.sql"
       - ".github/workflows/supabase-migrations.yml"
   workflow_dispatch:
 
