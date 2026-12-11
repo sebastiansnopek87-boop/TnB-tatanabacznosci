@@ -1,19 +1,24 @@
 import { readFile } from "node:fs/promises";
-import { chromium } from process.env.PLAYWRIGHT_MODULE
+const { chromium } = process.env.PLAYWRIGHT_MODULE
   ? await import(process.env.PLAYWRIGHT_MODULE)
   : await import("playwright");
 
 const baseUrl = process.env.TNB_E2E_BASE_URL ?? "http://127.0.0.1:4173";
 const routeTree = await readFile("src/routeTree.gen.ts", "utf8");
-const routeSection = routeTree.match(/export interface FileRoutesByFullPath \\{([\\s\\S]*?)\\n\\}/)?.[1] ?? "";
+const routeSection = routeTree.split("export interface FileRoutesByFullPath {")[1]?.split("\\n}")[0] ?? "";
 const routePaths = [...routeSection.matchAll(/^\\s*'([^']+)':/gm)].map((match) => match[1]);
-const publicRoutes = [...new Set(routePaths)]
-  .filter((route) => !route.startsWith("/admin") && !route.startsWith("/moje-tnb")
-    && !route.startsWith("/ustawienia-konta") && !route.startsWith("/api/") && !route.includes("$"))
-  .map((route) => route.endsWith("/") && route !== "/" ? route.slice(0, -1) : route);
-const routePatterns = routePaths
-  .filter((route) => !route.startsWith("/api/"))
-  .map((route) => new RegExp("^" + route.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&").replace(/\\$[A-Za-z0-9_]+/g, "[^/]+") + "/?$"));
+const publicRoutes = [...new Set(routePaths)].filter((route) =>
+  !route.startsWith("/admin") && !route.startsWith("/moje-tnb")
+  && !route.startsWith("/ustawienia-konta") && !route.startsWith("/api/")
+  && !route.includes("$")
+).map((route) => route.endsWith("/") && route !== "/" ? route.slice(0, -1) : route);
+const routePatterns = routePaths.filter((route) => !route.startsWith("/api/")).map((route) => {
+  const parts = route.split("/").filter(Boolean);
+  return (pathname) => {
+    const actual = pathname.split("/").filter(Boolean);
+    return actual.length === parts.length && parts.every((part, index) => part.startsWith("$") || part === actual[index]);
+  };
+});
 const failures = [];
 const assetFailures = new Set(["image", "font", "stylesheet", "script"]);
 const browser = await chromium.launch({ headless: true });
@@ -23,7 +28,7 @@ function isInternalRoute(href) {
   try {
     const url = new URL(href, baseUrl);
     if (url.origin !== new URL(baseUrl).origin) return true;
-    return routePatterns.some((pattern) => pattern.test(url.pathname));
+    return routePatterns.some((matches) => matches(url.pathname));
   } catch { return false; }
 }
 
@@ -55,7 +60,7 @@ async function auditPage(page, route, viewportLabel) {
     const backgrounds = [...document.querySelectorAll("*")].flatMap((element) => {
       const value = getComputedStyle(element).backgroundImage;
       if (!value || value === "none") return [];
-      return [...value.matchAll(/url\\(["']?(.*?)["']?\\)/g)].map((match) => match[1]).filter(Boolean);
+      return [...value.matchAll(/url\\(["']?(.*?)["']?\\)/g)].map((match) => match[1]).filter((url) => /^https?:/i.test(url));
     });
     const main = document.querySelector("main");
     return { text, h1: !!document.querySelector("h1"), mainText: main?.innerText?.trim() ?? "", images, backgrounds };
@@ -66,17 +71,20 @@ async function auditPage(page, route, viewportLabel) {
   }
   for (const image of state.images) if (!image.loaded) record(label, "obraz nie załadował się: " + image.src);
   for (const background of state.backgrounds) {
-    const ok = await page.evaluate(async (url) => {
-      try { const response = await fetch(url, { method: "HEAD", cache: "no-store" }); return response.ok; }
-      catch { return false; }
-    }, background);
-    if (!ok) record(label, "obraz tła niedostępny: " + background);
+    const loaded = await page.evaluate((url) => new Promise((resolve) => {
+      const image = new Image();
+      image.onload = () => resolve(image.naturalWidth > 0);
+      image.onerror = () => resolve(false);
+      image.src = url;
+    }), background);
+    if (!loaded) record(label, "obraz tła nie załadował się: " + background);
   }
   for (const error of assetErrors) record(label, error);
   for (const error of pageErrors) record(label, "błąd przeglądarki: " + error);
 }
 
 try {
+  if (!publicRoutes.length) throw new Error("Nie znaleziono publicznych tras w src/routeTree.gen.ts");
   for (const route of publicRoutes) {
     for (const width of [1280, 390]) {
       const page = await browser.newPage({ viewport: { width, height: 900 } });
@@ -103,4 +111,4 @@ if (failures.length) {
   for (const failure of failures) console.error(" - " + failure);
   process.exit(1);
 }
-console.log("OK: " + publicRoutes.length + " public route definitions passed at desktop 1280px and mobile 390px; menu/footer route targets, images, fonts, CSS, JS and browser errors checked.");
+console.log("OK: " + publicRoutes.length + " public static routes passed at desktop 1280px and mobile 390px; menu/footer route targets, images, fonts, CSS, JS and browser errors checked. Parameterized public routes require real content fixtures and are not falsely tested with fabricated slugs/tokens.");
