@@ -68,7 +68,8 @@ async function auditPage(page, route, viewportLabel) {
       return value.split("url(").slice(1).map((part) => {
         const raw = part.slice(0, part.indexOf(")")).trim();
         return raw.startsWith("'") || raw.startsWith('"') ? raw.slice(1, -1) : raw;
-      }).filter((url) => url.startsWith("http://") || url.startsWith("https://"))))];
+      }).filter((url) => url.startsWith("http://") || url.startsWith("https://"));
+    }))];
     const main = document.querySelector("main");
     return { text, h1: !!document.querySelector("h1"), mainText: main?.innerText?.trim() ?? "", images, backgrounds };
   });
