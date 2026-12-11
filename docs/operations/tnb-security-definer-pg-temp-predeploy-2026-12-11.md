@@ -589,6 +589,22 @@ ROLLBACK;
 
 Nie uruchomiono testu na produkcji w fazie przygotowania.
 
+
+## Baseline RPC przed wdrożeniem
+
+Read-only odczyt wykonany w transakcjach zakończonych `ROLLBACK`, osobno jako `anon` i `authenticated`, z UUID testowym `00000000-0000-0000-0000-000000000001` dla argumentów obiektowych:
+
+| Rola | RPC | Wynik bazowy |
+|---|---|---|
+| anon | community_feed('newest', false, 0, 3) | 0 wierszy |
+| anon | article_stats(test UUID) | 1 wiersz (agregat) |
+| anon | library_can_read(test UUID) | false |
+| authenticated | community_feed('newest', false, 0, 3) | 0 wierszy |
+| authenticated | article_stats(test UUID) | 1 wiersz (agregat) |
+| authenticated | library_can_read(test UUID) | false |
+
+Te wyniki są punktem porównania po wdrożeniu. To test kontrolny z pustym/nieistniejącym UUID; przed końcowym odbiorem trzeba dodatkowo wykonać odczyty na rzeczywistym publicznym rekordzie, jeśli istnieje.
+
 ## Baseline Supabase security advisors
 
 Odczyt 2026-12-11 przed wdrożeniem:
