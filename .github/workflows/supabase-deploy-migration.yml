@@ -121,6 +121,11 @@ jobs:
           ref: ${{ inputs.commit }}
           fetch-depth: 1
 
+      - name: Set up pinned Supabase CLI
+        uses: supabase/setup-cli@v3
+        with:
+          version: 2.122.1
+
       - name: Verify checkout and CLI version
         shell: bash
         run: |
@@ -137,6 +142,25 @@ jobs:
         run: |
           set -euo pipefail
           supabase link --project-ref pmdfiipontreuclfumdh
+
+      - name: Run linked database push dry-run
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +x
+          supabase db push --linked --dry-run 2>&1 | tee /tmp/supabase-db-push-dry-run.log
+
+      - name: Require exactly the approved migration
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t pending_versions < <(grep -Eo '[0-9]{14}' /tmp/supabase-db-push-dry-run.log | sort -u)
+          if [[ "${#pending_versions[@]}" -ne 1 || "${pending_versions[0]}" != "20261201043000" ]]; then
+            echo "Dry-run did not identify exactly the approved migration 20261201043000. Refusing to continue."
+            printf 'Detected migration versions: %s\\n' "${pending_versions[*]:-(none)}"
+            exit 1
+          fi
+          echo "Dry-run contains exactly migration 20261201043000."
 
       - name: Push migrations without seed or roles
         shell: bash
