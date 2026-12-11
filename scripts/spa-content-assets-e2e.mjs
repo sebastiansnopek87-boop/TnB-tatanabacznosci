@@ -138,7 +138,7 @@ try {
   if (undiscoveredDynamic.length) console.log("DYNAMIC ROUTES WITHOUT PUBLIC FIXTURES: " + undiscoveredDynamic.join(", "));
 
   const navPage = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-  await navPage.goto(baseUrl, { waitUntil: "domcontentloaded", timeout: 45000 });
+  await navPage.goto(new URL("/artykuly", baseUrl).toString(), { waitUntil: "domcontentloaded", timeout: 45000 });
   await navPage.getByRole("button", { name: "Menu" }).click();
   const menuLinks = await navPage.locator('nav[aria-label="Menu główne"] a[href]').evaluateAll((links) => links.map((link) => ({ label: link.textContent?.trim() ?? "", href: link.getAttribute("href") ?? "" })));
   for (const link of menuLinks) if (!isInternalRoute(link.href)) record("menu", "link bez trasy: " + link.label + " -> " + link.href);
