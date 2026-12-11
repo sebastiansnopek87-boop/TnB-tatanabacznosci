@@ -253,15 +253,18 @@
 - [x] Po scaleniu etapu usunięto wskazane handlery; licznik pozostałych plików jest historyczny. Aktualny stan opisuje sekcja „Status migracji — 2026-12-11” poniżej.
 - [ ] Regresja konsultacji: dostępne terminy, rezerwacja, token, konto użytkownika, anulowanie, panel admina, availability i blokowanie dat.
 
+## Status migracji — 2026-12-11
 
-## Status migracji — 2026-12-11 (stan zweryfikowany na `main`)
-
-- [x] Migracja modułów legacy z katalogu `src/`: zakończona. PR #104 oraz audyt drzewa `main` potwierdzają 0 plików `*.functions.ts` i `*.server.ts` w `src/`. Historyczne wpisy dokumentują kolejne etapy, nie bieżący stan.
-- [x] Usunięcie `@tanstack/react-start` z `package.json`: zakończone. Potwierdzone w `package.json` na commit `c19020082d8f29585d0efc40bbc2f3d20e1c3fcf`. Nie oznacza to jeszcze oczyszczenia lockfile.
-- [ ] Oczyścić `bun.lock` z osieroconych pakietów TanStack Start.
-- [ ] Dodać i uruchomić pełne E2E z logowaniem użytkownika i administratora; dane testowe wyłącznie przez sekrety GitHub.
-- [ ] Uzgodnić różnice produkcyjnych Edge Functions względem repozytorium opisane w PR #105; bez wdrożeń do czasu osobnego przeglądu.
-- [ ] Wykonać kontrolowany dry-run migracji `20261201043000`; bez trybu push.
-- [ ] Zweryfikować hosting CyberFolks: statyczny build, fallback tras, odświeżanie deep linków, logowanie i callbacki.
-- [ ] Zaktualizować PR #103 względem aktualnego `main`, ponownie przejrzeć migrację SQL i zmiany newslettera, następnie przedstawić do review. Nie scalać automatycznie.
+- **Zrobione**
+  - [x] 0 plików `*.functions.ts` / `*.server.ts` oraz 0 middleware Start w `src/` — potwierdzone w PR #104.
+  - [x] Brak `@tanstack/react-start` w `package.json` — potwierdzone na `c19020082d8f29585d0efc40bbc2f3d20e1c3fcf`.
+  - [x] 61 tras React w wygenerowanym drzewie tras.
+  - [x] Smoke test 14 tras w CI.
+- **Otwarte**
+  - [ ] Oczyścić `bun.lock` z pozostałości TanStack Start.
+  - [ ] E2E z logowaniem użytkownika i administratora — PR #113.
+  - [ ] Uzgodnić różnice Edge Functions opisane w PR #105.
+  - [ ] Wykonać dry-run i dopiero po osobnej akceptacji wdrożenie migracji `20261201043000`.
+  - [ ] Zweryfikować hosting CyberFolks.
+  - [ ] Zaktualizować PR #103 względem aktualnego `main`.
 
