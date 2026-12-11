@@ -40,7 +40,7 @@ jobs:
       - name: Set up Supabase CLI
         uses: supabase/setup-cli@v3
         with:
-          version: 3.6.0
+          version: 2.122.1
 
       - name: Verify migration filenames
         shell: bash
