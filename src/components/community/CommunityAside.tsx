@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, Clock } from "lucide-react";
-import spotkaniaImg from "@/assets/tile-spotkania.jpg.asset.json";
+import spotkaniaImg from "@/assets/tile-spotkania.jpg";
 import { Button } from "@/components/ui/button";
 
 /** Planned target modules. Flip `active` to true once the route exists. */
@@ -9,7 +9,7 @@ export const MEETING_CARDS = [
     id: "spotkania",
     href: "/spotkania",
     active: false,
-    image: spotkaniaImg.url,
+    image: spotkaniaImg,
     title: "Spotkajmy się naprawdę",
     body: "Rozmowy, które zaczynają się tutaj, mogą przenieść się poza ekran. Organizuję spotkania online, spotkania na żywo i wspólne wyjścia w teren. Bez scenariuszy, bez udawania — po prostu ludzie i prawdziwe rozmowy.",
     cta: "Zobacz spotkania",

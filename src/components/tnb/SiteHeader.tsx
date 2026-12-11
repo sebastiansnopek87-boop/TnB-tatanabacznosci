@@ -5,7 +5,7 @@ import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
-import logo from "@/assets/logo-384.webp.asset.json";
+import logo from "@/assets/logo-384.webp";
 import { useModuleVisibility } from "@/hooks/use-module-visibility";
 import { brandSrc, getBrandSlogan, useBrand } from "@/hooks/use-brand-settings";
 import { Button } from "@/components/ui/button";
@@ -73,7 +73,7 @@ export function SiteHeader() {
   const auth = useAuth();
   const qc = useQueryClient();
   const navigate = useNavigate();
-  const imgSrc = (brand?.header_image && brandSrc(brand.header_image)) || (brand?.logo && brandSrc(brand.logo)) || logo.url;
+  const imgSrc = (brand?.header_image && brandSrc(brand.header_image)) || (brand?.logo && brandSrc(brand.logo)) || logo;
   const imgCls = brand?.header_size ? HEADER_SIZES[brand.header_size] ?? DEFAULT_HEADER : DEFAULT_HEADER;
   async function signOut() {
     setOpen(false);

@@ -1,7 +1,7 @@
 import { useRef, useState, type FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, CheckCircle2, Loader2, Mail } from "lucide-react";
-import logo from "@/assets/logo-384.webp.asset.json";
+import logo from "@/assets/logo-384.webp";
 import { useBrand, brandSrc } from "@/hooks/use-brand-settings";
 import { NEWSLETTER_CONSENT_TEXT, newsletterSchema, subscribeNewsletter } from "@/lib/api/newsletter";
 
@@ -21,7 +21,7 @@ export function PrelaunchPage({ message, platformName }: { message: string; plat
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
   const startedAt = useRef(Date.now());
-  const logoSrc = (brand?.logo && brandSrc(brand.logo)) || logo.url;
+  const logoSrc = (brand?.logo && brandSrc(brand.logo)) || logo;
 
   async function submit(e: FormEvent) {
     e.preventDefault();

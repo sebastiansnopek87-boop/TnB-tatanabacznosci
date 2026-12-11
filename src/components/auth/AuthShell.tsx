@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
-import logo from "@/assets/logo-384.webp.asset.json";
+import logo from "@/assets/logo-384.webp";
 import { brandSrc, getBrandSlogan, useBrand } from "@/hooks/use-brand-settings";
 
 /** Shared frame for every authentication screen: logo above a centred card. */
@@ -12,7 +12,7 @@ export function AuthShell({ step, title, lead, children, footer }: {
   footer?: ReactNode;
 }) {
   const brand = useBrand();
-  const logoSrc = brandSrc(brand?.logo) || logo.url;
+  const logoSrc = brandSrc(brand?.logo) || logo;
   const slogan = getBrandSlogan(brand);
   return (
     <div className="auth-backdrop relative flex min-h-screen flex-col items-center justify-center overflow-x-hidden px-5 py-12 sm:py-16">

@@ -1,11 +1,11 @@
-import hero from "@/assets/hero-opt.jpg.asset.json";
-import banner from "@/assets/banner-opt.jpg.asset.json";
-import cardHistoria from "@/assets/card-historia.jpg.asset.json";
-import cardBiblioteka from "@/assets/card-biblioteka.jpg.asset.json";
-import cardPodcast from "@/assets/card-podcast.jpg.asset.json";
-import tileSpolecznosc from "@/assets/tile-spolecznosc.jpg.asset.json";
-import tileSpotkania from "@/assets/tile-spotkania.jpg.asset.json";
-import tileTworczosc from "@/assets/tile-tworczosc.jpg.asset.json";
+import hero from "@/assets/hero-opt.jpg";
+import banner from "@/assets/banner-opt.jpg";
+import cardHistoria from "@/assets/card-historia.jpg";
+import cardBiblioteka from "@/assets/card-biblioteka.jpg";
+import cardPodcast from "@/assets/card-podcast.jpg";
+import tileSpolecznosc from "@/assets/tile-spolecznosc.jpg";
+import tileSpotkania from "@/assets/tile-spotkania.jpg";
+import tileTworczosc from "@/assets/tile-tworczosc.jpg";
 import { newSection, type HomeKind, type PageItem, type PageSection } from "./pages";
 import { CINEMATIC_ASSETS, newCinematicSection } from "./cinematic-content";
 import { HOME_CTA_DEFAULTS } from "./home-cta";
@@ -13,8 +13,8 @@ import { HOME_CTA_DEFAULTS } from "./home-cta";
 // Built-in photos of the home page. Sections reference them as "asset:<name>" until an admin uploads a replacement.
 export const HOME_ASSETS: Record<string, string> = {
   ...CINEMATIC_ASSETS,
-  hero: hero.url, banner: banner.url, "card-historia": cardHistoria.url, "card-biblioteka": cardBiblioteka.url, "card-podcast": cardPodcast.url,
-  "tile-spolecznosc": tileSpolecznosc.url, "tile-spotkania": tileSpotkania.url, "tile-tworczosc": tileTworczosc.url,
+  hero: hero, banner: banner, "card-historia": cardHistoria, "card-biblioteka": cardBiblioteka, "card-podcast": cardPodcast,
+  "tile-spolecznosc": tileSpolecznosc, "tile-spotkania": tileSpotkania, "tile-tworczosc": tileTworczosc,
 };
 export const assetUrl = (v: string | null | undefined) => (v?.startsWith("asset:") ? HOME_ASSETS[v.slice(6)] : undefined);
 
