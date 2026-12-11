@@ -98,7 +98,25 @@ jobs:
       - name: Install locked dependencies
         run: bun install --frozen-lockfile
 
+      - name: Validate Supabase build configuration
+        shell: bash
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          if [[ -z "$VITE_SUPABASE_URL" ]]; then
+            echo "::error::Missing Actions Variable VITE_SUPABASE_URL; refusing to build a production-ready SPA without Supabase configuration."
+            exit 1
+          fi
+          if [[ -z "$VITE_SUPABASE_PUBLISHABLE_KEY" ]]; then
+            echo "::error::Missing Actions Variable VITE_SUPABASE_PUBLISHABLE_KEY; refusing to build a production-ready SPA without Supabase configuration."
+            exit 1
+          fi
+
       - name: Build application
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
         run: bun run build
 
       - name: Static SPA route fallback smoke test
@@ -206,3 +224,27 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 14
+
+
+      - name: Authenticated React SPA E2E (read-only)
+        shell: bash
+        env:
+          TNB_E2E_USER_EMAIL: ${{ secrets.TNB_E2E_USER_EMAIL }}
+          TNB_E2E_USER_PASSWORD: ${{ secrets.TNB_E2E_USER_PASSWORD }}
+          TNB_E2E_ADMIN_EMAIL: ${{ secrets.TNB_E2E_ADMIN_EMAIL }}
+          TNB_E2E_ADMIN_PASSWORD: ${{ secrets.TNB_E2E_ADMIN_PASSWORD }}
+        run: |
+          bun run preview -- --host 127.0.0.1 > /tmp/tnb-auth-preview.log 2>&1 &
+          PREVIEW_PID=$!
+          trap 'kill "$PREVIEW_PID" 2>/dev/null || true' EXIT
+          READY=0
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4173/ >/dev/null; then READY=1; break; fi
+            sleep 1
+          done
+          if [[ "$READY" != "1" ]]; then
+            cat /tmp/tnb-auth-preview.log
+            echo "::error::Vite preview did not start for authenticated E2E tests."
+            exit 1
+          fi
+          PLAYWRIGHT_MODULE="$PLAYWRIGHT_DIR/node_modules/playwright/index.mjs" node scripts/spa-auth-e2e.mjs
