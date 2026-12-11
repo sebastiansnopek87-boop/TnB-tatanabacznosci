@@ -173,6 +173,7 @@ jobs:
             exit 1
           fi
           PLAYWRIGHT_MODULE="$PLAYWRIGHT_DIR/node_modules/playwright/index.mjs" node scripts/spa-browser-smoke.mjs
+          PLAYWRIGHT_MODULE="$PLAYWRIGHT_DIR/node_modules/playwright/index.mjs" node scripts/spa-content-assets-e2e.mjs
 
       - name: TypeScript validation
         run: bun run typecheck
