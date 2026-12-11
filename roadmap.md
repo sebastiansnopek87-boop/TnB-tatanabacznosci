@@ -151,7 +151,7 @@
 - [x] Zweryfikowano produkcyjne Edge Functions: `tnb-voice` v4 i `tnb-youtube` v2 są aktywne; pliki produkcyjne `index.ts` są identyczne z `main`.
 - [x] Potwierdzono, że publiczne i administracyjne komponenty Głosu TNB używają adapterów `src/lib/api/voice.ts` oraz `src/lib/api/youtube.ts`, a nie TanStack Start.
 - [x] Dodano testy kontraktowe 11 akcji przeglądarkowych Głosu TNB oraz 12 akcji YouTube; sprawdzają dispatch, payloady, sesję, walidację zgłoszenia, bramki admin/cron i zgodność z Edge.
-- [x] Usunięto `src/lib/voice.functions.ts` i `src/lib/youtube.server.ts` z gałęzi migracyjnej. Licznik z tego etapu jest historyczny; aktualny stan podaje sekcja „Status migracji — 2026-12-11”.functions.ts` / `*.server.ts` i 2 middleware Start; usunięcie zależności Start nastąpi dopiero po migracji wszystkich pozostałych modułów.
+- [x] Usunięto `src/lib/voice.functions.ts` i `src/lib/youtube.server.ts` z gałęzi migracyjnej. Licznik z tego etapu jest historyczny; aktualny stan podaje sekcja „Status migracji — 2026-12-11”.
 - [ ] Potwierdzić CI dla PR i przeprowadzić regresję Głos TNB: zgłoszenie historii, status/notatka administratora, lista filmów publicznych, synchronizacja YouTube, edycja i publikacja filmu oraz OAuth Instagram.
 
 
@@ -183,7 +183,7 @@
 - [x] Potwierdzono produkcyjną Edge Function `tnb-articles` v1 ACTIVE; `index.ts` jest identyczny z `main`.
 - [x] Test kontraktu obejmuje 15 wywołań Edge i 2 odczyty bezpośrednie admina z kontrolą roli/RLS; zachowuje walidację slugów, operacje trash/restore/purge, upload, ankiety i moderację komentarzy.
 - [x] Usunięto `src/lib/articles.functions.ts` z gałęzi migracyjnej; test nie zależy już od pliku Start.
-- [x] Licznik z tego etapu jest historyczny; aktualny stan podaje sekcja „Status migracji — 2026-12-11”.functions.ts` / `*.server.ts` i 2 middleware Start.
+- [x] Licznik z tego etapu jest historyczny; aktualny stan podaje sekcja „Status migracji — 2026-12-11”.
 - [ ] Regresja CMS artykułów na środowisku testowym: tworzenie/edycja, publikacja, upload obrazu, ankieta, komentarze, kosz i trwałe usuwanie.
 
 
@@ -191,7 +191,7 @@
 - [x] Potwierdzono produkcyjną Edge Function `tnb-media-admin` v1 ACTIVE; `index.ts` jest identyczny z `main`.
 - [x] Test kontraktu obejmuje 5 akcji, Bearer, allowlistę originów, limit i MIME uploadu, weryfikację metadanych oraz fail-closed przy usuwaniu używanego pliku.
 - [x] Usunięto `src/lib/media.functions.ts` z gałęzi migracyjnej; test nie zależy już od Start.
-- [x] Licznik z tego etapu jest historyczny; aktualny stan podaje sekcja „Status migracji — 2026-12-11”.functions.ts` / `*.server.ts` i 2 middleware Start.
+- [x] Licznik z tego etapu jest historyczny; aktualny stan podaje sekcja „Status migracji — 2026-12-11”.
 - [ ] Regresja biblioteki mediów: filtrowanie, podgląd szczegółów, upload, finalizacja i próba usunięcia pliku wykorzystywanego przez inne moduły.
 
 
@@ -201,7 +201,7 @@
 - [x] Istniejący test kontraktu obejmuje wszystkie 14 akcji Edge, sesję Bearer, kontrolę admin/superadmin, walidację oraz guard nawigacyjny `getAdminStatus`.
 - [x] Usunięto `src/lib/admin.functions.ts`; panel korzysta z `src/lib/api/admin.ts` i Edge.
 - [ ] Przenieść test `control-center-360.test.ts` z handlerów Start na Edge `tnb-admin`, a następnie usunąć `control-center.functions.ts`.
-- [x] Licznik z tego etapu jest historyczny; aktualny stan podaje sekcja „Status migracji — 2026-12-11”.functions.ts` / `*.server.ts` i 2 middleware Start.
+- [x] Licznik z tego etapu jest historyczny; aktualny stan podaje sekcja „Status migracji — 2026-12-11”.
 - [ ] Regresja panelu i Centrum Kontroli: dashboard, wiadomości, subskrybenci, społeczność, raporty, dziennik zdarzeń, wyszukiwanie i historia.
 
 
@@ -210,7 +210,7 @@
 - [x] Panel AI korzysta z `src/lib/api/editor-materials.ts` dla wszystkich 15 akcji; typy i reguły UI pochodzą z `src/lib/editor-materials.ts`, nie z handlera Start.
 - [x] Test kontraktu sprawdza 15 akcji, Edge allowlist, server-side auth, superadmin guard i odmowę uprawnień.
 - [x] Usunięto `src/lib/editor-materials.functions.ts`; test nie zależy już od Start.
-- [x] Licznik z tego etapu jest historyczny; aktualny stan podaje sekcja „Status migracji — 2026-12-11”.functions.ts` / `*.server.ts` oraz 2 middleware Start.
+- [x] Licznik z tego etapu jest historyczny; aktualny stan podaje sekcja „Status migracji — 2026-12-11”.
 - [ ] Regresja AI materials: tworzenie, generowanie tekstu i obrazu, aktualizacja, wersjonowanie, status, przekazanie do publikacji.
 
 
@@ -241,7 +241,7 @@
 - [x] Przeszukano pozostałe moduły legacy pod kątem zależności od czterech helperów; nie znaleziono importerów.
 - [x] Usunięto `instagram.server.ts`, `ai/editor.server.ts`, `ai/run-id.server.ts` i `meetings-notify.server.ts`, które pozostały osierocone po migracji Voice/YouTube, AI i Spotkań.
 - [x] Rozszerzono testy kontraktowe Voice, Editor AI i Meetings o asercje braku tych helperów.
-- [x] Licznik z tego etapu jest historyczny; aktualny stan podaje sekcja „Status migracji — 2026-12-11”.functions.ts` / `*.server.ts` oraz 2 middleware Start.
+- [x] Licznik z tego etapu jest historyczny; aktualny stan podaje sekcja „Status migracji — 2026-12-11”.
 - [ ] Potwierdzić pełny CI i kontynuować migrację pozostałych modułów; middleware pozostają do czasu usunięcia wszystkich zależności.
 
 
