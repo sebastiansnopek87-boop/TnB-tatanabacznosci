@@ -98,7 +98,25 @@ jobs:
       - name: Install locked dependencies
         run: bun install --frozen-lockfile
 
+      - name: Validate Supabase build configuration
+        shell: bash
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          if [[ -z "$VITE_SUPABASE_URL" ]]; then
+            echo "::error::Missing Actions Variable VITE_SUPABASE_URL; refusing to build a production-ready SPA without Supabase configuration."
+            exit 1
+          fi
+          if [[ -z "$VITE_SUPABASE_PUBLISHABLE_KEY" ]]; then
+            echo "::error::Missing Actions Variable VITE_SUPABASE_PUBLISHABLE_KEY; refusing to build a production-ready SPA without Supabase configuration."
+            exit 1
+          fi
+
       - name: Build application
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
         run: bun run build
 
       - name: Static SPA route fallback smoke test
