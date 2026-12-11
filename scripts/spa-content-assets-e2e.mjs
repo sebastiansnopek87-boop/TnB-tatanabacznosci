@@ -53,11 +53,12 @@ async function auditPage(page, route, viewportLabel) {
   page.on("requestfailed", (request) => {
     if (assetFailures.has(request.resourceType())) assetErrors.push(request.resourceType() + " failed " + request.url());
   });
-  const response = await page.goto(new URL(route, baseUrl).toString(), { waitUntil: "networkidle", timeout: 45000 }).catch((error) => {
+  const response = await page.goto(new URL(route, baseUrl).toString(), { waitUntil: "domcontentloaded", timeout: 45000 }).catch((error) => {
     record(label, "nawigacja nie powiodła się: " + error.message); return null;
   });
   if (!response || response.status() !== 200) record(label, "oczekiwano HTTP 200, otrzymano " + (response?.status() ?? "brak odpowiedzi"));
-  await page.waitForTimeout(200);
+  await page.locator("#root > *").first().waitFor({ state: "attached", timeout: 15000 }).catch(() => record(label, "React nie wyrenderował treści #root"));
+  await page.waitForTimeout(500);
   const state = await page.evaluate(() => {
     const text = document.body?.innerText?.trim() ?? "";
     const images = [...document.images].map((image) => ({ src: image.currentSrc || image.src, loaded: image.complete && image.naturalWidth > 0 }));
@@ -105,7 +106,8 @@ try {
   const dynamicRoutes = routePaths.filter((route) => route.includes("$") && !route.startsWith("/api/") && !route.startsWith("/admin"));
   for (const listing of ["/artykuly", "/biblioteka", "/podcast", "/spotkania", "/spolecznosc"]) {
     const listingPage = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-    await listingPage.goto(new URL(listing, baseUrl).toString(), { waitUntil: "networkidle", timeout: 45000 }).catch(() => {});
+    await listingPage.goto(new URL(listing, baseUrl).toString(), { waitUntil: "domcontentloaded", timeout: 45000 }).catch(() => {});
+    await listingPage.locator("#root > *").first().waitFor({ state: "attached", timeout: 15000 }).catch(() => {});
     const hrefs = await listingPage.locator('a[href^="/"]').evaluateAll((links) => links.map((link) => link.getAttribute("href") ?? ""));
     for (const href of hrefs) {
       const pathname = new URL(href, baseUrl).pathname;
@@ -134,7 +136,7 @@ try {
   if (undiscoveredDynamic.length) console.log("DYNAMIC ROUTES WITHOUT PUBLIC FIXTURES: " + undiscoveredDynamic.join(", "));
 
   const navPage = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-  await navPage.goto(baseUrl, { waitUntil: "networkidle", timeout: 45000 });
+  await navPage.goto(baseUrl, { waitUntil: "domcontentloaded", timeout: 45000 });
   await navPage.getByRole("button", { name: "Menu" }).click();
   const menuLinks = await navPage.locator('nav[aria-label="Menu główne"] a[href]').evaluateAll((links) => links.map((link) => ({ label: link.textContent?.trim() ?? "", href: link.getAttribute("href") ?? "" })));
   for (const link of menuLinks) if (!isInternalRoute(link.href)) record("menu", "link bez trasy: " + link.label + " -> " + link.href);
