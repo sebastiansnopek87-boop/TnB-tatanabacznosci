@@ -1,0 +1,106 @@
+import { readFile } from "node:fs/promises";
+import { chromium } from process.env.PLAYWRIGHT_MODULE
+  ? await import(process.env.PLAYWRIGHT_MODULE)
+  : await import("playwright");
+
+const baseUrl = process.env.TNB_E2E_BASE_URL ?? "http://127.0.0.1:4173";
+const routeTree = await readFile("src/routeTree.gen.ts", "utf8");
+const routeSection = routeTree.match(/export interface FileRoutesByFullPath \\{([\\s\\S]*?)\\n\\}/)?.[1] ?? "";
+const routePaths = [...routeSection.matchAll(/^\\s*'([^']+)':/gm)].map((match) => match[1]);
+const publicRoutes = [...new Set(routePaths)]
+  .filter((route) => !route.startsWith("/admin") && !route.startsWith("/moje-tnb")
+    && !route.startsWith("/ustawienia-konta") && !route.startsWith("/api/") && !route.includes("$"))
+  .map((route) => route.endsWith("/") && route !== "/" ? route.slice(0, -1) : route);
+const routePatterns = routePaths
+  .filter((route) => !route.startsWith("/api/"))
+  .map((route) => new RegExp("^" + route.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&").replace(/\\$[A-Za-z0-9_]+/g, "[^/]+") + "/?$"));
+const failures = [];
+const assetFailures = new Set(["image", "font", "stylesheet", "script"]);
+const browser = await chromium.launch({ headless: true });
+
+function record(label, message) { failures.push(label + ": " + message); }
+function isInternalRoute(href) {
+  try {
+    const url = new URL(href, baseUrl);
+    if (url.origin !== new URL(baseUrl).origin) return true;
+    return routePatterns.some((pattern) => pattern.test(url.pathname));
+  } catch { return false; }
+}
+
+async function auditPage(page, route, viewportLabel) {
+  const label = viewportLabel + " " + route;
+  const pageErrors = [];
+  const assetErrors = [];
+  page.on("pageerror", (error) => pageErrors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") pageErrors.push("console: " + message.text());
+  });
+  page.on("response", (response) => {
+    const request = response.request();
+    if (assetFailures.has(request.resourceType()) && response.status() >= 400) {
+      assetErrors.push(request.resourceType() + " HTTP " + response.status() + " " + response.url());
+    }
+  });
+  page.on("requestfailed", (request) => {
+    if (assetFailures.has(request.resourceType())) assetErrors.push(request.resourceType() + " failed " + request.url());
+  });
+  const response = await page.goto(new URL(route, baseUrl).toString(), { waitUntil: "networkidle", timeout: 45000 }).catch((error) => {
+    record(label, "nawigacja nie powiodła się: " + error.message); return null;
+  });
+  if (!response || response.status() !== 200) record(label, "oczekiwano HTTP 200, otrzymano " + (response?.status() ?? "brak odpowiedzi"));
+  await page.waitForTimeout(200);
+  const state = await page.evaluate(() => {
+    const text = document.body?.innerText?.replace(/\\s+/g, " ").trim() ?? "";
+    const images = [...document.images].map((image) => ({ src: image.currentSrc || image.src, loaded: image.complete && image.naturalWidth > 0 }));
+    const backgrounds = [...document.querySelectorAll("*")].flatMap((element) => {
+      const value = getComputedStyle(element).backgroundImage;
+      if (!value || value === "none") return [];
+      return [...value.matchAll(/url\\(["']?(.*?)["']?\\)/g)].map((match) => match[1]).filter(Boolean);
+    });
+    const main = document.querySelector("main");
+    return { text, h1: !!document.querySelector("h1"), mainText: main?.innerText?.trim() ?? "", images, backgrounds };
+  });
+  if (!state.h1 && state.mainText.length < 40) record(label, "pusta treść: brak h1 i sensownej treści main");
+  if (/Not found|Nie znaleziono strony|Nie udało się wczytać strony|Application error|Internal Server Error/i.test(state.text)) {
+    record(label, "widoczny tekst strony błędu / Not found");
+  }
+  for (const image of state.images) if (!image.loaded) record(label, "obraz nie załadował się: " + image.src);
+  for (const background of state.backgrounds) {
+    const ok = await page.evaluate(async (url) => {
+      try { const response = await fetch(url, { method: "HEAD", cache: "no-store" }); return response.ok; }
+      catch { return false; }
+    }, background);
+    if (!ok) record(label, "obraz tła niedostępny: " + background);
+  }
+  for (const error of assetErrors) record(label, error);
+  for (const error of pageErrors) record(label, "błąd przeglądarki: " + error);
+}
+
+try {
+  for (const route of publicRoutes) {
+    for (const width of [1280, 390]) {
+      const page = await browser.newPage({ viewport: { width, height: 900 } });
+      await auditPage(page, route, width + "px");
+      await page.close();
+    }
+  }
+
+  const navPage = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  await navPage.goto(baseUrl, { waitUntil: "networkidle", timeout: 45000 });
+  await navPage.getByRole("button", { name: "Menu" }).click();
+  const menuLinks = await navPage.locator('nav[aria-label="Menu główne"] a[href]').evaluateAll((links) => links.map((link) => ({ label: link.textContent?.trim() ?? "", href: link.getAttribute("href") ?? "" })));
+  for (const link of menuLinks) if (!isInternalRoute(link.href)) record("menu", "link bez trasy: " + link.label + " -> " + link.href);
+  await navPage.getByRole("button", { name: "Zamknij menu" }).click();
+  const footerLinks = await navPage.locator('footer a[href^="/"]').evaluateAll((links) => links.map((link) => ({ label: link.textContent?.trim() ?? "", href: link.getAttribute("href") ?? "" })));
+  for (const link of footerLinks) if (!isInternalRoute(link.href)) record("stopka", "link bez trasy: " + link.label + " -> " + link.href);
+  await navPage.close();
+} finally {
+  await browser.close();
+}
+
+if (failures.length) {
+  console.error("Public content/assets Playwright audit failed:");
+  for (const failure of failures) console.error(" - " + failure);
+  process.exit(1);
+}
+console.log("OK: " + publicRoutes.length + " public route definitions passed at desktop 1280px and mobile 390px; menu/footer route targets, images, fonts, CSS, JS and browser errors checked.");
