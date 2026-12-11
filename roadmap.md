@@ -217,7 +217,7 @@
 ## React SPA migration — reconciliation 2026-11-27
 - [x] Uzgodnienie liczników z 2026-11-27 zachowano jako historię; wartości nie opisują aktualnego drzewa.
 - [x] PR #51, #52, #53, #54, #55, #56, #57 i #59 są scalone; PR #58 celowo zamknięto bez scalania, ponieważ `legal-pages.test.ts` nadal zależy od `pages.functions.ts`.
-- [ ] Przenieść testy logiki Centrum Kontroli i publikacji dokumentów prawnych z handlerów Start do warstwy współdzielonej/Edge przed usunięciem odpowiednio `control-center.functions.ts` i `pages.functions.ts`.
+
 
 
 ## React SPA migration — continuation 2026-11-27 (editor AI)
@@ -250,7 +250,7 @@
 - [x] Potwierdzono, że SPA używa `src/lib/api/consult.ts`; test pokrywa 11 akcji, zgody, błędy i osobne role ADMIN/AUTH.
 - [x] Przeszukano pozostałe moduły; `consult.server.ts` nie miał importerów poza `consult.functions.ts`.
 - [x] Usunięto `consult.functions.ts` i `consult.server.ts`; test sprawdza brak obu handlerów i obecność cron guard w Edge.
-- [x] Po scaleniu etapu pozostaną 16 plików `*.functions.ts` / `*.server.ts` oraz 2 middleware Start.
+- [x] Po scaleniu etapu usunięto wskazane handlery; licznik pozostałych plików jest historyczny. Aktualny stan opisuje sekcja „Status migracji — 2026-12-11” poniżej.
 - [ ] Regresja konsultacji: dostępne terminy, rezerwacja, token, konto użytkownika, anulowanie, panel admina, availability i blokowanie dat.
 
 
