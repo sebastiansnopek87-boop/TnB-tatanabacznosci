@@ -157,7 +157,7 @@ jobs:
           mapfile -t pending_versions < <(grep -Eo '[0-9]{14}' /tmp/supabase-db-push-dry-run.log | sort -u)
           if [[ "${#pending_versions[@]}" -ne 1 || "${pending_versions[0]}" != "20261201043000" ]]; then
             echo "Dry-run did not identify exactly the approved migration 20261201043000. Refusing to continue."
-            printf 'Detected migration versions: %s\\n' "${pending_versions[*]:-(none)}"
+            printf 'Detected migration versions: %s\n' "${pending_versions[*]:-(none)}"
             exit 1
           fi
           echo "Dry-run contains exactly migration 20261201043000."
