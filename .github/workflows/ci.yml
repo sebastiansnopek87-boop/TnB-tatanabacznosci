@@ -124,12 +124,12 @@ jobs:
         run: |
           test -f dist/.htaccess
           grep -Fq 'RewriteRule . /index.html [L]' dist/.htaccess
-          bun run preview -- --host 127.0.0.1 > /tmp/tnb-preview.log 2>&1 &
+          bun run preview -- --host localhost > /tmp/tnb-preview.log 2>&1 &
           PREVIEW_PID=$!
           trap 'kill "$PREVIEW_PID" 2>/dev/null || true' EXIT
           READY=0
           for _ in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:4173/ >/dev/null; then READY=1; break; fi
+            if curl -fsS http://localhost:5173/ >/dev/null; then READY=1; break; fi
             sleep 1
           done
           if [[ "$READY" != "1" ]]; then
@@ -138,7 +138,7 @@ jobs:
             exit 1
           fi
           for route in / /auth /reset-password /artykuly /artykuly/przykladowy /biblioteka /biblioteka/przykladowy /podcast /podcast/przykladowy /spotkania /spotkania/przykladowe /spolecznosc /admin /admin/spotkania /newsletter/wypisz /newsletter/potwierdz; do
-            CODE=$(curl -sS -o /tmp/tnb-route.html -w '%{http_code}' "http://127.0.0.1:4173$route")
+            CODE=$(curl -sS -o /tmp/tnb-route.html -w '%{http_code}' "http://localhost:5173$route")
             if [[ "$CODE" != "200" ]] || ! grep -q 'id="root"' /tmp/tnb-route.html; then
               echo "::error::SPA route fallback failed for $route (HTTP $CODE)."
               exit 1
@@ -159,12 +159,12 @@ jobs:
       - name: Browser smoke test for React SPA deep links
         shell: bash
         run: |
-          bun run preview -- --host 127.0.0.1 > /tmp/tnb-browser-preview.log 2>&1 &
+          bun run preview -- --host localhost > /tmp/tnb-browser-preview.log 2>&1 &
           PREVIEW_PID=$!
           trap 'kill "$PREVIEW_PID" 2>/dev/null || true' EXIT
           READY=0
           for _ in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:4173/ >/dev/null; then READY=1; break; fi
+            if curl -fsS http://localhost:5173/ >/dev/null; then READY=1; break; fi
             sleep 1
           done
           if [[ "$READY" != "1" ]]; then
@@ -235,12 +235,12 @@ jobs:
           TNB_E2E_ADMIN_EMAIL: ${{ secrets.TNB_E2E_ADMIN_EMAIL }}
           TNB_E2E_ADMIN_PASSWORD: ${{ secrets.TNB_E2E_ADMIN_PASSWORD }}
         run: |
-          bun run preview -- --host 127.0.0.1 > /tmp/tnb-auth-preview.log 2>&1 &
+          bun run preview -- --host localhost > /tmp/tnb-auth-preview.log 2>&1 &
           PREVIEW_PID=$!
           trap 'kill "$PREVIEW_PID" 2>/dev/null || true' EXIT
           READY=0
           for _ in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:4173/ >/dev/null; then READY=1; break; fi
+            if curl -fsS http://localhost:5173/ >/dev/null; then READY=1; break; fi
             sleep 1
           done
           if [[ "$READY" != "1" ]]; then
