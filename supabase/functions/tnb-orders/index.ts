@@ -9,6 +9,7 @@ import { checkoutFingerprint } from "../_shared/checkout-idempotency.ts";
 import { getOutboxFinishDecision } from "../_shared/delivery-outbox.ts";
 import { parseBearerToken } from "../_shared/cron-auth.ts";
 import { sendSmtpMail, smtpConfig } from "../_shared/smtp.ts";
+import { hasLibraryOrderAccess as hasAccess } from "./library-order-access.ts";
 
 const CORS = new Headers({
   ...sdkCorsHeaders,
@@ -21,7 +22,6 @@ const CORS = new Headers({
 const CONSENT = "Akceptuję Regulamin i Politykę prywatności. Wyrażam zgodę na przetwarzanie imienia, nazwiska, adresu e-mail i (opcjonalnie) numeru telefonu w celu realizacji zamówienia i dostarczenia materiału.";
 const PROVIDERS = ["p24", "tpay", "payu"] as const;
 const PROVIDER_LABEL: Record<string, string> = { p24: "Przelewy24", tpay: "Tpay", payu: "PayU" };
-const ACCESS_STATUSES = ["paid", "refund_pending", "refunded"];
 const STATUSES = ["pending", "paid", "failed", "cancelled", "refund_pending", "refunded", "needs_review"] as const;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -85,9 +85,7 @@ type AdminOrderAction = {
 class HttpError extends Error { constructor(public status: number, message: string) { super(message); } }
 function json(body: unknown, status = 200) { return Response.json(body, { status, headers: CORS }); }
 function siteOrigin() { return (Deno.env.get("PUBLIC_SITE_URL") || "https://tatanabacznosci.pl").replace(/\/+$/, ""); }
-function hasAccess(order: { status: string; paid_at: string | null; access_revoked_at: string | null }) {
-  return !!order.paid_at && !order.access_revoked_at && ACCESS_STATUSES.includes(order.status);
-}
+
 async function logEvent(db: Db, event: { type: string; actor?: string | null; objectKind?: string | null; objectId?: string | null; result?: "ok" | "failed" | "denied"; detail?: string | null }) {
   try {
     await db.from("admin_events").insert({
