@@ -292,3 +292,11 @@
 - [x] PR #115 zamknięty jako zastąpiony przez #122. Wcześniejszy opis 404 obrazów marki jest nieaktualny: read-only kontrola Storage i logów Edge wykazała cztery obrazy obecne oraz HTTP 200.
 - [ ] Pozostaje potwierdzić audyt na realnym hostingu CyberFolks i dynamiczne trasy bez fixture; CI na lokalnym preview nie zastępuje testu hostingu.
 - [ ] Nadal wymagają decyzji właściciela: dry-run migracji `20261201043000`, decyzja PR #103, plan wdrożenia Edge Functions, konfiguracja CyberFolks oraz sandbox płatności/SMTP. Bez automatycznych zmian produkcyjnych.
+
+
+## Aktualizacja — testy uprawnień biblioteki, 2026-12-12
+- [x] PR #126 scalony do `main` (`03e944443618f24eba8d65d57397d488fda6f9ff`) po zielonym CI run #1121 (`49026062013`): `build` i `edge-payment-helper-tests` PASS.
+- [x] Reguła dostępu zamówienia wydzielona do testowalnego helpera bez zmiany semantyki; testuje potwierdzoną płatność, dozwolone statusy, brak `paid_at` oraz cofnięcie dostępu.
+- [ ] Dalsza regresja integracyjna: rzeczywisty dostęp do plików premium, odmowa dostępu innemu użytkownikowi, podpisane URL i ich TTL, ścieżka oryginału/oznaczonego PDF oraz zachowanie po błędzie watermarkingu. Wymaga izolowanego środowiska i kont testowych.
+- [ ] Przetestować pełny zakup w sandbox operatora i powiązanie potwierdzonego webhooka z uprawnieniem oraz dostarczeniem pliku.
+- Granice: PR #126 nie zmieniał danych, Storage, webhooków, konfiguracji operatorów, sekretów, migracji ani wdrożeń produkcyjnych.
