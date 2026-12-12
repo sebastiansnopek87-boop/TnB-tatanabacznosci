@@ -9,6 +9,7 @@ import { checkoutFingerprint } from "../_shared/checkout-idempotency.ts";
 import { getOutboxFinishDecision } from "../_shared/delivery-outbox.ts";
 import { parseBearerToken } from "../_shared/cron-auth.ts";
 import { sendSmtpMail, smtpConfig } from "../_shared/smtp.ts";
+import { hasLibraryOrderAccess as hasAccess } from "./library-order-access.ts";
 
 const CORS = new Headers({
   ...sdkCorsHeaders,
@@ -85,9 +86,7 @@ type AdminOrderAction = {
 class HttpError extends Error { constructor(public status: number, message: string) { super(message); } }
 function json(body: unknown, status = 200) { return Response.json(body, { status, headers: CORS }); }
 function siteOrigin() { return (Deno.env.get("PUBLIC_SITE_URL") || "https://tatanabacznosci.pl").replace(/\/+$/, ""); }
-function hasAccess(order: { status: string; paid_at: string | null; access_revoked_at: string | null }) {
-  return !!order.paid_at && !order.access_revoked_at && ACCESS_STATUSES.includes(order.status);
-}
+
 async function logEvent(db: Db, event: { type: string; actor?: string | null; objectKind?: string | null; objectId?: string | null; result?: "ok" | "failed" | "denied"; detail?: string | null }) {
   try {
     await db.from("admin_events").insert({
