@@ -90,3 +90,13 @@ Ta sekcja jest nadrzędna wobec wcześniejszych, historycznych opisów PR #115 i
 - CI uruchamia test przed type-checkiem `tnb-orders`. Test, type-check Edge Functions, build SPA, deep-link smoke, TypeScript, testy jednostkowe, lint i read-only authenticated E2E przeszły.
 - Zakres dowodu jest ograniczony: testuje logikę decyzji o uprawnieniu, nie rzeczywiste wydawanie signed URL, TTL, zawartość Storage, dostęp obcego użytkownika ani transakcję sandbox. Te scenariusze pozostają do weryfikacji integracyjnej.
 - Nie wykonano zmian produkcyjnych, migracji, deployu Edge Functions, zmian danych, Storage, sekretów ani CORS.
+
+
+## Aktualizacja po PR #128 — 2026-12-12
+
+- PR #128 scalony: `38b13172ebaaa349572169d17fe1ab636fc1bf3f`; CI run #1126 (`49026972161`) zakończył się sukcesem dla obu jobów: `build` i `edge-payment-helper-tests`.
+- Nowe testy wektorów podpisów P24, Tpay i PayU oraz przypadków odrzucenia nieprawidłowych podpisów są wykonywane w CI. Nie zmieniono logiki obsługi webhooków ani ustawień operatorów.
+- Nadal brak dowodu integracyjnego dla rzeczywistych plików premium, granic dostępu między użytkownikami, signed URL/TTL, oryginału i finalnego PDF oraz awarii watermarkingu.
+- Audyt kodu potwierdza, że endpoint publicznego pliku najpierw sprawdza publikację materiału i RPC `library_can_read`, a następnie wydaje signed URL na 300 sekund. Endpoint admina wymaga roli admin i wydaje signed URL dla final/original na 300 sekund. To przegląd kodu, nie test wykonania na rzeczywistym koncie ani Storage.
+- Reguła entitlement w `tnb-orders` dopuszcza `paid`, `refund_pending` i `refunded` przy `paid_at` i bez `access_revoked_at`. Nie zmieniono jej: przed korektą trzeba prześledzić pełną procedurę zwrotu i potwierdzić zamierzoną politykę biznesową.
+- Nie wykonano migracji, zmian danych/Storage, deployu Edge Functions, zmian sekretów, CORS ani hostingu.
