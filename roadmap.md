@@ -253,18 +253,34 @@
 - [x] Po scaleniu etapu usunięto wskazane handlery; licznik pozostałych plików jest historyczny. Aktualny stan opisuje sekcja „Status migracji — 2026-12-11” poniżej.
 - [ ] Regresja konsultacji: dostępne terminy, rezerwacja, token, konto użytkownika, anulowanie, panel admina, availability i blokowanie dat.
 
-## Status migracji — 2026-12-11
+## Status migracji — 2026-12-12
 
-- **Zrobione**
-  - [x] 0 plików `*.functions.ts` / `*.server.ts` oraz 0 middleware Start w `src/` — potwierdzone w PR #104.
-  - [x] Brak `@tanstack/react-start` w `package.json` — potwierdzone na `c19020082d8f29585d0efc40bbc2f3d20e1c3fcf`.
+- **Zrobione i scalone**
+  - [x] 0 plików `*.functions.ts` / `*.server.ts` oraz 0 middleware Start w `src/` — potwierdzone wcześniej w PR #104.
+  - [x] Brak `@tanstack/react-start` w `package.json`.
   - [x] 61 tras React w wygenerowanym drzewie tras.
-  - [x] Smoke test 14 tras w CI.
-- **Otwarte**
-  - [ ] Oczyścić `bun.lock` z pozostałości TanStack Start.
-  - [ ] E2E z logowaniem użytkownika i administratora — PR #113.
-  - [ ] Uzgodnić różnice Edge Functions opisane w PR #105.
-  - [ ] Wykonać dry-run i dopiero po osobnej akceptacji wdrożenie migracji `20261201043000`.
-  - [ ] Zweryfikować hosting CyberFolks.
-  - [ ] Zaktualizować PR #103 względem aktualnego `main`.
+  - [x] PR #112 — porządek dokumentacji/roadmapy scalony.
+  - [x] PR #113 — konfiguracja i obsługa testów auth scalona; samo pełne uwierzytelnione E2E użytkownika/admina pozostaje niepotwierdzone.
+  - [x] PR #114 — usunięto 21 nieosiągalnych wpisów z `bun.lock`; temat czyszczenia lockfile zamknięty.
+  - [x] PR #116 — scalono plan audytu i bezpiecznego wdrażania Edge Functions w `docs/edge-functions-deploy-plan.md`; to dokumentacja, nie wdrożenie.
+  - [x] CI potwierdziło build SPA, fallback tras, pokrycie 61 tras i smoke test 14 publicznych/deep tras.
+  - [x] Run #1104 (PR #119, commit `c5d629ddbec5e1f8047ee3cd9fe5fcc5a45c5ffa`) — pełny workflow zakończony sukcesem: build, fallback SPA, 61 tras, smoke test Chromium, TypeScript, granice SPA, izolacja legacy, testy Edge/Deno, 163+ testów jednostkowych, lint, skan artefaktu i authenticated React SPA E2E (read-only) PASS.
 
+- **W toku**
+  - [x] PR #118 — bezpieczny guard typów w `src/lib/home-content.ts` scalony po pełnym zielonym CI run #1103 (ID `48912073688`); merge `20dc1efeb51d63a76dcacf5f6f7c48bf22bc05eb`. Usunięto jawne `any` bez osłabiania reguł lint.
+  - [ ] PR #117 — raport gotowości React SPA pozostaje otwarty. Run #1102 historycznie zakończył się błędem lintu `no-explicit-any` w `src/lib/home-content.ts:135`; poprawka jest już scalona w #118. Należy ponowić CI na aktualnym `main` i potwierdzić pełny authenticated E2E.
+  - [ ] PR #115 — audyt treści/zasobów przeglądarki. **Bloker: tnb-brand 404 dla obrazów marki — czeka na poprawkę i deploy.** Nie zmieniać CORS ani nie wdrażać funkcji w ramach tego PR. Wymagane: poprawka właściwą ścieżką, deploy zatwierdzony przez właściciela, ponowny audyt i zielone CI; dopiero wtedy rozważyć merge.
+
+- **Otwarte decyzje i weryfikacje**
+  - [ ] Pełne authenticated E2E użytkownika i administratora na dedykowanych kontach testowych; PR #113 dostarczył konfigurację, ale nie jest dowodem zaliczenia pełnego E2E.
+  - [ ] Przejrzeć różnice i warunki wdrożenia Edge Functions opisane w `docs/edge-functions-deploy-plan.md`; żadnego deployu automatycznie.
+  - [ ] Zweryfikować hosting CyberFolks: zmienne `VITE_*`, fallback `index.html`, odświeżanie deep-linków, logowanie i przepływy zakupowe.
+  - [ ] Wykonać dry-run migracji produkcyjnej `20261201043000`; wdrożenie wymaga osobnej akceptacji właściciela.
+  - [ ] Zaktualizować PR #103 względem aktualnego `main` i zapisać decyzję właściciela.
+  - [ ] Dostarczyć fixture/testowe rekordy dla dynamicznych tras bez publicznych danych.
+  - [ ] Potwierdzić produkcyjne przepływy płatności, webhooków i SMTP w sandbox/docelowym środowisku.
+
+- **Granice bezpieczeństwa**
+  - Nie zmieniono produkcyjnej bazy Supabase, danych, sekretów, CORS ani ustawień repo.
+  - Nie wdrażano Edge Functions ani migracji produkcyjnych.
+  - PR #115 i #117 pozostają otwarte; PR #118 został scalony po pełnym zielonym CI.
