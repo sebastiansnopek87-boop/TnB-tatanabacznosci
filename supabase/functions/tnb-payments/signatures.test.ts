@@ -1,4 +1,4 @@
-import { assertEquals, assertFalse, assertTrue } from "jsr:@std/assert@1";
+import { assert, assertEquals, assertFalse } from "jsr:@std/assert@1";
 import { p24NotifySign, p24RegisterSign, payuCheckSignature, safeEq, tpayMd5 } from "./signatures.ts";
 
 Deno.test("P24 registration signature matches a fixed SHA-384 vector", () => {
@@ -27,8 +27,8 @@ Deno.test("Tpay notification MD5 matches a fixed vector", () => {
 
 Deno.test("PayU accepts supported MD5 and SHA-256 signatures", () => {
   const raw = '{"order":"ok"}';
-  assertTrue(payuCheckSignature(raw, "signature=8e9dc425e2ba4d5587227fda573d45ac; algorithm=MD5", "second"));
-  assertTrue(payuCheckSignature(raw, "algorithm=SHA-256; signature=d036526ca724dbcccdaf7e3d0605b7be5d0c46e4621f7dd6cd6071333c16e12e", "second"));
+  assert(payuCheckSignature(raw, "signature=8e9dc425e2ba4d5587227fda573d45ac; algorithm=MD5", "second"));
+  assert(payuCheckSignature(raw, "algorithm=SHA-256; signature=d036526ca724dbcccdaf7e3d0605b7be5d0c46e4621f7dd6cd6071333c16e12e", "second"));
   assertFalse(payuCheckSignature(raw, "algorithm=SHA-512; signature=anything", "second"));
 });
 
@@ -40,7 +40,7 @@ Deno.test("PayU rejects malformed, missing and mismatched signatures", () => {
 });
 
 Deno.test("safeEq rejects empty, unequal and mismatched values", () => {
-  assertTrue(safeEq("same", "same"));
+  assert(safeEq("same", "same"));
   assertFalse(safeEq("", ""));
   assertFalse(safeEq("short", "longer"));
   assertFalse(safeEq("abc", "abd"));
