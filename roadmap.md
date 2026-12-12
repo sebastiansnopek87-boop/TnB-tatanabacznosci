@@ -284,3 +284,11 @@
   - Nie zmieniono produkcyjnej bazy Supabase, danych, sekretów, CORS ani ustawień repo.
   - Nie wdrażano Edge Functions ani migracji produkcyjnych.
   - PR #115 i #117 pozostają otwarte; PR #118 został scalony po pełnym zielonym CI.
+
+
+## Aktualizacja po PR #122 — 2026-12-12
+- [x] PR #122 scalony (`2f5f8dae16da5ac910ad23bd0277cedb4f39d458`) po pełnym zielonym CI run #1112 (`48942231372`): `build` i `edge-payment-helper-tests` PASS. Build obejmował fallback SPA, 61 tras, Chromium deep-link smoke, TypeScript, granice SPA, izolację legacy runtime, testy jednostkowe, skan artefaktu, lint i read-only authenticated React SPA E2E.
+- [x] Audyt publicznych treści/zasobów uruchomiony ponownie z poprawionym oczekiwaniem na montowanie React i widoczność przycisku Menu. Zachowano asercje tras, obrazów, zasobów, błędów przeglądarki oraz linków menu/stopki.
+- [x] PR #115 zamknięty jako zastąpiony przez #122. Wcześniejszy opis 404 obrazów marki jest nieaktualny: read-only kontrola Storage i logów Edge wykazała cztery obrazy obecne oraz HTTP 200.
+- [ ] Pozostaje potwierdzić audyt na realnym hostingu CyberFolks i dynamiczne trasy bez fixture; CI na lokalnym preview nie zastępuje testu hostingu.
+- [ ] Nadal wymagają decyzji właściciela: dry-run migracji `20261201043000`, decyzja PR #103, plan wdrożenia Edge Functions, konfiguracja CyberFolks oraz sandbox płatności/SMTP. Bez automatycznych zmian produkcyjnych.

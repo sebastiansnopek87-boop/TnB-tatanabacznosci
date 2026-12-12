@@ -54,3 +54,14 @@ Nie wykonano deployu Edge Functions, migracji produkcyjnej, zmian danych Supabas
 ## Kryterium zakończenia migracji
 
 Migrację można uznać za gotową do wdrożenia dopiero po zielonym CI dla aktualnego `main`, zaliczeniu audytu treści/zasobów, potwierdzeniu E2E z kontami testowymi, ręcznym dry-run migracji, decyzjach właściciela dotyczących PR #103 i Edge Functions oraz weryfikacji hostingu, płatności i poczty.
+
+
+## Aktualizacja po PR #122 — 2026-12-12
+
+- PR #122 został scalony: `2f5f8dae16da5ac910ad23bd0277cedb4f39d458`.
+- CI run #1112 (`48942231372`) zakończył się sukcesem. Oba joby — `build` i `edge-payment-helper-tests` — mają `success`.
+- Job `build` potwierdził build SPA, fallback tras, 61 tras React, Chromium deep-link smoke, TypeScript, granice SPA, izolację legacy runtime, testy jednostkowe, skan artefaktu, lint oraz read-only authenticated React SPA E2E.
+- PR #122 stabilizuje test audytu publicznych treści i zasobów przez oczekiwanie na zamontowanie React i widoczność przycisku Menu; asercje audytu pozostały aktywne.
+- PR #115 zamknięto jako zastąpiony. Wcześniejsza diagnoza 404 `tnb-brand` jest nieaktualna: kontrola read-only potwierdziła cztery obiekty Storage i HTTP 200 w logach funkcji.
+- Nadal niepotwierdzone: rzeczywisty hosting CyberFolks, dynamiczne trasy bez fixture oraz docelowe przepływy płatności i SMTP. Produkcyjny dry-run migracji i decyzje o wdrożeniu Edge Functions nadal wymagają osobnej akceptacji.
+- Nie wykonano zmian produkcyjnych, migracji bazy ani deployu Edge Functions.
