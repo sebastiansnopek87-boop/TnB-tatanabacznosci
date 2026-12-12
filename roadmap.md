@@ -283,4 +283,4 @@
 - **Granice bezpieczeństwa**
   - Nie zmieniono produkcyjnej bazy Supabase, danych, sekretów, CORS ani ustawień repo.
   - Nie wdrażano Edge Functions ani migracji produkcyjnych.
-  - PR #115 i #117 pozostają otwarte; PR #118 oczekuje na pełne CI.
+  - PR #115 i #117 pozostają otwarte; PR #118 został scalony po pełnym zielonym CI.
