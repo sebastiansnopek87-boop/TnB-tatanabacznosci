@@ -22,7 +22,6 @@ const CORS = new Headers({
 const CONSENT = "Akceptuję Regulamin i Politykę prywatności. Wyrażam zgodę na przetwarzanie imienia, nazwiska, adresu e-mail i (opcjonalnie) numeru telefonu w celu realizacji zamówienia i dostarczenia materiału.";
 const PROVIDERS = ["p24", "tpay", "payu"] as const;
 const PROVIDER_LABEL: Record<string, string> = { p24: "Przelewy24", tpay: "Tpay", payu: "PayU" };
-const ACCESS_STATUSES = ["paid", "refund_pending", "refunded"];
 const STATUSES = ["pending", "paid", "failed", "cancelled", "refund_pending", "refunded", "needs_review"] as const;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
