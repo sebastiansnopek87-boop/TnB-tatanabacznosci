@@ -79,3 +79,14 @@ Ta sekcja jest nadrzędna wobec wcześniejszych, historycznych opisów PR #115 i
 - Kod SPA odczytuje artykuły i strony bezpośrednio przez Supabase/RLS, podcast przez `tnb-podcast`, a administrację biblioteki przez `tnb-library-admin`; pliki chronione są udostępniane osobnymi operacjami. Nie wykryto podstaw do kopiowania danych ani do zmian schematu.
 - Nadal niepotwierdzone pozostają: test rzeczywistego hostingu CyberFolks, pełna regresja dynamicznych tras na rekordach źródłowych, przepływy płatności i SMTP w sandbox/docelowym środowisku, produkcyjny dry-run migracji oraz decyzje właściciela dotyczące PR #103 i wdrożeń Edge Functions.
 - Granice bezpieczeństwa: wykonano wyłącznie odczyty repozytorium i bazy. Nie zmieniano danych, Storage, sekretów, CORS, schematu bazy, Edge Functions ani hostingu. Nie kopiowano treści pomiędzy projektami.
+
+
+## Aktualizacja po PR #126 — 2026-12-12
+
+- PR #126 scalony do `main`: `03e944443618f24eba8d65d57397d488fda6f9ff`.
+- CI run #1121 (ID `49026062013`) zakończył się sukcesem: job `build` oraz `edge-payment-helper-tests` mają status `success`.
+- Nowy test sprawdza istniejącą regułę uprawnienia do zamówionego materiału: statusy `paid`, `refund_pending`, `refunded` wymagają `paid_at` i braku `access_revoked_at`; pozostałe statusy, brak potwierdzonej płatności i cofnięte uprawnienie odmawiają dostępu.
+- Regułę `hasAccess` wydzielono do `supabase/functions/tnb-orders/library-order-access.ts`; funkcja zamówień używa tego samego helpera. Nie zmieniono semantyki reguły.
+- CI uruchamia test przed type-checkiem `tnb-orders`. Test, type-check Edge Functions, build SPA, deep-link smoke, TypeScript, testy jednostkowe, lint i read-only authenticated E2E przeszły.
+- Zakres dowodu jest ograniczony: testuje logikę decyzji o uprawnieniu, nie rzeczywiste wydawanie signed URL, TTL, zawartość Storage, dostęp obcego użytkownika ani transakcję sandbox. Te scenariusze pozostają do weryfikacji integracyjnej.
+- Nie wykonano zmian produkcyjnych, migracji, deployu Edge Functions, zmian danych, Storage, sekretów ani CORS.
