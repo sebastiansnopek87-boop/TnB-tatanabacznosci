@@ -268,8 +268,8 @@
 
 - **W toku**
   - [x] PR #118 — bezpieczny guard typów w `src/lib/home-content.ts` scalony po pełnym zielonym CI run #1103 (ID `48912073688`); merge `20dc1efeb51d63a76dcacf5f6f7c48bf22bc05eb`. Usunięto jawne `any` bez osłabiania reguł lint.
-  - [ ] PR #117 — raport gotowości React SPA pozostaje otwarty. Run #1102 historycznie zakończył się błędem lintu `no-explicit-any` w `src/lib/home-content.ts:135`; poprawka jest już scalona w #118. Należy ponowić CI na aktualnym `main` i potwierdzić pełny authenticated E2E.
-  - [ ] PR #115 — audyt treści/zasobów przeglądarki. **Bloker: tnb-brand 404 dla obrazów marki — czeka na poprawkę i deploy.** Nie zmieniać CORS ani nie wdrażać funkcji w ramach tego PR. Wymagane: poprawka właściwą ścieżką, deploy zatwierdzony przez właściciela, ponowny audyt i zielone CI; dopiero wtedy rozważyć merge.
+  - [x] PR #117 — zamknięty jako zastąpiony przez #121; raport gotowości odświeżono w #121, a późniejsze poprawki audytu i roadmapy scalono w #122/#123.
+  - [x] PR #115 — zamknięty jako zastąpiony przez #122. Bloker `tnb-brand` 404 jest nieaktualny: cztery obrazy marki istnieją w Storage, a logi Edge potwierdzają HTTP 200.
 
 - **Otwarte decyzje i weryfikacje**
   - [ ] Pełne authenticated E2E użytkownika i administratora na dedykowanych kontach testowych. Potwierdzono w logach CI run #1115 (12.12.2026), że oba zestawy zostały POMINIĘTE z powodu pustych sekretów `TNB_E2E_USER_*` i `TNB_E2E_ADMIN_*`; zielony CI nie potwierdza logowania ani tras chronionych.
