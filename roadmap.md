@@ -300,3 +300,12 @@
 - [ ] Dalsza regresja integracyjna: rzeczywisty dostęp do plików premium, odmowa dostępu innemu użytkownikowi, podpisane URL i ich TTL, ścieżka oryginału/oznaczonego PDF oraz zachowanie po błędzie watermarkingu. Wymaga izolowanego środowiska i kont testowych.
 - [ ] Przetestować pełny zakup w sandbox operatora i powiązanie potwierdzonego webhooka z uprawnieniem oraz dostarczeniem pliku.
 - Granice: PR #126 nie zmieniał danych, Storage, webhooków, konfiguracji operatorów, sekretów, migracji ani wdrożeń produkcyjnych.
+
+
+## Aktualizacja po PR #128 — 2026-12-12
+- [x] PR #128 scalony do `main`: `38b13172ebaaa349572169d17fe1ab636fc1bf3f`, po zielonym CI run #1126 (ID `49026972161`).
+- [x] CI potwierdziło build React SPA, fallback i smoke test deep-linków, TypeScript, testy jednostkowe, lint, skan artefaktu oraz read-only authenticated E2E; job `edge-payment-helper-tests` również zakończył się sukcesem.
+- [x] Dodano deterministyczne wektory podpisów Przelewy24 (rejestracja i powiadomienie SHA-384), Tpay (MD5), PayU (MD5/SHA-256 oraz odrzucanie nieobsługiwanych/błędnych podpisów) i testy `safeEq`.
+- [ ] Audyt integracyjny biblioteki pozostaje otwarty: trzeba przetestować rzeczywiste wydawanie plików premium, odmowę dla nieuprawnionego użytkownika, signed URL i TTL, ścieżkę final/original PDF oraz błędy watermarkingu w izolowanym środowisku.
+- [ ] Do wyjaśnienia przed zmianą logiki: reguła dostępu obecnie dopuszcza status `refunded`, o ile istnieje `paid_at` i brak `access_revoked_at`. Kod ma osobną decyzję administratora `revokeAccess` przy finalizacji zwrotu; bez odczytu pełnej procedury zwrotu i ustalenia reguły biznesowej nie zmieniać tej semantyki.
+- Granice: PR #128 dodaje testy, nie zmienia logiki webhooków, konfiguracji operatorów, transakcji, bazy, sekretów ani wdrożeń. Nie wykonywano operacji produkcyjnych.
