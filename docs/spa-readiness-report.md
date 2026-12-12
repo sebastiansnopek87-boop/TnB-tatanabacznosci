@@ -65,3 +65,17 @@ Migrację można uznać za gotową do wdrożenia dopiero po zielonym CI dla aktu
 - PR #115 zamknięto jako zastąpiony. Wcześniejsza diagnoza 404 `tnb-brand` jest nieaktualna: kontrola read-only potwierdziła cztery obiekty Storage i HTTP 200 w logach funkcji.
 - Nadal niepotwierdzone: rzeczywisty hosting CyberFolks, dynamiczne trasy bez fixture oraz docelowe przepływy płatności i SMTP. Produkcyjny dry-run migracji i decyzje o wdrożeniu Edge Functions nadal wymagają osobnej akceptacji.
 - Nie wykonano zmian produkcyjnych, migracji bazy ani deployu Edge Functions.
+
+## Aktualizacja audytu — 2026-12-12, źródło Lovable TataNaBacznosci
+
+Ta sekcja jest nadrzędna wobec wcześniejszych, historycznych opisów PR #115 i #117 w tym raporcie. Nie wolno traktować ich starych statusów jako bieżących.
+
+- PR #124 został scalony do `main`: merge commit `926dfc2978214a4fbddc7c5aa191f86ccb3b9557`.
+- Workflow push dla tego commita, run #1118 (ID `49016859058`), zakończył się sukcesem. Joby `build` oraz `edge-payment-helper-tests` mają status `success`. Build przeszedł m.in. fallback SPA, kontrolę 61 tras, Chromium deep-link smoke, TypeScript, granice SPA, izolację legacy runtime, testy jednostkowe, skan artefaktu, lint i read-only authenticated E2E.
+- PR #115 i #117 są zamknięte jako zastąpione; PR #115 przez #122, PR #117 przez #121. Dawny opis blokera `tnb-brand` 404 jest nieaktualny — późniejszy audyt zapisany w roadmapie potwierdził cztery obiekty Storage i HTTP 200 w logach Edge.
+- Odczytano aktywny projekt Lovable `TataNaBacznosci` (ID `182d8df3-9e8b-4c28-9f51-3ca8313666e7`) w trybie read-only. Baza zawiera m.in. 11 rekordów artykułów (6 opublikowanych), 7 stron CMS (6 opublikowanych), 3 opublikowane odcinki podcastu, 3 rekordy wideo (2 opublikowane) i 7 materiałów biblioteki (w tym 2 opublikowane). Liczniki dotyczą tego projektu i nie powinny być mieszane ze starszymi projektami.
+- Kontrola struktury potwierdziła, że artykuły i strony CMS przechowują sekcje JSON; w opublikowanych treściach występują typy sekcji tekst, cytat, obraz, hero, columns, values, CTA oraz bloki strony głównej. Adaptery SPA mają wspólną normalizację sekcji. Wymaga dalszej regresji renderowania rzeczywistych rekordów w preview/środowisku docelowym.
+- Podcast ma trzy opublikowane rekordy z plikami audio i okładkami wskazanymi ścieżkami Storage. Biblioteka ma dwa opublikowane materiały: poradnik z treścią i PDF z wygenerowanym plikiem po watermarkingu. Odczyt rekordów nie stanowi jeszcze dowodu, że wszystkie pliki są dostępne przez docelowe endpointy i poprawnie renderowane w przeglądarce.
+- Kod SPA odczytuje artykuły i strony bezpośrednio przez Supabase/RLS, podcast przez `tnb-podcast`, a administrację biblioteki przez `tnb-library-admin`; pliki chronione są udostępniane osobnymi operacjami. Nie wykryto podstaw do kopiowania danych ani do zmian schematu.
+- Nadal niepotwierdzone pozostają: test rzeczywistego hostingu CyberFolks, pełna regresja dynamicznych tras na rekordach źródłowych, przepływy płatności i SMTP w sandbox/docelowym środowisku, produkcyjny dry-run migracji oraz decyzje właściciela dotyczące PR #103 i wdrożeń Edge Functions.
+- Granice bezpieczeństwa: wykonano wyłącznie odczyty repozytorium i bazy. Nie zmieniano danych, Storage, sekretów, CORS, schematu bazy, Edge Functions ani hostingu. Nie kopiowano treści pomiędzy projektami.
