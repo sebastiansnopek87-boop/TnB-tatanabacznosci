@@ -272,7 +272,7 @@
   - [ ] PR #115 — audyt treści/zasobów przeglądarki. **Bloker: tnb-brand 404 dla obrazów marki — czeka na poprawkę i deploy.** Nie zmieniać CORS ani nie wdrażać funkcji w ramach tego PR. Wymagane: poprawka właściwą ścieżką, deploy zatwierdzony przez właściciela, ponowny audyt i zielone CI; dopiero wtedy rozważyć merge.
 
 - **Otwarte decyzje i weryfikacje**
-  - [ ] Pełne authenticated E2E użytkownika i administratora na dedykowanych kontach testowych; PR #113 dostarczył konfigurację, ale nie jest dowodem zaliczenia pełnego E2E.
+  - [ ] Pełne authenticated E2E użytkownika i administratora na dedykowanych kontach testowych. Potwierdzono w logach CI run #1115 (12.12.2026), że oba zestawy zostały POMINIĘTE z powodu pustych sekretów `TNB_E2E_USER_*` i `TNB_E2E_ADMIN_*`; zielony CI nie potwierdza logowania ani tras chronionych.
   - [ ] Przejrzeć różnice i warunki wdrożenia Edge Functions opisane w `docs/edge-functions-deploy-plan.md`; żadnego deployu automatycznie.
   - [ ] Zweryfikować hosting CyberFolks: zmienne `VITE_*`, fallback `index.html`, odświeżanie deep-linków, logowanie i przepływy zakupowe.
   - [ ] Wykonać dry-run migracji produkcyjnej `20261201043000`; wdrożenie wymaga osobnej akceptacji właściciela.
@@ -283,7 +283,7 @@
 - **Granice bezpieczeństwa**
   - Nie zmieniono produkcyjnej bazy Supabase, danych, sekretów, CORS ani ustawień repo.
   - Nie wdrażano Edge Functions ani migracji produkcyjnych.
-  - PR #115 i #117 pozostają otwarte; PR #118 został scalony po pełnym zielonym CI.
+  - PR #115 i #117 są zamknięte jako zastąpione; PR #118 został scalony po pełnym zielonym CI.
 
 
 ## Aktualizacja po PR #122 — 2026-12-12
