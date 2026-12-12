@@ -132,7 +132,7 @@ export const newHomeSection = (kind: HomeKind): PageSection => {
 
 // A published home record is used only when it is a real home layout; anything else keeps the built-in page.
 export const usableHome = (sections: unknown): sections is PageSection[] =>
-  Array.isArray(sections) && sections.some((s: any) => typeof s?.kind === "string" && s.kind.startsWith("home_") && !s.hidden);
+  Array.isArray(sections) && sections.some((s) => typeof s === "object" && s !== null && "kind" in s && typeof s.kind === "string" && s.kind.startsWith("home_") && !("hidden" in s && s.hidden));
 
 export const spacingClass = (v?: string) => (v === "compact" ? "[&>section]:!py-8 lg:[&>section]:!py-12" : v === "loose" ? "[&>section]:!py-24 lg:[&>section]:!py-36" : "");
 export const focusClass = (v?: string) => ({ top: "object-top", bottom: "object-bottom", left: "object-left", right: "object-right" } as Record<string, string>)[v ?? ""] ?? "object-center";
