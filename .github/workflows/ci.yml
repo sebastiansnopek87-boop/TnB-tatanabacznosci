@@ -36,6 +36,9 @@ jobs:
       - name: Test library order access entitlement policy
         run: deno test supabase/functions/tnb-orders/library-order-access.test.ts
 
+      - name: Test refund access decision policy
+        run: deno test supabase/functions/tnb-orders/refund-access-policy.test.ts
+
       - name: Test payment provider signature vectors
         run: deno test --config supabase/functions/tnb-payments/deno.json supabase/functions/tnb-payments/signatures.test.ts
 
