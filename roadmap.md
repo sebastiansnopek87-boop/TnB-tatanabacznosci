@@ -263,11 +263,12 @@
   - [x] PR #113 — konfiguracja i obsługa testów auth scalona; samo pełne uwierzytelnione E2E użytkownika/admina pozostaje niepotwierdzone.
   - [x] PR #114 — usunięto 21 nieosiągalnych wpisów z `bun.lock`; temat czyszczenia lockfile zamknięty.
   - [x] PR #116 — scalono plan audytu i bezpiecznego wdrażania Edge Functions w `docs/edge-functions-deploy-plan.md`; to dokumentacja, nie wdrożenie.
-  - [x] CI potwierdziło build SPA, fallback tras, pokrycie 61 tras i smoke test 14 publicznych/deep tras w poprzednich przebiegach.
+  - [x] CI potwierdziło build SPA, fallback tras, pokrycie 61 tras i smoke test 14 publicznych/deep tras.
+  - [x] Run #1104 (PR #119, commit `c5d629ddbec5e1f8047ee3cd9fe5fcc5a45c5ffa`) — pełny workflow zakończony sukcesem: build, fallback SPA, 61 tras, smoke test Chromium, TypeScript, granice SPA, izolacja legacy, testy Edge/Deno, 163+ testów jednostkowych, lint, skan artefaktu i authenticated React SPA E2E (read-only) PASS.
 
 - **W toku**
-  - [ ] PR #118 — bezpieczny guard typów w `src/lib/home-content.ts`, usuwa jawne `any` wskazane przez lint w PR #117. CI run #1103 (ID `48912073688`) jest w toku; build, fallback SPA, kontrola tras i testy Edge przeszły. Nie scalać przed pełnym zielonym CI.
-  - [ ] PR #117 — raport gotowości React SPA; CI run #1102 zakończył się błędem lintu `no-explicit-any` w `src/lib/home-content.ts:135`. 163/163 testy jednostkowe przeszły; authenticated E2E i upload artefaktu zostały pominięte po wcześniejszym przerwaniu joba. Naprawa jest w PR #118.
+  - [x] PR #118 — bezpieczny guard typów w `src/lib/home-content.ts` scalony po pełnym zielonym CI run #1103 (ID `48912073688`); merge `20dc1efeb51d63a76dcacf5f6f7c48bf22bc05eb`. Usunięto jawne `any` bez osłabiania reguł lint.
+  - [ ] PR #117 — raport gotowości React SPA pozostaje otwarty. Run #1102 historycznie zakończył się błędem lintu `no-explicit-any` w `src/lib/home-content.ts:135`; poprawka jest już scalona w #118. Należy ponowić CI na aktualnym `main` i potwierdzić pełny authenticated E2E.
   - [ ] PR #115 — audyt treści/zasobów przeglądarki. **Bloker: tnb-brand 404 dla obrazów marki — czeka na poprawkę i deploy.** Nie zmieniać CORS ani nie wdrażać funkcji w ramach tego PR. Wymagane: poprawka właściwą ścieżką, deploy zatwierdzony przez właściciela, ponowny audyt i zielone CI; dopiero wtedy rozważyć merge.
 
 - **Otwarte decyzje i weryfikacje**
