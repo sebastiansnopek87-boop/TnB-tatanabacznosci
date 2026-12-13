@@ -140,7 +140,8 @@ describe("library SPA adapter contracts", () => {
     const redeem = edge.slice(edge.indexOf('if (input.action === "redeemFreeMaterial")'), edge.indexOf("const actor = await requireAdmin"));
     expect(redeem).toContain('eq("token_hash", await sha256(input.data.token))');
     expect(redeem).toContain("request.item_id");
-    expect(redeem).toContain("createSignedUrl(content.file_path, 300");
+    expect(redeem).toContain('resolveLibraryFilePath(content, "public")');
+    expect(redeem).toContain("createSignedUrl(publicFilePath, 300");
     expect(redeem).not.toContain("input.data.itemId");
   });
 
