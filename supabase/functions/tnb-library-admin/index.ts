@@ -7,6 +7,7 @@ const CORS = new Headers({ ...corsHeaders, "Access-Control-Allow-Origin": "*", "
 const BUCKET = "library-files";
 import { isPdfFile } from "./watermark-policy.ts";
 import { watermarkPdf } from "./watermark-pdf.ts";
+import { resolveLibraryFilePath } from "../_shared/library-file-access.ts";
 const EMAIL = /^[^\s@<>"]+@[^\s@<>]+\.[a-z]{2,}$/i;
 
 class HttpError extends Error { constructor(public status: number, message: string) { super(message); } }
@@ -238,7 +239,7 @@ async function handle(s: Db, req: Request, raw: unknown) {
   }
   if (input.action === "adminLibraryFileUrl") {
     const { data: content } = await s.from("library_item_content").select("file_path,original_path,file_name").eq("item_id", input.data.id).maybeSingle();
-    const path = input.data.which === "final" ? content?.file_path : content?.original_path;
+    const path = resolveLibraryFilePath(content, "admin", input.data.which);
     if (!path) throw new HttpError(404, input.data.which === "final" ? "Brak gotowej (oznaczonej) wersji pliku." : "Brak zapisanego oryginału.");
     const options = input.data.download ? { download: content?.file_name ?? "material.pdf" } : undefined;
     const { data: signed, error } = await s.storage.from(BUCKET).createSignedUrl(path, 300, options);
