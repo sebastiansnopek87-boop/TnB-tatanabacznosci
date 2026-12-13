@@ -10,6 +10,7 @@ import { getOutboxFinishDecision } from "../_shared/delivery-outbox.ts";
 import { parseBearerToken } from "../_shared/cron-auth.ts";
 import { sendSmtpMail, smtpConfig } from "../_shared/smtp.ts";
 import { hasLibraryOrderAccess as hasAccess } from "./library-order-access.ts";
+import { createRefundAccessDecision } from "./refund-access-policy.ts";
 
 const CORS = new Headers({
   ...sdkCorsHeaders,
@@ -359,7 +360,7 @@ async function startRefund(db: Db, orderId: string, actor: string, reason: strin
 async function completeRefund(db: Db, orderId: string, actor: string, revokeAccess: boolean) {
   const now = new Date().toISOString();
   const { data } = await db.from("library_orders").update({
-    status: "refunded", refunded_at: now, access_revoked_at: revokeAccess ? now : null, status_changed_by: actor, status_changed_at: now,
+    status: "refunded", ...createRefundAccessDecision(now, revokeAccess), status_changed_by: actor, status_changed_at: now,
   }).eq("id", orderId).eq("status", "refund_pending").select("id");
   if (!data?.length) return false;
   await logOrderEvent(db, orderId, "refunded", revokeAccess ? "Zwrot zakończony. Dostęp do materiału cofnięty." : "Zwrot zakończony. Dostęp do materiału pozostawiony.");
