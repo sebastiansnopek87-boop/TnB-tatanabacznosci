@@ -538,7 +538,7 @@ async function getPurchasedMaterial(db: Db, data: { token: string; file: boolean
   }
   if (order.access_expires_at && new Date(order.access_expires_at) < new Date()) return { error: "Link wygasł. Poproś o nowy na stronie materiału." };
   const { data: item } = await db.from("library_items").select("title, slug, summary, kind").eq("id", order.item_id).maybeSingle();
-  const { data: content } = await db.from("library_item_content").select("body, file_path, file_name, external_url").eq("item_id", order.item_id).maybeSingle();
+  const { data: content } = await db.from("library_item_content").select("body, file_path, original_path, file_name, external_url").eq("item_id", order.item_id).maybeSingle();
   if (data.file) {
     const publicFilePath = resolveLibraryFilePath(content, "public");
     if (!publicFilePath) return { error: "Ten materiał nie ma pliku." };
