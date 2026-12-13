@@ -33,6 +33,9 @@ jobs:
       - name: Test checkout idempotency, cron auth and delivery outbox
         run: deno test --no-check supabase/functions/_shared/checkout-idempotency.test.ts supabase/functions/_shared/cron-auth.test.ts supabase/functions/_shared/delivery-outbox.test.ts
 
+      - name: Test public and admin library file access boundaries
+        run: deno test supabase/functions/_shared/library-file-access.test.ts
+
       - name: Test library order access entitlement policy
         run: deno test supabase/functions/tnb-orders/library-order-access.test.ts
 
