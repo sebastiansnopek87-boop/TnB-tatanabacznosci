@@ -122,3 +122,15 @@ Przetwarzanie PDF biblioteki korzysta teraz z wydzielonego, testowalnego pipelin
 To potwierdza testy helpera i kontrakt kodu, nie rzeczywiste wydawanie plików w Storage. Nadal wymagają weryfikacji signed URL/TTL, separacja użytkowników, publiczny dostęp wyłącznie do finalnego PDF i administracyjny dostęp do oryginału — w izolowanym środowisku z dedykowanymi kontami. Push CI po merge był w toku w chwili sporządzenia aktualizacji.
 
 Nie zmieniono produkcyjnej bazy, danych, Storage, sekretów, CORS ani hostingu; nie wdrażano migracji ani Edge Functions. Autodeploy na CyberFolks nadal nie jest potwierdzony.
+
+
+## Korekta dowodów authenticated E2E — 2026-12-15
+
+Wcześniejszy wpis o skonfigurowanych sekretach testowych i zaliczonym authenticated E2E nie opisuje aktualnego stanu CI i nie może być traktowany jako bieżący dowód. Nowszy log push workflow #1142 (ID 49657922712, commit 9a9534903c6842a0edcda00f1e51bd3579f852cb) pokazuje puste wartości wszystkich czterech sekretów TNB_E2E_USER_EMAIL, TNB_E2E_USER_PASSWORD, TNB_E2E_ADMIN_EMAIL i TNB_E2E_ADMIN_PASSWORD. Skrypt jawnie wypisał SKIP dla testów użytkownika i administratora; sukces kroku oznacza wyłącznie przejście ścieżek gościa oraz dostępnych testów.
+
+- Status user authenticated E2E: **NIEPOTWIERDZONY — pominięty z powodu braku sekretów**.
+- Status admin authenticated E2E: **NIEPOTWIERDZONY — pominięty z powodu braku sekretów**.
+- Push run #1142: oba joby build i edge-payment-helper-tests zakończone sukcesem. Build, route fallback, 61 tras, Chromium deep-link smoke, TypeScript, SPA boundary, legacy isolation, Edge source/config, testy, skan artefaktu i lint PASS.
+- Działanie wymagane: skonfigurować dedykowane, izolowane konta testowe i sekrety CI, a następnie uruchomić workflow i sprawdzić, czy oba scenariusze rzeczywiście wykonały się bez SKIP.
+
+Ta korekta ma pierwszeństwo wobec wcześniejszych, historycznych wpisów raportu o authenticated E2E. Nie używano kont produkcyjnych ani nie zmieniano sekretów w ramach tej aktualizacji.
