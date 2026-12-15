@@ -88,6 +88,8 @@ jobs:
 
       - name: Test library watermark policy contracts
         run: deno test supabase/functions/tnb-library-admin/watermark-policy.test.ts
+      - name: Test library PDF processing failure policy
+        run: deno test supabase/functions/tnb-library-admin/pdf-processing-pipeline.test.ts
 
       - name: Test library PDF watermark integration
         run: deno test --config supabase/functions/tnb-library-admin/deno.json supabase/functions/tnb-library-admin/watermark-pdf.test.ts
