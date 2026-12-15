@@ -8,6 +8,7 @@ const BUCKET = "library-files";
 import { isPdfFile } from "./watermark-policy.ts";
 import { watermarkPdf } from "./watermark-pdf.ts";
 import { resolveLibraryFilePath } from "../_shared/library-file-access.ts";
+import { runLibraryPdfPipeline } from "./pdf-processing-pipeline.ts";
 const EMAIL = /^[^\s@<>"]+@[^\s@<>]+\.[a-z]{2,}$/i;
 
 class HttpError extends Error { constructor(public status: number, message: string) { super(message); } }
@@ -53,28 +54,52 @@ async function logEvent(s: Db, e: { type: string; actor?: string | null; objectK
 }
 async function processPdf(s: Db, itemId: string, input: { originalPath: string; name: string; premarked: boolean }) {
   const now = () => new Date().toISOString();
-  await s.from("library_item_content").upsert({ item_id: itemId, original_path: input.originalPath, file_path: null, file_name: input.name.slice(0, 200), watermark_status: "pending", watermark_error: null, updated_at: now() });
-  await s.from("library_item_content").update({ watermark_status: "processing" }).eq("item_id", itemId);
-  try {
-    const download = await s.storage.from(BUCKET).download(input.originalPath);
-    if (download.error || !download.data) throw new HttpError(500, "Nie udało się odczytać oryginału pliku.");
-    const bytes = new Uint8Array(await download.data.arrayBuffer());
-    if (!isPdfFile(bytes)) throw new HttpError(400, "Plik nie jest prawidłowym dokumentem PDF.");
-    const marked = input.premarked ? bytes : await watermarkPdf(bytes);
-    const path = "files/" + itemId + "/" + crypto.randomUUID() + "-tnb.pdf";
-    const upload = await s.storage.from(BUCKET).upload(path, marked, { contentType: "application/pdf", upsert: false });
-    if (upload.error) throw new HttpError(500, "Nie udało się zapisać oznaczonej wersji pliku.");
-    const { error } = await s.from("library_item_content").update({
-      file_path: path, watermark_status: "ready", watermark_source: input.premarked ? "premarked" : "auto",
-      watermark_error: null, pdf_generated_at: now(), updated_at: now()
-    }).eq("item_id", itemId);
-    if (error) throw new HttpError(500, "Nie udało się przypisać oznaczonego pliku.");
-    return { status: "ready" as const };
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Nieoczekiwany błąd przetwarzania PDF.";
-    await s.from("library_item_content").update({ watermark_status: "failed", watermark_error: message, file_path: null, updated_at: now() }).eq("item_id", itemId);
-    return { status: "failed" as const, error: message };
-  }
+  return await runLibraryPdfPipeline({
+    markPending: async () => {
+      const { error } = await s.from("library_item_content").upsert({
+        item_id: itemId, original_path: input.originalPath, file_path: null,
+        file_name: input.name.slice(0, 200), watermark_status: "pending",
+        watermark_error: null, updated_at: now()
+      });
+      if (error) throw new HttpError(500, "Nie udało się przygotować rekordu pliku.");
+    },
+    markProcessing: async () => {
+      const { error } = await s.from("library_item_content").update({ watermark_status: "processing" }).eq("item_id", itemId);
+      if (error) throw new HttpError(500, "Nie udało się rozpocząć przetwarzania PDF.");
+    },
+    readOriginal: async () => {
+      const download = await s.storage.from(BUCKET).download(input.originalPath);
+      if (download.error || !download.data) throw new HttpError(500, "Nie udało się odczytać oryginału pliku.");
+      return new Uint8Array(await download.data.arrayBuffer());
+    },
+    transform: async (bytes) => {
+      if (!isPdfFile(bytes)) throw new HttpError(400, "Plik nie jest prawidłowym dokumentem PDF.");
+      return input.premarked ? bytes : await watermarkPdf(bytes);
+    },
+    uploadFinal: async (bytes) => {
+      const path = "files/" + itemId + "/" + crypto.randomUUID() + "-tnb.pdf";
+      const upload = await s.storage.from(BUCKET).upload(path, bytes, { contentType: "application/pdf", upsert: false });
+      if (upload.error) throw new HttpError(500, "Nie udało się zapisać oznaczonej wersji pliku.");
+      return path;
+    },
+    attachFinal: async (path) => {
+      const { error } = await s.from("library_item_content").update({
+        file_path: path, watermark_status: "ready", watermark_source: input.premarked ? "premarked" : "auto",
+        watermark_error: null, pdf_generated_at: now(), updated_at: now()
+      }).eq("item_id", itemId);
+      if (error) throw new HttpError(500, "Nie udało się przypisać oznaczonego pliku.");
+    },
+    removeFinal: async (path) => {
+      const { error } = await s.storage.from(BUCKET).remove([path]);
+      if (error) throw new HttpError(500, "Nie udało się usunąć nieprzypisanego pliku PDF.");
+    },
+    markFailed: async (message) => {
+      const { error } = await s.from("library_item_content").update({
+        watermark_status: "failed", watermark_error: message, file_path: null, updated_at: now()
+      }).eq("item_id", itemId);
+      if (error) throw new HttpError(500, "Nie udało się zapisać statusu błędu PDF.");
+    }
+  });
 }
 
 const Id = z.string().uuid();
