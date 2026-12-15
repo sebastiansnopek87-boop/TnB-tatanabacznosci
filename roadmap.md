@@ -331,3 +331,13 @@
 - [ ] Sprawdzić wynik push CI po merge commicie `0c2670c`; w chwili aktualizacji workflow był w toku.
 - [ ] Ustalić staging/hosting CyberFolks i sposób autodeployu; obecny CI buduje artefakt, ale nie publikuje go na hosting.
 - Granice: brak zmian produkcyjnej bazy, Storage, sekretów, CORS, hostingu, migracji i wdrożeń Edge Functions.
+
+
+## Decyzja właściciela — kolejność uruchomienia płatności
+
+- [x] Potwierdzono: integrację z operatorem/bramką płatniczą odkładamy na sam koniec, po uruchomieniu aplikacji na produkcji.
+- [ ] Do tego czasu realizować wszystkie pozostałe obszary React SPA, CMS, kont i ról, biblioteki, treści, newslettera/formularzy, bezpieczeństwa, hostingu, wdrożenia i testów integracyjnych, z wyłączeniem aktywacji operatora płatności.
+- [ ] W trakcie prac utrzymać płatności w stanie nieaktywnym/testowym: nie dodawać produkcyjnych kluczy, nie uruchamiać webhooków live, nie wykonywać rzeczywistych obciążeń ani zwrotów.
+- [ ] Przed uruchomieniem produkcyjnym przygotować checklistę operatora, konfigurację sekretów, webhooków, idempotencji, obsługi statusów i testów; wykonać ją dopiero po osobnej decyzji właściciela na końcowym etapie.
+- [ ] Testować pozostałe ścieżki bez prawdziwych transakcji: fixture, mocki i środowisko sandbox tylko tam, gdzie jest to potrzebne do sprawdzenia niezależnych od operatora zachowań aplikacji.
+- Kolejność priorytetów: (1) kompletność i stabilność SPA, (2) autoryzacja i role, (3) treści/CMS i biblioteka/Storage, (4) poczta i formularze w trybie kontrolowanym, (5) hosting i autodeploy, (6) regresja na środowisku docelowym, (7) operator płatności jako ostatni etap.
