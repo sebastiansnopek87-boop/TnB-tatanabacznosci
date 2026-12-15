@@ -319,3 +319,15 @@
 - [ ] Dalsza regresja integracyjna biblioteki: awarie zapisu statusu i przypisania PDF, sprzątanie osieroconych plików, signed URL/TTL i izolacja użytkowników — wyłącznie w izolowanym środowisku testowym.
 - [ ] Ustalić i udokumentować mechanizm autodeployu SPA na CyberFolks. Obecny `.github/workflows/ci.yml` uruchamia build, testy i publikuje artefakt Actions (retencja 14 dni); w tym workflow nie ma kroku wdrożenia na hosting. Nie potwierdzono, czy CyberFolks ma osobny webhook lub pipeline.
 - Granice: PR #131 nie zmieniał danych, Storage, Edge Functions, migracji, sekretów ani hostingu. Nie wykonano wdrożenia produkcyjnego.
+
+
+## Aktualizacja po PR #133 — 2026-12-15
+
+- [x] PR #133 scalony do `main`: merge commit `0c2670c35fa61ccc74eb9a916491b0f7b179841a`.
+- [x] CI PR #133 run #1139 (ID `49481130485`) zakończył się sukcesem dla obu jobów: `build` oraz `edge-payment-helper-tests`.
+- [x] Przetwarzanie PDF biblioteki wydzielono do testowalnego pipeline'u. Błędy zapisów pending/processing są obsługiwane, awaria przypisania finalnego pliku uruchamia sprzątanie Storage, a błędy sprzątania i zapisu statusu failed są zachowywane w wyniku.
+- [x] Test kontraktowy SPA zaktualizowano do nowego podziału odpowiedzialności; nie usunięto asercji zachowania oryginału, osobnego finalnego pliku i watermarkingu.
+- [ ] Dalsza integracyjna regresja biblioteki: signed URL/TTL, odmowa dostępu innemu użytkownikowi, odczyt wyłącznie finalnego PDF dla odbiorcy publicznego i ścieżka oryginału wyłącznie dla admina. Wymaga dedykowanych kont i izolowanego środowiska.
+- [ ] Sprawdzić wynik push CI po merge commicie `0c2670c`; w chwili aktualizacji workflow był w toku.
+- [ ] Ustalić staging/hosting CyberFolks i sposób autodeployu; obecny CI buduje artefakt, ale nie publikuje go na hosting.
+- Granice: brak zmian produkcyjnej bazy, Storage, sekretów, CORS, hostingu, migracji i wdrożeń Edge Functions.
