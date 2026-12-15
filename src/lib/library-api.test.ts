@@ -189,12 +189,16 @@ describe("library SPA adapter contracts", () => {
     const edge = readFileSync(new URL("../../supabase/functions/tnb-library-admin/index.ts", import.meta.url), "utf8");
     const process = edge.slice(edge.indexOf("async function processPdf"), edge.indexOf("const Id = z.string().uuid()"));
     expect(process).toContain("original_path: input.originalPath");
+    expect(process).toContain("readOriginal: async () =>");
     expect(process).toContain('download(input.originalPath)');
+    expect(process).toContain("transform: async (bytes) =>");
+    expect(process).toContain('input.premarked ? bytes : await watermarkPdf(bytes)');
+    expect(process).toContain("uploadFinal: async (bytes) =>");
     expect(process).toContain('const path = "files/" + itemId + "/"');
-    expect(process).toContain('upload(path, marked');
+    expect(process).toContain(".upload(path, bytes");
+    expect(process).toContain("attachFinal: async (path) =>");
     expect(process).toContain("file_path: path");
     expect(process).not.toContain('upload(input.originalPath');
-    expect(process).toContain('input.premarked ? bytes : await watermarkPdf(bytes)');
   });
 
   it("keeps supported image MIME types in the shared Edge upload policy", () => {
