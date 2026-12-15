@@ -111,3 +111,14 @@ Ta sekcja jest nadrzędna wobec wcześniejszych, historycznych opisów PR #115 i
 - Następny bezpieczny etap: ustalić dostępny mechanizm wdrażania CyberFolks i przygotować projekt konfiguracji/pipeline z dry-run lub staging. Nie dodawać sekretów ani uruchamiać produkcyjnego deployu bez potwierdzenia docelowego katalogu, sposobu uwierzytelnienia i zgody właściciela.
 - Nadal otwarte: rzeczywisty hosting/deep-linki, dynamiczne trasy z fixture, płatności i SMTP w sandbox, dry-run migracji produkcyjnej, decyzja PR #103 oraz plan Edge Functions.
 - Nie wykonano zmian produkcyjnych, migracji, deployu Edge Functions, zmian sekretów, danych ani Storage.
+
+
+## Aktualizacja po PR #133 — 2026-12-15
+
+PR #133 został scalony do `main` (merge commit `0c2670c35fa61ccc74eb9a916491b0f7b179841a`) po zielonym CI run #1139 / `49481130485`. Oba joby zakończyły się sukcesem: `build` i `edge-payment-helper-tests`.
+
+Przetwarzanie PDF biblioteki korzysta teraz z wydzielonego, testowalnego pipeline'u. Obsłużono błędy zapisu stanów, sprzątanie osieroconego pliku po nieudanym przypisaniu oraz raportowanie wtórnych błędów sprzątania/statusu. Test kontraktowy SPA sprawdza aktualny podział odpowiedzialności oraz zachowanie oryginalnego i finalnego pliku.
+
+To potwierdza testy helpera i kontrakt kodu, nie rzeczywiste wydawanie plików w Storage. Nadal wymagają weryfikacji signed URL/TTL, separacja użytkowników, publiczny dostęp wyłącznie do finalnego PDF i administracyjny dostęp do oryginału — w izolowanym środowisku z dedykowanymi kontami. Push CI po merge był w toku w chwili sporządzenia aktualizacji.
+
+Nie zmieniono produkcyjnej bazy, danych, Storage, sekretów, CORS ani hostingu; nie wdrażano migracji ani Edge Functions. Autodeploy na CyberFolks nadal nie jest potwierdzony.
