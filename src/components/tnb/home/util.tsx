@@ -1,4 +1,4 @@
-import { Link } from "@tanstack/react-router";
+import { CmsLink } from "@/components/pages/CmsLink";
 import type { ReactNode } from "react";
 import type { PageSection } from "@/lib/pages";
 
@@ -14,8 +14,7 @@ export function Gold({ t, cls = "text-gold" }: { t: string; cls?: string }) {
   return <>{t.split(/(\*[^*]+\*)/).map((p, i) => (p.startsWith("*") && p.endsWith("*") && p.length > 2 ? <span key={i} className={cls}>{p.slice(1, -1)}</span> : p))}</>;
 }
 
-// Internal links use the router; external ones open in a new tab.
-export function SmartLink({ href, className, children, ...rest }: { href: string; className?: string; children: ReactNode } & Record<string, unknown>) {
-  if (href.startsWith("/") && !href.includes("?") && !href.includes("#")) return <Link to={href as "/"} className={className} {...rest}>{children}</Link>;
-  return <a href={href} className={className} {...(href.startsWith("http") ? { target: "_blank", rel: "noopener noreferrer" } : {})} {...rest}>{children}</a>;
+// Internal links stay inside the app; external ones open in a new tab.
+export function SmartLink(props: { href: string; className?: string; children: ReactNode } & Record<string, unknown>) {
+  return <CmsLink {...props} />;
 }

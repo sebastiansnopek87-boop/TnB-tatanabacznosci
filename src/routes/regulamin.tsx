@@ -1,10 +1,16 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { getPublicPage } from "@/lib/api/pages";
+import { PageLoadError } from "@/components/pages/PageLoadError";
 import { LegalPageView, legalHead } from "@/components/tnb/LegalPageView";
 
 export const Route = createFileRoute("/regulamin")({
   loader: () => getPublicPage({ data: { key: "regulamin" } }),
   head: ({ loaderData }) => legalHead("regulamin", loaderData),
-  component: () => <LegalPageView slug="regulamin" page={Route.useLoaderData()} />,
-  errorComponent: () => <LegalPageView slug="regulamin" page={null} />,
+  component: LegalRoutePage,
+  // A failed read says nothing about approval, so it must not show the "not approved" notice; noindex stays (no loader data).
+  errorComponent: ({ reset }) => <PageLoadError eyebrow="Informacje" title="Regulamin" reset={reset} />,
 });
+
+function LegalRoutePage() {
+  return <LegalPageView slug="regulamin" page={Route.useLoaderData()} />;
+}

@@ -61,9 +61,71 @@ export const newSection = (kind: SectionKind = "text"): PageSection => ({
   items: kind === "columns" ? [{ title: "", body: "" }, { title: "", body: "" }] : [],
 });
 
-// Older rows lack the newer fields — fill defaults so every renderer can rely on them.
-export const normalizeSections = (raw: unknown): PageSection[] =>
-  (Array.isArray(raw) ? raw : []).map((s: any) => ({ ...newSection(s?.kind ?? "text"), ...s, items: Array.isArray(s?.items) ? s.items : [], buttons: Array.isArray(s?.buttons) ? s.buttons : [] }));
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const text = (v: unknown) => (typeof v === "string" ? v : "");
+const KNOWN_KINDS = new Set<string>(["hero", "text", "values", "columns", "quote", "image", "cta", ...HOME_KINDS]);
+const TEXT_FIELDS = ["eyebrow", "heading", "body", "imageAlt", "caption", "quoteAuthor"] as const;
+const ITEM_OPTIONAL = ["href", "cta", "image", "alt"] as const;
+
+function cleanItem(raw: Record<string, unknown>): PageItem {
+  const ok = typeof raw["title"] === "string" && typeof raw["body"] === "string" && ITEM_OPTIONAL.every((k) => raw[k] === undefined || typeof raw[k] === "string");
+  if (ok) return raw as PageItem;
+  const item: Record<string, unknown> = { ...raw, title: text(raw["title"]), body: text(raw["body"]) };
+  for (const k of ITEM_OPTIONAL) if (typeof item[k] !== "string") delete item[k];
+  return item as PageItem;
+}
+const cleanButton = (raw: Record<string, unknown>): PageButton =>
+  typeof raw["label"] === "string" && typeof raw["href"] === "string" ? (raw as PageButton) : { ...raw, label: text(raw["label"]), href: text(raw["href"]) };
+
+// Stored rows are JSON that any renderer must be able to trust: older rows lack newer fields and a
+// damaged row may carry wrong types. Well-formed sections come back unchanged (same keys and values,
+// so legal digests stay stable); anything else is repaired to a safe default instead of crashing a page.
+export const normalizeSections = (raw: unknown): PageSection[] => {
+  const ids = new Set<string>();
+  return (Array.isArray(raw) ? raw : []).filter(isRecord).map((s, index) => {
+    const kind = (typeof s["kind"] === "string" && KNOWN_KINDS.has(s["kind"]) ? s["kind"] : "text") as SectionKind;
+    const out: Record<string, unknown> = {
+      ...newSection(kind), ...s, kind,
+      items: Array.isArray(s["items"]) ? s["items"].filter(isRecord).map(cleanItem) : [],
+      buttons: Array.isArray(s["buttons"]) ? s["buttons"].filter(isRecord).map(cleanButton) : [],
+    };
+    // A missing or repeated id would give React unstable or duplicate keys.
+    if (typeof s["id"] !== "string" || !s["id"] || ids.has(s["id"])) out["id"] = `auto${index}`;
+    ids.add(out["id"] as string);
+    for (const k of TEXT_FIELDS) if (typeof out[k] !== "string") out[k] = "";
+    if (out["layout"] !== "left" && out["layout"] !== "right") out["layout"] = "right";
+    if (out["display"] !== "full" && out["display"] !== "inset" && out["display"] !== "featured") out["display"] = "full";
+    if (typeof out["decorative"] !== "boolean") out["decorative"] = false;
+    if (typeof out["image"] !== "string" || !out["image"]) out["image"] = null;
+    // A non-boolean flag still hides: never show what was meant to stay hidden.
+    if (typeof out["hidden"] !== "boolean") out["hidden"] = Boolean(out["hidden"]);
+    if ("optional" in out && typeof out["optional"] !== "boolean") out["optional"] = Boolean(out["optional"]);
+    if ("textFormats" in out && !isRecord(out["textFormats"])) delete out["textFormats"];
+    if ("settings" in out) {
+      const settings = out["settings"];
+      if (!isRecord(settings)) delete out["settings"];
+      else if (Object.values(settings).some((v) => typeof v !== "string")) out["settings"] = Object.fromEntries(Object.entries(settings).filter(([, v]) => typeof v === "string"));
+    }
+    return out as PageSection;
+  });
+};
+
+// The public page read is the only CMS response rendered for guests; check its shape before use.
+// null = not found / not published; a non-null value of the wrong shape is a failed read, not a missing page.
+export function normalizePublicPage(raw: unknown): PublicPage | null {
+  if (raw === null || raw === undefined) return null;
+  if (!isRecord(raw) || typeof raw["id"] !== "string" || !raw["id"] || typeof raw["slug"] !== "string" || typeof raw["title"] !== "string") {
+    throw new Error("Usługa stron zwróciła nieprawidłową odpowiedź.");
+  }
+  return {
+    id: raw["id"], slug: raw["slug"], system_key: typeof raw["system_key"] === "string" ? raw["system_key"] : null,
+    title: raw["title"], intro: text(raw["intro"]), sections: normalizeSections(raw["sections"]),
+    seo_title: text(raw["seo_title"]), seo_description: text(raw["seo_description"]),
+    published_at: typeof raw["published_at"] === "string" ? raw["published_at"] : null, updated_at: text(raw["updated_at"]),
+    ...(typeof raw["status"] === "string" ? { status: raw["status"] } : {}),
+    ...(typeof raw["legal_approved"] === "boolean" ? { legal_approved: raw["legal_approved"] } : {}),
+  };
+}
 
 export const pageImageUrl = (pageId: string, file: string) => {
   const base = getSupabaseBaseUrl();
@@ -76,3 +138,18 @@ export const isSafeHref = (h: string) => /^\/(?!\/)[\w\-/#?=&.%]*$/.test(h) || /
 // Builder draft: the editable copy of a page; publishing copies it to the public columns.
 export type PageDraft = { slug: string; title: string; intro: string; sections: PageSection[]; seo_title: string; seo_description: string };
 export type PageVersion = { id: string; kind: "draft" | "publish" | "restore"; created_at: string; snapshot: PageDraft };
+
+
+// Buttons shown to visitors: a label and an address the site accepts. The editor keeps unfinished ones.
+export const publicButtons = (buttons: PageButton[]) => buttons.filter((b) => b.label.trim() !== "" && isSafeHref(b.href));
+
+// How a CMS address is opened: inside the app (without reloading it), in a new tab, by the mail client, or not at all.
+export type LinkTarget = { kind: "internal"; plain: boolean } | { kind: "external"; newTab: boolean } | null;
+export function linkTarget(href: unknown): LinkTarget {
+  if (typeof href !== "string" || !isSafeHref(href)) return null;
+  if (href.startsWith("/")) return { kind: "internal", plain: !/[?#]/.test(href) };
+  return { kind: "external", newTab: href.startsWith("https://") };
+}
+
+// Public detail addresses for articles, episodes, meetings and CMS subpages.
+export const isContentSlug = (slug: unknown): slug is string => typeof slug === "string" && /^[a-z0-9-]{1,120}$/.test(slug);

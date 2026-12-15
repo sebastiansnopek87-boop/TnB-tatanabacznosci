@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
+import { isContentSlug } from "@/lib/pages";
 import type { MeetingDetail, MyReg, PublicMeeting, RegStatus } from "@/lib/meetings";
 
 type Input<T> = { data: T };
@@ -29,8 +30,13 @@ async function invoke<T>(action: string, data?: unknown): Promise<T> {
   return result as T;
 }
 
-export const listMeetings = () => invoke<PublicMeeting[]>("listMeetings");
-export const getMeeting = ({ data }: Input<{ slug: string }>) => invoke<MeetingDetail | null>("getMeeting", data);
+export const listMeetings = () => invoke<unknown>("listMeetings").then((list) => {
+  if (!Array.isArray(list)) throw new Error("Usługa spotkań zwróciła nieprawidłową odpowiedź.");
+  return list as PublicMeeting[];
+});
+// An address that cannot be a meeting slug is "not found", not a failed request.
+export const getMeeting = ({ data }: Input<{ slug: string }>) =>
+  isContentSlug(data.slug) ? invoke<MeetingDetail | null>("getMeeting", data) : Promise.resolve(null);
 export const getMyRegistration = ({ data }: Input<{ meetingId: string }>) => invoke<MyReg | null>("getMyRegistration", data);
 export const listMyRegistrations = () => invoke<Array<MyReg & {
   id: string; title: string; slug: string | null; kind: string; starts_at: string; ends_at: string | null;

@@ -1,7 +1,7 @@
-import { Link } from "@tanstack/react-router";
 import type { MouseEvent, ReactNode } from "react";
 import { PageHeading, PageShell } from "@/components/tnb/PageShell";
-import { isHomeKind, normalizeSections, type PageSection } from "@/lib/pages";
+import { isHomeKind, normalizeSections, publicButtons, type PageSection } from "@/lib/pages";
+import { CmsLink } from "./CmsLink";
 import { HomeBlock } from "@/components/tnb/home/HomeBlock";
 
 import { RichText } from "./RichText";
@@ -25,7 +25,9 @@ function Paragraphs({ text, className = "", a = noA, format }: { text: string; c
 }
 
 function Buttons({ s, center, a = noA }: { s: PageSection; center?: boolean; a?: A }) {
-  if (!s.buttons.length) return null;
+  // Visitors see only finished buttons with an accepted address; the editor (a !== noA) keeps every slot.
+  const buttons = a === noA ? publicButtons(s.buttons) : s.buttons;
+  if (!buttons.length) return null;
   const cls = (i: number) => i === 0
     ? "inline-block bg-gold px-7 py-3.5 text-[0.72rem] uppercase tracking-[0.16em] text-primary-foreground transition-colors hover:bg-gold-bright"
     : i === 1
@@ -33,11 +35,7 @@ function Buttons({ s, center, a = noA }: { s: PageSection; center?: boolean; a?:
       : "inline-block px-2 py-3.5 text-[0.72rem] uppercase tracking-[0.16em] text-foreground/75 underline-offset-4 hover:text-gold hover:underline";
   return (
     <div className={`mt-9 flex flex-wrap items-center gap-3 ${center ? "justify-center" : ""}`}>
-      {s.buttons.map((b, i) => b.href.startsWith("/") && !b.href.includes("?")
-        ? <Link key={i} to={b.href as "/"} className={cls(i)} {...a(`button-${i}`)}>{b.label}</Link>
-        : b.href.startsWith("/")
-          ? <a key={i} href={b.href} className={cls(i)} {...a(`button-${i}`)}>{b.label}</a>
-          : <a key={i} href={b.href} target="_blank" rel="noopener noreferrer" className={cls(i)} {...a(`button-${i}`)}>{b.label}</a>)}
+      {buttons.map((b, i) => <CmsLink key={i} href={b.href} className={cls(i)} {...a(`button-${i}`)}>{b.label}</CmsLink>)}
     </div>
   );
 }

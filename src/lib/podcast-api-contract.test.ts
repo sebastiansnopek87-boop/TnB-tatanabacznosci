@@ -14,7 +14,9 @@ import {
 const id = "00000000-0000-4000-8000-000000000002";
 
 beforeEach(() => {
-  invoke.mockReset().mockResolvedValue({ data: { ok: true }, error: null });
+  invoke.mockReset().mockImplementation(async (_name: string, options: { body: { action: string } }) => ({
+    data: options.body.action === "listEpisodes" ? [] : { ok: true }, error: null,
+  }));
   getSession.mockReset().mockResolvedValue({ data: { session: { access_token: "admin-token" } }, error: null });
 });
 
@@ -55,7 +57,7 @@ describe("podcast SPA contract", () => {
 
   it("allows anonymous public reads but blocks admin calls without a session", async () => {
     getSession.mockResolvedValueOnce({ data: { session: null }, error: null });
-    await expect(listEpisodes()).resolves.toEqual({ ok: true });
+    await expect(listEpisodes()).resolves.toEqual([]);
     expect(invoke).toHaveBeenCalledWith("tnb-podcast", { body: { action: "listEpisodes" }, headers: {} });
 
     getSession.mockResolvedValueOnce({ data: { session: null }, error: null });

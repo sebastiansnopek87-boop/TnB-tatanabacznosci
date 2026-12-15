@@ -1,5 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
-import type { PageDraft, PageSection, PageVersion, PublicPage } from "@/lib/pages";
+import { normalizePublicPage, type PageDraft, type PageSection, type PageVersion, type PublicPage } from "@/lib/pages";
 
 export type PageListItem = {
   id: string;
@@ -71,7 +71,7 @@ async function invokePublicPages<T>(body: Record<string, unknown>): Promise<T> {
 }
 
 export function getPublicPage({ data }: { data: { key?: string; slug?: string } }): Promise<PublicPage | null> {
-  return invokePublicPages<PublicPage | null>({ action: "getPublicPage", data });
+  return invokePublicPages<unknown>({ action: "getPublicPage", data }).then(normalizePublicPage);
 }
 
 export function adminListPages(): Promise<PageListItem[]> {

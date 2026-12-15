@@ -15,9 +15,12 @@ import {
 const id = "00000000-0000-4000-8000-000000000002";
 const versionId = "00000000-0000-4000-8000-000000000003";
 const draft = {} as never;
+const publicPage = { id, slug: "strona-testowa", system_key: null, title: "Strona testowa", intro: "", sections: [], seo_title: "", seo_description: "", published_at: null, updated_at: "2026-12-01T10:00:00Z" };
 
 beforeEach(() => {
-  invoke.mockReset().mockResolvedValue({ data: { ok: true }, error: null });
+  invoke.mockReset().mockImplementation(async (_name: string, options: { body: { action: string } }) => ({
+    data: options.body.action === "getPublicPage" ? publicPage : { ok: true }, error: null,
+  }));
   getSession.mockReset().mockResolvedValue({ data: { session: { access_token: "admin-token" } }, error: null });
 });
 
@@ -63,7 +66,7 @@ describe("pages SPA contract", () => {
 
   it("keeps public reads anonymous and blocks admin actions without a session", async () => {
     getSession.mockResolvedValueOnce({ data: { session: null }, error: null });
-    await expect(getPublicPage({ data: { key: "home" } })).resolves.toEqual({ ok: true });
+    await expect(getPublicPage({ data: { key: "home" } })).resolves.toEqual(publicPage);
     expect(invoke).toHaveBeenCalledWith("tnb-pages", { body: { action: "getPublicPage", data: { key: "home" } } });
     getSession.mockResolvedValueOnce({ data: { session: null }, error: null });
     await expect(adminListPages()).rejects.toThrow("Sesja wygasła");

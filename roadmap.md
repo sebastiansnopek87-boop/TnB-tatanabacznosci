@@ -321,6 +321,17 @@
 - Granice: bez zmian bazy, danych, sekretów, Storage, CORS, Edge Functions i hostingu; bez integracji płatności.
 
 
+## Etap 2026-12-15 — renderowanie treści CMS i publicznych modułów
+- [x] `normalizeSections` naprawia uszkodzone wiersze JSON (złe typy, brak/duplikat id, nieznany typ sekcji, elementy niebędące sekcjami) zamiast wywracać stronę; poprawne sekcje wracają bez zmian, skrót SHA-256 dokumentu prawnego pozostaje identyczny (test z wartością sprzed zmiany).
+- [x] `getPublicPage` sprawdza kształt odpowiedzi (`normalizePublicPage`): `null` = brak publikacji, zła odpowiedź = błąd odczytu; flaga `legal_approved` liczy się tylko jako boolean.
+- [x] Adresy z CMS przez wspólny `CmsLink`: adresy wewnętrzne z `?`/`#` (np. `/auth?tryb=rejestracja`) otwierają się bez przeładowania aplikacji, `https` w nowej karcie, `mailto` w programie pocztowym, pozostałe nie są odnośnikiem. Goście nie widzą przycisków bez etykiety lub z niedozwolonym adresem.
+- [x] Błąd odczytu strony CMS/prawnej pokazuje „Nie udało się wczytać tej strony” z ponowieniem zamiast „nie istnieje”, „W przygotowaniu” lub ostrzeżenia o braku zatwierdzenia; `noindex` zachowany.
+- [x] Podcast i spotkania: niemożliwy slug = „nie znaleziono” bez zapytania; lista, która nie jest listą = czytelny błąd.
+- [ ] Sprawdzić te ścieżki na backendzie produkcyjnym (podgląd Lovable nie ma funkcji `tnb-*`; weryfikacja w przeglądarce użyła odpowiedzi podstawionych w teście).
+- [ ] Artykuły: błąd odczytu szczegółu trafia na ogólny ekran błędu bez nagłówka i stopki — do ujednolicenia z `PageLoadError`.
+- Granice: tylko kod klienta i testy; bez zmian bazy, danych, Edge Functions i wdrożeń.
+
+
 ## Aktualizacja po PR #131 — 2026-12-15
 - [x] PR #131 scalony do `main`: merge commit `32a854ea9885c8b51031770295d8c3ab65b0a993`; PR head `f191c8af24bd04b10822841edbf02a485fe2a6aa`.
 - [x] CI PR #131 run #1134 (ID `49065840683`) zakończył się sukcesem dla obu jobów: `build` oraz `edge-payment-helper-tests`.

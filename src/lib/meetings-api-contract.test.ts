@@ -16,7 +16,11 @@ import {
 const id = "00000000-0000-4000-8000-000000000002";
 const token = "00000000-0000-4000-8000-000000000003";
 
-beforeEach(() => invoke.mockReset().mockResolvedValue({ data: { ok: true }, error: null }));
+beforeEach(() => {
+  invoke.mockReset().mockImplementation(async (_name: string, options: { body: { action: string } }) => ({
+    data: options.body.action === "listMeetings" ? [] : { ok: true }, error: null,
+  }));
+});
 
 describe("meetings SPA contract", () => {
   it("routes all sixteen public, user and admin actions through tnb-meetings", async () => {
