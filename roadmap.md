@@ -331,3 +331,13 @@
 - [ ] Sprawdzić wynik push CI po merge commicie `0c2670c`; w chwili aktualizacji workflow był w toku.
 - [ ] Ustalić staging/hosting CyberFolks i sposób autodeployu; obecny CI buduje artefakt, ale nie publikuje go na hosting.
 - Granice: brak zmian produkcyjnej bazy, Storage, sekretów, CORS, hostingu, migracji i wdrożeń Edge Functions.
+
+
+## Aktualizacja CI — 2026-12-15, run #1142
+
+- [x] Push workflow dla main na commicie 9a9534903c6842a0edcda00f1e51bd3579f852cb zakończył się sukcesem: run ID 49657922712; oba joby build i edge-payment-helper-tests mają success.
+- [x] Build, statyczny fallback SPA, 61 tras, Chromium deep-link smoke, TypeScript, granice SPA, izolacja legacy runtime, kontrola źródeł/config Edge Functions, testy jednostkowe, skan artefaktu, lint i testy kontraktowe Edge przeszły.
+- [ ] **Authenticated E2E nadal NIEZALICZONE:** log run #1142 jawnie pokazuje puste sekrety TNB_E2E_USER_EMAIL/PASSWORD oraz TNB_E2E_ADMIN_EMAIL/PASSWORD; skrypt pominął oba scenariusze i zakończył krok sukcesem po testach gościa. Zielony status joba nie potwierdza logowania użytkownika ani administratora.
+- [ ] Uzupełnić dedykowane, izolowane konta testowe i sekrety CI, następnie potwierdzić rzeczywiste przejście obu scenariuszy read-only.
+- [ ] Osobno zweryfikować integracyjne scenariusze Storage biblioteki, hosting CyberFolks/autodeploy, płatności i SMTP w sandboxie oraz pozostałe decyzje właściciela.
+- Granice: run #1142 nie wdrażał aplikacji na hosting, Edge Functions ani migracji produkcyjnych; nie zmieniał danych, Storage ani sekretów.
