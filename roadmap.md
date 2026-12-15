@@ -311,6 +311,16 @@
 - Granice: PR #128 dodaje testy, nie zmienia logiki webhooków, konfiguracji operatorów, transakcji, bazy, sekretów ani wdrożeń. Nie wykonywano operacji produkcyjnych.
 
 
+## Etap 2026-12-15 — raportowanie E2E i reguły hostingu statycznego
+- [x] `scripts/spa-auth-e2e.mjs` raportuje `guest` / `user` / `admin` osobno jako PASS, FAIL lub SKIP (log, adnotacje, podsumowanie joba). Brak sekretów = SKIP, nigdy PASS; połowa pary, zły adres, konto z listy zakazanej lub to samo konto w obu rolach = FAIL. `TNB_E2E_REQUIRE_AUTH=1` zamienia SKIP w FAIL. Dodano asercje: sesja po odświeżeniu, zwykłe konto widzi „Brak dostępu” na `/admin`, `/admin` po wylogowaniu wraca do `/auth`.
+- [x] `public/.htaccess`: 404 dla brakujących `/assets/*`, cache `immutable` dla `/assets/`, `no-cache` dla `index.html`, `nosniff`; sprawdzone na Apache 2.4.71. Nowy krok CI `scripts/check-static-hosting.mjs`.
+- [x] Dokumentacja: `docs/operations/authenticated-e2e-accounts.md`, `docs/operations/cyberfolks-static-hosting.md`.
+- [ ] Właściciel: dwa dedykowane konta testowe i sekrety `TNB_E2E_USER_EMAIL`, `TNB_E2E_USER_PASSWORD`, `TNB_E2E_ADMIN_EMAIL`, `TNB_E2E_ADMIN_PASSWORD`; do tego czasu zestawy `user` i `admin` pozostają SKIP (niepotwierdzone).
+- [ ] Potwierdzić reguły `.htaccess` na LiteSpeed (staging CyberFolks) oraz wymuszenie HTTPS/adresu kanonicznego w panelu hostingu.
+- [ ] Powrót po logowaniu: gość wchodzący na chronioną trasę głęboką (np. `/admin/zamowienia?record=…`) po zalogowaniu trafia na stronę domyślną, nie na pierwotny adres — do decyzji, czy rozszerzyć bezpieczną listę adresów powrotu.
+- Granice: bez zmian bazy, danych, sekretów, Storage, CORS, Edge Functions i hostingu; bez integracji płatności.
+
+
 ## Aktualizacja po PR #131 — 2026-12-15
 - [x] PR #131 scalony do `main`: merge commit `32a854ea9885c8b51031770295d8c3ab65b0a993`; PR head `f191c8af24bd04b10822841edbf02a485fe2a6aa`.
 - [x] CI PR #131 run #1134 (ID `49065840683`) zakończył się sukcesem dla obu jobów: `build` oraz `edge-payment-helper-tests`.

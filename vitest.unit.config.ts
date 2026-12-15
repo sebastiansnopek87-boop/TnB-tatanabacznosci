@@ -40,6 +40,8 @@ export default defineConfig({
       "src/lib/instagram-callback.test.ts",
       "src/lib/voice-api-contract.test.ts",
       "src/lib/youtube-api-contract.test.ts",
+      "scripts/lib/e2e-auth-config.test.mjs",
+      "scripts/lib/static-hosting.test.mjs",
     ],
   },
 });

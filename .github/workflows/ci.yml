@@ -159,6 +159,9 @@ jobs:
             fi
           done
 
+      - name: Verify static hosting rules and shell references
+        run: node scripts/check-static-hosting.mjs dist
+
       - name: Verify React SPA route coverage and Polish fallbacks
         run: node scripts/check-route-coverage.mjs
 
@@ -240,9 +243,15 @@ jobs:
           retention-days: 14
 
 
-      - name: Authenticated React SPA E2E (read-only)
+      # Reports guest / user / admin separately as PASS, FAIL or SKIP in the
+      # job summary. A SKIP means the suite did not run; a green job with a
+      # SKIP does not confirm sign-in, sessions, roles or protected routes.
+      # Set the Actions variable TNB_E2E_REQUIRE_AUTH=1 to make a SKIP fail.
+      - name: Guest and authenticated React SPA E2E (read-only; PASS/FAIL/SKIP per suite)
         shell: bash
         env:
+          TNB_E2E_REQUIRE_AUTH: ${{ vars.TNB_E2E_REQUIRE_AUTH }}
+          TNB_E2E_FORBIDDEN_EMAILS: ${{ vars.TNB_E2E_FORBIDDEN_EMAILS }}
           TNB_E2E_USER_EMAIL: ${{ secrets.TNB_E2E_USER_EMAIL }}
           TNB_E2E_USER_PASSWORD: ${{ secrets.TNB_E2E_USER_PASSWORD }}
           TNB_E2E_ADMIN_EMAIL: ${{ secrets.TNB_E2E_ADMIN_EMAIL }}
