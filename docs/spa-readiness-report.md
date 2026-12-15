@@ -122,3 +122,10 @@ Przetwarzanie PDF biblioteki korzysta teraz z wydzielonego, testowalnego pipelin
 To potwierdza testy helpera i kontrakt kodu, nie rzeczywiste wydawanie plików w Storage. Nadal wymagają weryfikacji signed URL/TTL, separacja użytkowników, publiczny dostęp wyłącznie do finalnego PDF i administracyjny dostęp do oryginału — w izolowanym środowisku z dedykowanymi kontami. Push CI po merge był w toku w chwili sporządzenia aktualizacji.
 
 Nie zmieniono produkcyjnej bazy, danych, Storage, sekretów, CORS ani hostingu; nie wdrażano migracji ani Edge Functions. Autodeploy na CyberFolks nadal nie jest potwierdzony.
+
+
+## Decyzja właściciela — operator płatności na końcu
+
+Integracja produkcyjnego operatora/bramki płatniczej jest świadomie odroczona do ostatniego etapu, po uruchomieniu aplikacji na produkcji. Nie jest to blokada dla realizacji pozostałych prac nad React SPA. Do tego czasu nie dodawać produkcyjnych kluczy operatora, nie aktywować webhooków live, nie wykonywać rzeczywistych obciążeń ani zwrotów. Można utrzymywać testy kontraktów, podpisów, idempotencji i obsługi statusów na fixture/mockach; nie należy przedstawiać ich jako potwierdzenia działającej integracji produkcyjnej.
+
+Przed końcowym etapem należy zamknąć wszystkie niezależne obszary: logowanie i role E2E, CMS i publiczne treści, bibliotekę i Storage, formularze/newsletter oraz kontrolowaną pocztę, bezpieczeństwo, hosting CyberFolks, autodeploy i regresję na środowisku docelowym. Po uruchomieniu produkcyjnym wrócimy do wyboru operatora, sekretów, webhooków i pełnych testów transakcyjnych na podstawie osobnej decyzji właściciela.
