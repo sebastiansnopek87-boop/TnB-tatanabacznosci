@@ -100,3 +100,14 @@ Ta sekcja jest nadrzędna wobec wcześniejszych, historycznych opisów PR #115 i
 - Audyt kodu potwierdza, że endpoint publicznego pliku najpierw sprawdza publikację materiału i RPC `library_can_read`, a następnie wydaje signed URL na 300 sekund. Endpoint admina wymaga roli admin i wydaje signed URL dla final/original na 300 sekund. To przegląd kodu, nie test wykonania na rzeczywistym koncie ani Storage.
 - Reguła entitlement w `tnb-orders` dopuszcza `paid`, `refund_pending` i `refunded` przy `paid_at` i bez `access_revoked_at`. Nie zmieniono jej: przed korektą trzeba prześledzić pełną procedurę zwrotu i potwierdzić zamierzoną politykę biznesową.
 - Nie wykonano migracji, zmian danych/Storage, deployu Edge Functions, zmian sekretów, CORS ani hostingu.
+
+
+## Aktualizacja po PR #131 — 2026-12-15
+
+- PR #131 scalony do `main`: merge commit `32a854ea9885c8b51031770295d8c3ab65b0a993`; CI PR run #1134 (ID `49065840683`) zakończony sukcesem dla `build` i `edge-payment-helper-tests`.
+- Push workflow dla merge commita, run ID `49478732678`, również zakończył się sukcesem dla obu jobów.
+- Zabezpieczenie dostępu do plików biblioteki: publiczny odbiorca otrzymuje wyłącznie finalny `file_path`; oryginalny plik pozostaje dostępny przez ścieżkę administracyjną. Zmiana ma testy jednostkowe/kontraktowe; nie była testem na rzeczywistym Storage ani kontach użytkowników.
+- **Autodeploy:** sprawdzono aktualny `.github/workflows/ci.yml`. Workflow reaguje na push do `main`, buduje SPA, wykonuje testy i zapisuje artefakt `dist/` w GitHub Actions na 14 dni. Nie zawiera kroku publikacji na CyberFolks ani inny hosting. Nie potwierdzono osobnego webhooka/pipeline po stronie CyberFolks — status autodeployu pozostaje niezweryfikowany.
+- Następny bezpieczny etap: ustalić dostępny mechanizm wdrażania CyberFolks i przygotować projekt konfiguracji/pipeline z dry-run lub staging. Nie dodawać sekretów ani uruchamiać produkcyjnego deployu bez potwierdzenia docelowego katalogu, sposobu uwierzytelnienia i zgody właściciela.
+- Nadal otwarte: rzeczywisty hosting/deep-linki, dynamiczne trasy z fixture, płatności i SMTP w sandbox, dry-run migracji produkcyjnej, decyzja PR #103 oraz plan Edge Functions.
+- Nie wykonano zmian produkcyjnych, migracji, deployu Edge Functions, zmian sekretów, danych ani Storage.
