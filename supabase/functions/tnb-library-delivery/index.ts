@@ -6,6 +6,7 @@ import { render, maskSensitive, stripSensitive, type Vars } from "./render.ts";
 import { sendSmtpMail, smtpConfig } from "../_shared/smtp.ts";
 import { FREE_MATERIAL_TTL_HOURS, isBotSubmission, isFreeMaterialTokenExpired, resolveFreeMaterialMode } from "./delivery-policy.ts";
 import { createFreeMaterialToken, hashFreeMaterialToken } from "./token.ts";
+import { resolveLibraryFilePath } from "../_shared/library-file-access.ts";
 
 const CORS = new Headers({ ...corsHeaders, "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "POST, OPTIONS", "Access-Control-Allow-Headers": "authorization, apikey, x-client-info, content-type, x-supabase-api-version", "Access-Control-Max-Age": "86400", "X-Content-Type-Options": "nosniff" });
 const BUCKET = "library-files";
@@ -200,8 +201,9 @@ async function handle(s: Db, req: Request, raw: unknown) {
       s.from("library_items").select("title,status,access").eq("id", request.item_id).maybeSingle(),
       s.from("library_item_content").select("file_path,file_name").eq("item_id", request.item_id).maybeSingle()
     ]);
-    if (!item || item.status !== "published" || item.access !== "public" || !content?.file_path) return { status: "unavailable" as const };
-    const { data: signed, error } = await s.storage.from(BUCKET).createSignedUrl(content.file_path, 300, { download: content.file_name ?? "material.pdf" });
+    const publicFilePath = resolveLibraryFilePath(content, "public");
+    if (!item || item.status !== "published" || item.access !== "public" || !publicFilePath) return { status: "unavailable" as const };
+    const { data: signed, error } = await s.storage.from(BUCKET).createSignedUrl(publicFilePath, 300, { download: content.file_name ?? "material.pdf" });
     if (error || !signed) return { status: "unavailable" as const };
     const now = new Date().toISOString();
     await s.from("library_requests").update({ status: "downloaded", downloaded_at: now, download_count: request.download_count + 1, updated_at: now }).eq("id", request.id);
