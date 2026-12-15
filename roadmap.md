@@ -309,3 +309,13 @@
 - [ ] Audyt integracyjny biblioteki pozostaje otwarty: trzeba przetestować rzeczywiste wydawanie plików premium, odmowę dla nieuprawnionego użytkownika, signed URL i TTL, ścieżkę final/original PDF oraz błędy watermarkingu w izolowanym środowisku.
 - [ ] Do wyjaśnienia przed zmianą logiki: reguła dostępu obecnie dopuszcza status `refunded`, o ile istnieje `paid_at` i brak `access_revoked_at`. Kod ma osobną decyzję administratora `revokeAccess` przy finalizacji zwrotu; bez odczytu pełnej procedury zwrotu i ustalenia reguły biznesowej nie zmieniać tej semantyki.
 - Granice: PR #128 dodaje testy, nie zmienia logiki webhooków, konfiguracji operatorów, transakcji, bazy, sekretów ani wdrożeń. Nie wykonywano operacji produkcyjnych.
+
+
+## Aktualizacja po PR #131 — 2026-12-15
+- [x] PR #131 scalony do `main`: merge commit `32a854ea9885c8b51031770295d8c3ab65b0a993`; PR head `f191c8af24bd04b10822841edbf02a485fe2a6aa`.
+- [x] CI PR #131 run #1134 (ID `49065840683`) zakończył się sukcesem dla obu jobów: `build` oraz `edge-payment-helper-tests`.
+- [x] Publiczna ścieżka dostępu do plików biblioteki jest jawnie ograniczona do finalnego `file_path`; wybór `original_path` pozostaje wyłącznie w ścieżce administracyjnej. Dodano testy helpera i zaktualizowano test kontraktu API.
+- [x] Push CI dla merge commita #131, run ID `49478732678`, zakończył się sukcesem dla obu jobów.
+- [ ] Dalsza regresja integracyjna biblioteki: awarie zapisu statusu i przypisania PDF, sprzątanie osieroconych plików, signed URL/TTL i izolacja użytkowników — wyłącznie w izolowanym środowisku testowym.
+- [ ] Ustalić i udokumentować mechanizm autodeployu SPA na CyberFolks. Obecny `.github/workflows/ci.yml` uruchamia build, testy i publikuje artefakt Actions (retencja 14 dni); w tym workflow nie ma kroku wdrożenia na hosting. Nie potwierdzono, czy CyberFolks ma osobny webhook lub pipeline.
+- Granice: PR #131 nie zmieniał danych, Storage, Edge Functions, migracji, sekretów ani hostingu. Nie wykonano wdrożenia produkcyjnego.
