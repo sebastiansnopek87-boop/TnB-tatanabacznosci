@@ -111,6 +111,7 @@ const subFilter = z.object({
   q: z.string().trim().max(200).default(""),
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).or(z.literal("")).default(""),
   to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).or(z.literal("")).default(""),
+  source: z.enum(["all", "prelaunch", "homepage"]).default("all"),
 });
 const opt = (schema: z.ZodString) => z.union([schema, z.literal("")]).transform((value) => value === "" ? null : value);
 const emailSettingsSchema = z.object({
