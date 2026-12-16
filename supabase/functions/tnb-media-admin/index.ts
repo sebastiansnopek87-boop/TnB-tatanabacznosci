@@ -230,7 +230,9 @@ async function buildUsage(ctx: Context): Promise<Map<string, Usage[]>> {
     if (!key) return;
     map.set(key, [...(map.get(key) ?? []), usage]);
   };
-  const items = new Map((li.data ?? []).map((row: any) => [row.id, row]));
+  const items = new Map<string, { title: string; status: string }>(
+    (li.data ?? []).map((row: any) => [row.id, { title: row.title, status: row.status }] as const),
+  );
 
   for (const row of li.data ?? []) {
     add(
