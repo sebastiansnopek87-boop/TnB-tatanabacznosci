@@ -71,17 +71,17 @@ export async function getLibraryItem(slug: string, preview = false) {
   if (preview) return { item: item as LibraryItem, content: null as LibraryContent | null };
   // No row means "no access" (database rules hide it). A failed read is an error, so a reader
   // with access is never shown the purchase or sign-in panel because of a network fault.
-  const { data: content, error: contentError } = await supabase.from("library_item_content").select("body, file_path, file_name, external_url").eq("item_id", item.id).maybeSingle();
+  const { data: content, error: contentError } = await supabase.from("library_item_content").select("body, has_file, file_name, external_url").eq("item_id", item.id).maybeSingle();
   if (contentError) throw new Error("Nie udało się pobrać treści materiału.");
   return { item: item as LibraryItem, content: toContent(content) };
 }
 
 export function toContent(row: unknown): LibraryContent | null {
   if (typeof row !== "object" || row === null || Array.isArray(row)) return null;
-  const r = row as { body?: unknown; file_path?: unknown; file_name?: unknown; external_url?: unknown };
+  const r = row as { body?: unknown; has_file?: unknown; file_name?: unknown; external_url?: unknown };
   const text = (v: unknown) => (typeof v === "string" && v.trim() ? v : null);
   const link = text(r.external_url);
-  return { body: typeof r.body === "string" ? r.body : "", has_file: !!text(r.file_path), file_name: text(r.file_name), external_url: link && /^https:\/\/\S+$/.test(link) ? link : null };
+  return { body: typeof r.body === "string" ? r.body : "", has_file: r.has_file === true, file_name: text(r.file_name), external_url: link && /^https:\/\/\S+$/.test(link) ? link : null };
 }
 
 export function slugify(s: string) {
