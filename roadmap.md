@@ -348,6 +348,8 @@
 - Granice: tylko kod klienta, testy i dokumentacja; bez zmian bazy, danych, Edge Functions, sekretów, SMTP i wdrożeń; żadna wiadomość nie została wysłana.
 
 
+- [x] Weryfikacja lockfile po migracji SPA (2026-12-16): `@tanstack/react-start` nie występuje w `package.json` ani `bun.lock`; `bun install --frozen-lockfile` przechodzi w CI run `49864307378`. Historyczna adnotacja o czyszczeniu lockfile jest nieaktualna.
+
 ## Etap 2026-12-16 — biblioteka, Storage i dostarczanie materiałów (klient)
 - [x] Audyt przepływu: bucket `library-files` (prywatny, bez polityk na `storage.objects`), tabele, RLS, 15 akcji funkcji i adaptery — opis w `docs/operations/library-storage-delivery-audit-2026-12-16.md`.
 - [x] Adaptery biblioteki i zamówień sprawdzają każdą odpowiedź: plik otwiera się tylko dla podpisanego adresu `https`; ścieżka Storage, zły kształt lub `{ ok: true }` w miejscu danych = błąd, nie sukces.
@@ -360,7 +362,7 @@
 - [x] B1 naprawiony w repozytorium 2026-12-16 (niewdrożony): `tnb-library-delivery` używa `hashFreeMaterialToken` i `FREE_MATERIAL_TTL_HOURS.email`; `deno check` PASS, 10 testów obsługi żądań na podstawionym backendzie PASS, wymagane kroki w CI. Wdrożenie wymaga osobnej decyzji.
 - [x] B2 — ograniczenie odczytu kolumn Biblioteki: PR #139 scalony do `main` jako `9be71a9b59e42b4c5ebc5ac828faa19a7db74ddc`. Migracja `20261216173000_library_browser_column_privileges.sql`, pgTAP `library_column_privileges.test.sql` i testy SPA przeszły Build CI oraz replay migracji na izolowanej bazie (runy `49846633234` i `49846632595`). Produkcyjna baza nie była zmieniana.
 - [x] B3 — ochrona `body` materiałów z dostawą `form_download` / `email`: PR #140 scalony do `main` jako `82097dd4bab774d3459e4a5bfdc8be2226bc330f`. Migracja `20261216190000_library_form_body_access.sql` ogranicza bezpośredni odczyt publicznej treści do `free_delivery = direct`, zachowując dotychczasowe uprawnienia admina i roli premium. Formularz pozostaje widoczny, gdy RLS ukrywa wiersz treści. Build CI i replay migracji na izolowanej bazie PASS (runy `49848373624` i `49848373645`). Produkcja bez zmian; migracja niewdrożona.
-- [ ] B4 — ustalić politykę ponownego użycia tokenu. Obecny token działa wielokrotnie do wygaśnięcia; interfejs wykorzystuje to do ponownego przygotowania podpisanego URL po błędzie/wygaśnięciu. Zmiana na one-time wymagałaby równoległego projektu bezpiecznego ponownego wydania linku.
+- [x] B4 — polityka ponownego użycia tokenu potwierdzona testem regresji: token pozostaje wielokrotnego użytku do wygaśnięcia, aby UI mogło ponownie uzyskać podpisany URL; test potwierdza dwa pobrania i dwa wydania signed URL. Commit `4b924b7da99c42742c1ab8fc211899d6845350af`; pełny CI PASS, run `49864307378` (build, testy pomocnicze, 29/29 kontroli typów Edge Functions). Nie wdrażano funkcji na produkcję.
 - [ ] Nadal niezweryfikowane na działających funkcjach: wydanie pliku, wygaśnięcie adresu, odmowa dla innego użytkownika, ścieżka admina (brak dedykowanych kont testowych i sekretów E2E).
 - Granice: tylko kod klienta, testy i dokumentacja; bez zmian bazy, danych, Storage, polityk, Edge Functions, sekretów, SMTP, płatności i wdrożeń.
 
