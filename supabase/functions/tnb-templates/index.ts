@@ -1,4 +1,4 @@
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { HOME_KINDS, newSection, type PageSection } from "./_shared/pages.ts";
 import { TextFormatsSchema } from "./_shared/rich-text.ts";
@@ -7,7 +7,7 @@ import { corsHeaders as supabaseCorsHeaders } from "npm:@supabase/supabase-js@2.
 class ApiError extends Error {
   constructor(message: string, readonly status: number, readonly code: string) { super(message); }
 }
-type Context = { supabase: any; supabaseAdmin: any; userId: string };
+type Context = { supabase: SupabaseClient; supabaseAdmin: SupabaseClient; userId: string };
 const BUCKET = "page-images";
 
 const Section = z.object({
@@ -37,13 +37,15 @@ const Meta = z.object({
   description: z.string().trim().max(500).default(""),
   category: z.string().trim().min(1, "Podaj kategorię.").max(60),
 });
+const CreateTemplateInput = Meta.extend({
+  pageId: z.string().uuid(), scope: z.enum(["element", "section", "sections"]),
+  sections: z.array(Section).min(1).max(20),
+});
+const UpdateTemplateInput = Meta.extend({ id: z.string().uuid() });
 const RequestSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("adminListTemplates") }),
-  z.object({ action: z.literal("adminCreateTemplate"), data: Meta.extend({
-    pageId: z.string().uuid(), scope: z.enum(["element", "section", "sections"]),
-    sections: z.array(Section).min(1).max(20),
-  }) }),
-  z.object({ action: z.literal("adminUpdateTemplate"), data: Meta.extend({ id: z.string().uuid() }) }),
+  z.object({ action: z.literal("adminCreateTemplate"), data: CreateTemplateInput }),
+  z.object({ action: z.literal("adminUpdateTemplate"), data: UpdateTemplateInput }),
   z.object({ action: z.literal("adminDuplicateTemplate"), data: z.object({ id: z.string().uuid(), name: z.string().trim().min(1).max(120) }) }),
   z.object({ action: z.literal("adminDeleteTemplate"), data: z.object({ id: z.string().uuid() }) }),
   z.object({ action: z.literal("adminInstantiateTemplate"), data: z.object({ id: z.string().uuid(), pageId: z.string().uuid() }) }),
@@ -137,7 +139,7 @@ async function listTemplates(ctx: Context) {
   if (error) throw new ApiError("Nie udało się pobrać szablonów.", 500, "templates_list_failed");
   return data ?? [];
 }
-async function createTemplate(ctx: Context, input: any) {
+async function createTemplate(ctx: Context, input: z.infer<typeof CreateTemplateInput>) {
   await requireAdmin(ctx);
   const { pageId, sections, ...meta } = input;
   const { data: row, error } = await ctx.supabaseAdmin.from("builder_templates")
@@ -154,7 +156,7 @@ async function createTemplate(ctx: Context, input: any) {
   await log(ctx, "builder_template_created", "builder_template", row.id, meta.name);
   return { id: row.id as string };
 }
-async function updateTemplate(ctx: Context, input: any) {
+async function updateTemplate(ctx: Context, input: z.infer<typeof UpdateTemplateInput>) {
   await requireAdmin(ctx);
   const { id, ...meta } = input;
   const { error } = await ctx.supabaseAdmin.from("builder_templates").update({ ...meta, updated_at: new Date().toISOString() }).eq("id", id);
@@ -203,7 +205,7 @@ async function imageUrls(ctx: Context, files: { t: string; n: string }[]) {
     .createSignedUrls(files.map((f) => "templates/" + f.t + "/" + f.n), 3600);
   if (error) throw new ApiError("Nie udało się przygotować podglądu szablonów.", 500, "template_preview_failed");
   const output: Record<string, string> = {};
-  (data ?? []).forEach((item: any, i: number) => {
+  (data ?? []).forEach((item, i) => {
     const file = files[i];
     if (file && item.signedUrl) output[file.t + "/" + file.n] = item.signedUrl;
   });
