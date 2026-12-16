@@ -355,7 +355,7 @@
 - [x] `/zakup/$token`: nieudany odczyt zamówienia pokazuje błąd z ponowieniem zamiast wiecznego ładowania.
 - [x] Panel admina: przyciski wersji dla czytelników i oryginału nazwane wprost; zachowanie bez zmian.
 - [x] Testy: 45 nowych w `src/lib/library-files.test.tsx` (odpowiedzi backendu to mocki; kontrakty czytane z kodu repozytorium).
-- [ ] BLOKER B1: `tnb-library-delivery` w repo używa nieistniejących `sha256` i `TTL_H` — zgłoszenie po formularzu i każde odebranie tokenu kończy się błędem 500 w tej wersji kodu; CI nie sprawdza typów tej funkcji. Poprawka opisana, wymaga zgody na zmianę funkcji.
+- [x] B1 naprawiony w repozytorium 2026-12-16 (niewdrożony): `tnb-library-delivery` używa `hashFreeMaterialToken` i `FREE_MATERIAL_TTL_HOURS.email`; `deno check` PASS, 10 testów obsługi żądań na podstawionym backendzie PASS, wymagane kroki w CI. Wdrożenie wymaga osobnej decyzji.
 - [ ] BLOKER B2: gość może odczytać `original_path` i pola `watermark_*` materiałów publicznych (uprawnienie SELECT na całą tabelę). Proponowana migracja z uprawnieniami kolumnowymi — do decyzji.
 - [ ] Decyzje właściciela: ochrona `body` materiałów „po formularzu” (B3), jednorazowość tokenu bezpłatnego materiału (B4).
 - [ ] Nadal niezweryfikowane na działających funkcjach: wydanie pliku, wygaśnięcie adresu, odmowa dla innego użytkownika, ścieżka admina (podgląd Lovable nie ma funkcji `tnb-*`; brak kont testowych).
@@ -369,7 +369,8 @@
 - [x] Wyniki: 397/397 testów PASS, typecheck, build, lint zmienionych plików, 61 tras, granice SPA, izolacja legacy, skan sekretów PASS; 9 kontroli w przeglądarce z podstawioną sesją PASS; E2E gość PASS.
 - [x] Testy: `src/lib/access.test.tsx` (macierz ról, bramka panelu, strażnik sesji, powrót, kontrakty ról w źródłach funkcji; sesja i odpowiedzi to mocki).
 - [x] CI: osobny status typów dla każdej funkcji (`edge-function-types`), osobne zadanie `auth-e2e`, kontrola pominiętych plików testów, `.htaccess` w artefakcie `dist`. Workflow nieuruchomiony na GitHub z tego środowiska (SKIP).
-- [ ] FAIL (jawny, bez naprawy): 9 z 29 funkcji nie przechodzi kontroli typów — `tnb-library-delivery` (`sha256`, `TTL_H`), `tnb-templates` (podwójna deklaracja `ALLOWED_ORIGINS`), `tnb-article-newsletter` (brak `mode`), `tnb-consult`, `tnb-editor-ai`, `tnb-editor-materials`, `tnb-media-admin`, `tnb-meetings`, `tnb-platform`. Naprawa i wdrożenie wymagają osobnej zgody.
+- [x] `tnb-library-delivery` naprawiona w repozytorium (bez wdrożenia) — kontrola typów teraz 21 PASS / 8 FAIL; testy Deno z CI: 21 poleceń PASS.
+- [ ] FAIL (jawny, bez naprawy): 8 z 29 funkcji nie przechodzi kontroli typów — `tnb-templates` (podwójna deklaracja `ALLOWED_ORIGINS`), `tnb-article-newsletter` (brak `mode`), `tnb-consult`, `tnb-editor-ai`, `tnb-editor-materials`, `tnb-media-admin`, `tnb-meetings`, `tnb-platform`. Naprawa i wdrożenie wymagają osobnej zgody.
 - [ ] BLOKER A1: 15 funkcji pyta o rolę połączeniem serwisowym, a `has_role` z migracji `0060` wymaga `auth.uid()` — przy tej definicji odmowa dotyczy także prawdziwego admina. Do potwierdzenia na działającym backendzie z kontem testowym; proponowana zmiana w dokumencie.
 - [ ] SKIP/BLOCKED: E2E użytkownika i admina — brak sekretów `TNB_E2E_USER_EMAIL`, `TNB_E2E_USER_PASSWORD`, `TNB_E2E_ADMIN_EMAIL`, `TNB_E2E_ADMIN_PASSWORD` (tworzy właściciel).
 - [ ] Decyzja właściciela: role `moderator`, `editor`, `support` niczego dziś nie otwierają.

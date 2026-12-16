@@ -111,3 +111,7 @@ Decyzja: jednorazowość albo limit pobrań.
 
 ## 5. Wyniki
 Zob. wpis „Etap 2026-12-16 — biblioteka, Storage i dostarczanie” w `roadmap.md`.
+
+## Aktualizacja 2026-12-16 — B1
+
+B1 naprawiony w repozytorium (funkcja **niewdrożona**): opis zmian, testów i kroków CI w `docs/operations/access-roles-ci-audit-2026-12-16.md`, sekcja 8. Do czasu wdrożenia działająca wersja funkcji pozostaje taka jak przed naprawą. B2–B5 bez zmian.
