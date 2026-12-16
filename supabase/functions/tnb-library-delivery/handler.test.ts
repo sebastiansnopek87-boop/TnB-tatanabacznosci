@@ -213,11 +213,15 @@ Deno.test("admin actions and unknown actions are refused without a session", asy
 
 Deno.test("redeem: the same valid token can prepare another short-lived signed URL until its expiry", async () => {
   let downloadCount = 0;
+  let signedUrlCount = 0;
   backend({
     "GET library_requests": () => ({ body: [{ ...REQUEST, download_count: downloadCount }] }),
     "GET library_items": () => ({ body: [ITEM] }),
     "GET library_item_content": () => ({ body: [FILE] }),
-    ["POST storage:object/sign/library-files/" + FILE.file_path]: () => ({ body: { signedURL: "/object/sign/library-files/" + FILE.file_path + "?token=signed" } }),
+    ["POST storage:object/sign/library-files/" + FILE.file_path]: () => {
+      signedUrlCount += 1;
+      return { body: { signedURL: "/object/sign/library-files/" + FILE.file_path + "?token=signed" } };
+    },
     "PATCH library_requests": (call) => {
       downloadCount = Number(call.body?.download_count ?? downloadCount);
       return { body: [] };
@@ -232,5 +236,5 @@ Deno.test("redeem: the same valid token can prepare another short-lived signed U
   assertEquals(calls("library_requests", "GET").length, 1);
   assertEquals(calls("library_requests", "PATCH").length, 1);
   assertEquals(downloadCount, 2);
-  assertEquals(state.calls.filter((c) => c.table.startsWith("storage:object/sign/")).length, 2);
+  assertEquals(signedUrlCount, 2);
 });
