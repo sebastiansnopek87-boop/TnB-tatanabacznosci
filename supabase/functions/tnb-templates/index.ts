@@ -209,7 +209,7 @@ async function imageUrls(ctx: Context, files: { t: string; n: string }[]) {
   });
   return output;
 }
-const ALLOWED_ORIGINS = new Set(["https://tatanabacznosci.pl", "https://www.tatanabacznosci.pl", "http://localhost:5173", "http://127.0.0.1:5173"]);
+
 function cors(origin: string | null) {
   const headers = new Headers(supabaseCorsHeaders);
   headers.set("Access-Control-Allow-Methods", "POST, OPTIONS");
