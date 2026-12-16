@@ -21,7 +21,12 @@ const subscribeSchema = z.object({
   consent: z.boolean().refine((value) => value, "Zaznacz zgodę na otrzymywanie newslettera"),
   website: z.string().max(0).optional().default(""),
   elapsedMs: z.number().int().nonnegative(),
+  // Which public form the address came from; stored on first sign-up only.
+  source: z.enum(["homepage", "prelaunch"]).optional().default("homepage"),
 });
+const SAVE_FAILED = "Nie udało się zapisać adresu.";
+// ILIKE treats "_" and "%" as wildcards; an address must only ever match itself.
+const exactPattern = (value: string) => value.replace(/[\\%_]/g, (c) => "\\" + c);
 const unsubscribeSchema = z.union([
   z.object({ token: z.string().uuid() }),
   z.object({
@@ -129,25 +134,36 @@ async function subscribe(db: Db, req: Request, data: z.infer<typeof subscribeSch
     consent_text: CONSENT_TEXT, consent_version: CONSENT_VERSION, consent_given_at: now,
     opt_in_method: double ? "double" : "single", ip_hash: ipHash, user_agent: ua, updated_at: now,
   };
-  const { data: existing } = await db.from("newsletter_subscribers")
-    .select("id,status,subscribe_count").ilike("email", data.email).maybeSingle();
+  const find = async () => {
+    const { data: rows, error } = await db.from("newsletter_subscribers")
+      .select("id,status,subscribe_count").ilike("email", exactPattern(data.email)).limit(1);
+    if (error) { console.error("newsletter lookup", error.message); throw new Error(SAVE_FAILED); }
+    return rows?.[0] ?? null;
+  };
+  let existing = await find();
   if (existing?.status === "active") return { status: "already" as const };
-  let id: string;
+  let id = "";
   const confirmToken = crypto.randomUUID();
-  if (existing) {
-    const { error } = await db.from("newsletter_subscribers").update({
-      ...consent, first_name: data.first_name || null, status, unsubscribed_at: null, confirmed_at: double ? null : now,
-      confirm_token: confirmToken, subscribe_count: existing.subscribe_count + 1,
-    }).eq("id", existing.id);
-    if (error) { console.error("newsletter update", error.message); throw new Error("Nie udało się zapisać adresu."); }
-    id = existing.id;
-  } else {
+  if (!existing) {
     const { data: row, error } = await db.from("newsletter_subscribers").insert({
-      ...consent, first_name: data.first_name || null, email: data.email, status, source: "homepage", confirmed_at: double ? null : now,
+      ...consent, first_name: data.first_name || null, email: data.email, status, source: data.source, confirmed_at: double ? null : now,
       confirm_token: confirmToken,
     }).select("id").single();
-    if (error || !row) { console.error("newsletter insert", error?.message); throw new Error("Nie udało się zapisać adresu."); }
-    id = row.id;
+    if (error?.code === "23505") {
+      // The same address was stored by a parallel request: answer from the stored row.
+      existing = await find();
+      if (!existing) { console.error("newsletter insert", error.message); throw new Error(SAVE_FAILED); }
+      if (existing.status === "active") return { status: "already" as const };
+    } else if (error || !row?.id) { console.error("newsletter insert", error?.message); throw new Error(SAVE_FAILED); }
+    else id = row.id;
+  }
+  if (existing) {
+    const { data: updated, error } = await db.from("newsletter_subscribers").update({
+      ...consent, first_name: data.first_name || null, status, unsubscribed_at: null, confirmed_at: double ? null : now,
+      confirm_token: confirmToken, subscribe_count: existing.subscribe_count + 1,
+    }).eq("id", existing.id).select("id");
+    if (error || !updated?.length) { console.error("newsletter update", error?.message ?? "no row changed"); throw new Error(SAVE_FAILED); }
+    id = existing.id;
   }
   await notifyAdmin(db, id, now);
   if (double) {
@@ -188,7 +204,7 @@ async function unsubscribe(db: Db, data: z.infer<typeof unsubscribeSchema>) {
   if ("website" in data && data.website) throw new Error("Odrzucono.");
   const now = new Date().toISOString();
   const query = db.from("newsletter_subscribers").update({ status: "unsubscribed", unsubscribed_at: now, updated_at: now }).neq("status", "unsubscribed");
-  const { error } = "token" in data ? await query.eq("unsubscribe_token", data.token) : await query.ilike("email", data.email);
+  const { error } = "token" in data ? await query.eq("unsubscribe_token", data.token) : await query.ilike("email", exactPattern(data.email));
   if (error) { console.error("unsubscribe", error.message); throw new Error("Nie udało się wypisać adresu."); }
   return { ok: true as const };
 }

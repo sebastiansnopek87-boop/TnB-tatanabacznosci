@@ -26,6 +26,7 @@ export default defineConfig({
       "src/lib/users-api.test.ts",
       "src/lib/notifications-api-contract.test.ts",
       "src/lib/newsletter-api-contract.test.ts",
+      "src/lib/waitlist.test.tsx",
       "src/lib/contact-api-contract.test.ts",
       "src/lib/article-newsletter-api-contract.test.ts",
       "src/lib/media-api-contract.test.ts",

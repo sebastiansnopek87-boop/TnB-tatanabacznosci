@@ -108,6 +108,7 @@ const msgFilter = z.object({
 });
 const subFilter = z.object({
   status: z.enum(["all", "pending", "active", "unsubscribed"]).default("all"),
+  source: z.enum(["all", "homepage", "prelaunch"]).default("all"),
   q: z.string().trim().max(200).default(""),
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).or(z.literal("")).default(""),
   to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).or(z.literal("")).default(""),
@@ -262,11 +263,16 @@ async function listSubscribers(db: Db, input: z.infer<typeof subFilter>) {
     .select("id,first_name,email,status,source,consent_text,consent_version,consent_given_at,opt_in_method,confirmed_at,unsubscribed_at,subscribe_count,created_at,updated_at")
     .order("created_at", { ascending: false }).limit(5000);
   if (input.status !== "all") query = query.eq("status", input.status);
-  if (input.q) query = query.ilike("email", "%" + input.q.replace(/[%,]/g, "") + "%");
+  if (input.source !== "all") query = query.eq("source", input.source);
+  // The search text is literal: "_" must not act as a wildcard.
+  if (input.q) query = query.ilike("email", "%" + input.q.replace(/[%,*]/g, "").replace(/[\\_]/g, (c) => "\\" + c) + "%");
   if (input.from) query = query.gte("created_at", input.from + "T00:00:00Z");
   if (input.to) query = query.lte("created_at", input.to + "T23:59:59.999Z");
   const { data, error } = await query;
-  if (error) throw new HttpError(500, "Nie udało się pobrać subskrybentów.");
+  if (error || !Array.isArray(data)) {
+    console.error("listSubscribers", error?.message ?? "unexpected answer");
+    throw new HttpError(500, "Nie udało się pobrać subskrybentów.");
+  }
   return data;
 }
 

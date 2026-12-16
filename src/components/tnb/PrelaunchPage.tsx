@@ -3,14 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { ArrowRight, CheckCircle2, Loader2, Mail } from "lucide-react";
 import logo from "@/assets/logo-384.webp";
 import { useBrand, brandSrc } from "@/hooks/use-brand-settings";
-import { NEWSLETTER_CONSENT_TEXT, newsletterSchema, subscribeErrorText, subscribeNewsletter } from "@/lib/api/newsletter";
-
-const MESSAGES = {
-  subscribed: "Dziękujemy. Jesteś na liście osób oczekujących na start TNB.",
-  resubscribed: "Twój zapis został wznowiony. Jesteś na liście oczekujących.",
-  already: "Ten adres jest już na liście oczekujących.",
-  pending: "Sprawdź pocztę i potwierdź zapis, aby otrzymać informację o starcie.",
-} as const;
+import { NEWSLETTER_CONSENT_TEXT, joinWaitlist } from "@/lib/api/newsletter";
 
 export function PrelaunchPage({ message, platformName }: { message: string; platformName: string }) {
   const brand = useBrand();
@@ -25,30 +18,18 @@ export function PrelaunchPage({ message, platformName }: { message: string; plat
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (firstName.trim().length < 2) {
-      setResult({ ok: false, text: "Wpisz swoje imię." });
-      return;
-    }
-    const parsed = newsletterSchema.safeParse({ first_name: firstName, email, consent });
-    if (!parsed.success) {
-      setResult({ ok: false, text: parsed.error.issues[0]?.message ?? "Sprawdź wpisane dane." });
-      return;
-    }
+    if (busy) return;
     setBusy(true);
     setResult(null);
-    try {
-      const response = await subscribeNewsletter({
-        data: { ...parsed.data, website: honeypot, elapsedMs: Date.now() - startedAt.current },
-      });
-      setResult({ ok: true, text: MESSAGES[response.status] });
+    const outcome = await joinWaitlist({ firstName, email, consent, website: honeypot, elapsedMs: Date.now() - startedAt.current });
+    setResult(outcome);
+    // The fields are cleared only after a confirmed save, so a failed attempt can be sent again.
+    if (outcome.ok) {
       setFirstName("");
       setEmail("");
       setConsent(false);
-    } catch (error) {
-      setResult({ ok: false, text: subscribeErrorText(error, "Nie udało się zapisać. Spróbuj ponownie za chwilę.") });
-    } finally {
-      setBusy(false);
     }
+    setBusy(false);
   }
 
   return (

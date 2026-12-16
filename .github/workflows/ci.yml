@@ -82,8 +82,16 @@ jobs:
       - name: Test service-connection role check
         run: deno test supabase/functions/_shared/role-check.test.ts
 
-      - name: Test admin dashboard access by role (fake backend)
+      - name: Test admin dashboard, moderation and sign-up list access by role (fake backend)
         run: deno test --allow-env --allow-read --config supabase/functions/tnb-admin/deno.json supabase/functions/tnb-admin/handler.test.ts
+
+      # Required: the real sign-up handler (pre-launch waiting list and newsletter)
+      # against a fake backend: storage, duplicates, refusals. Must not be skipped.
+      - name: Test waiting list and newsletter sign-up handler (fake backend)
+        run: deno test --allow-env --allow-read --config supabase/functions/tnb-newsletter/deno.json supabase/functions/tnb-newsletter/handler.test.ts
+
+      - name: Type-check newsletter Edge Function
+        run: deno check --config supabase/functions/tnb-newsletter/deno.json supabase/functions/tnb-newsletter/index.ts
 
       - name: Test library free delivery policy contracts
         run: deno test supabase/functions/tnb-library-delivery/delivery-policy.test.ts

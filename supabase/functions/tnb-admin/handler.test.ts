@@ -20,7 +20,11 @@ const ROLES = [
   { user_id: SUPER, role: "admin" }, { user_id: SUPER, role: "superadmin" },
   { user_id: ADMIN, role: "admin" }, { user_id: PLAIN, role: "premium" }, { user_id: SUPER_ONLY, role: "superadmin" },
 ];
-const state: { calls: Call[]; rolesError: boolean } = { calls: [], rolesError: false };
+const state: { calls: Call[]; rolesError: boolean; listError: boolean } = { calls: [], rolesError: false, listError: false };
+const SUBSCRIBERS = [
+  { id: "77777777-7777-4777-8777-777777777777", first_name: "Jan", email: "jan@example.test", status: "active", source: "prelaunch", created_at: "2026-12-01T10:00:00Z" },
+  { id: "88888888-8888-4888-8888-888888888888", first_name: null, email: "ola@example.test", status: "unsubscribed", source: "homepage", created_at: "2026-11-01T10:00:00Z" },
+];
 
 Deno.env.set("SUPABASE_URL", BASE);
 Deno.env.set("SUPABASE_SERVICE_ROLE_KEY", "test-only-not-a-real-key");
@@ -48,6 +52,9 @@ function answer(call: Call): Answer {
     const uid = SESSIONS[call.token];
     const isAdmin = !!uid && ROLES.some((r) => r.user_id === uid && r.role === "admin");
     return { body: [{ id: POST_ID, status: isAdmin ? call.body?.status : "published" }] };
+  }
+  if (call.table === "newsletter_subscribers" && call.method === "GET") {
+    return state.listError ? { status: 500, body: { code: "XX000", message: "relation is unavailable", details: null, hint: null } } : { body: SUBSCRIBERS };
   }
   if (call.method === "HEAD") return { headers: { "content-range": "*/3" } };
   if (call.method === "POST") return { status: 201, body: [] };
@@ -189,4 +196,51 @@ Deno.test("without the publishable key the status change is refused instead of s
   } finally {
     names.forEach((name, i) => { if (saved[i] !== undefined) Deno.env.set(name, saved[i]!); });
   }
+});
+
+// ---- Waiting list / newsletter sign-ups (listSubscribers). FAKE BACKEND as above. ----
+const subscribers = (token?: string, data: Record<string, unknown> = {}) => invoke({ action: "listSubscribers", data }, token);
+
+Deno.test("admin and superadmin read the sign-up list with date, address, status and source", async () => {
+  for (const token of ["tok-admin", "tok-super"]) {
+    const res = await subscribers(token);
+    assertEquals(res.status, 200);
+    assertEquals(res.body as unknown, SUBSCRIBERS);
+    const read = reads("newsletter_subscribers")[0];
+    for (const column of ["email", "status", "source", "created_at"]) assert(read.query.get("select")!.split(",").includes(column));
+    for (const secret of ["confirm_token", "unsubscribe_token", "ip_hash", "user_agent"]) assert(!read.query.get("select")!.includes(secret), secret + " must not leave the backend");
+    assertEquals(read.query.get("order"), "created_at.desc");
+    assertEquals(read.query.get("source"), null);
+  }
+});
+
+Deno.test("the sign-up list is refused to a guest (401) and to an account without the admin role (403), with no read of the table", async () => {
+  for (const [token, status] of [[undefined, 401], ["tok-unknown", 401], ["tok-plain", 403], ["tok-norows", 403], ["tok-superonly", 403]] as const) {
+    const res = await subscribers(token);
+    assertEquals(res.status, status);
+    assertEquals(reads("newsletter_subscribers").length, 0);
+    assert(!JSON.stringify(res.body).includes("example.test"));
+  }
+});
+
+Deno.test("status, source, date and literal address filters reach the query; an invalid filter is refused", async () => {
+  await subscribers("tok-admin", { status: "active", source: "prelaunch", q: "jan_k%", from: "2026-12-01", to: "2026-12-31" });
+  const q = reads("newsletter_subscribers")[0].query;
+  assertEquals(q.get("status"), "eq.active");
+  assertEquals(q.get("source"), "eq.prelaunch");
+  assertEquals(q.get("email"), "ilike.%jan\\_k%");
+  assertEquals(q.getAll("created_at"), ["gte.2026-12-01T00:00:00Z", "lte.2026-12-31T23:59:59.999Z"]);
+  const bad = await subscribers("tok-admin", { source: "everything" });
+  assertEquals(bad.status, 400);
+  assertEquals(reads("newsletter_subscribers").length, 0);
+});
+
+Deno.test("a failed read of the list is an error, not an empty list, and does not leak the database message", async () => {
+  state.listError = true;
+  try {
+    const res = await invoke({ action: "listSubscribers", data: {} }, "tok-admin");
+    assertEquals(res.status, 500);
+    assertEquals(res.body.message, "Nie udało się pobrać subskrybentów.");
+    assert(!JSON.stringify(res.body).includes("relation"));
+  } finally { state.listError = false; }
 });

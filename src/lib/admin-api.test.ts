@@ -45,7 +45,9 @@ const emailSettings = {
 };
 
 beforeEach(() => {
-  invoke.mockReset().mockResolvedValue({ data: { ok: true }, error: null });
+  // The sign-up list is validated by its adapter, so its answer has to be a list.
+  invoke.mockReset().mockImplementation(async (_name: string, options: { body?: { action?: string } }) =>
+    ({ data: options?.body?.action === "listSubscribers" ? [] : { ok: true }, error: null }));
   getSession.mockReset().mockResolvedValue({ data: { session: { access_token: "admin-token" } }, error: null });
   getUser.mockReset().mockResolvedValue({ data: { user: { id: "00000000-0000-4000-8000-000000000001", email: "admin@example.com" } }, error: null });
   rpc.mockReset().mockResolvedValue({ data: true, error: null });

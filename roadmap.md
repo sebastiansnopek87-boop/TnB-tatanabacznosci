@@ -390,6 +390,19 @@ Szczegóły: `docs/operations/admin-panel-superadmin-403-2026-12-16.md`.
 - [ ] NIE POTWIERDZONO: definicji `has_role` w bazie produkcyjnej (brak dostępu z tego środowiska). Jeśli po wdrożeniu objaw zostanie — sprawdzić, czy konto ma wiersz `admin` obok `superadmin`.
 - [ ] SKIP/BLOCKED: E2E user/admin (brak kont testowych), GitHub Actions.
 
+## Etap 2026-12-16 — zapisy na otwarcie (strona przedpremierowa) w panelu
+
+Szczegóły, źródła danych i kroki wdrożenia: `docs/operations/prelaunch-signups-admin-2026-12-16.md`.
+
+- [x] Ustalenie: formularz przedpremierowy zapisuje przez `tnb-newsletter` do `newsletter_subscribers` (nie ma osobnej tabeli ani atrapy); lista jest w panelu pod `/admin/subskrybenci`, czytana przez `tnb-admin` → `listSubscribers`.
+- [x] Formularz przekazuje źródło `prelaunch`; funkcja zapisuje je przy pierwszym zapisie, dopasowuje adres dokładnie (bez wieloznaczników `_`/`%`), obsługuje równoległy zapis tego samego adresu i zgłasza błąd, gdy baza niczego nie zapisała.
+- [x] Panel: pozycja menu „Zapisy na otwarcie / Newsletter”, źródło w tabeli i filtrze, licznik, błąd odczytu z ponowieniem zamiast pustej listy.
+- [x] Testy: prawdziwy kod `tnb-newsletter` i `tnb-admin` na atrapie bazy (wymagane kroki CI), testy adapterów i widoku (mock), kontrola w przeglądarce z podstawionym backendem.
+- [ ] WYMAGA ZGODY: wdrożenie `tnb-newsletter` i `tnb-admin` na produkcji, potem kontrolny zapis i odczyt na koncie admina. Do tego czasu produkcja działa po staremu.
+- [ ] DO SPRAWDZENIA NA PRODUKCJI (tylko odczyt): czy `newsletter_subscribers` ma kolumnę `first_name` (migracja `20261122175213`); bez niej nie działa ani zapis, ani lista. Baza podglądu tej kolumny nie ma.
+- [ ] Zapisy sprzed tej zmiany mają źródło `homepage` i nie da się ich wiarygodnie przypisać do przedpremiery; rekordów nie zmieniano.
+- [ ] Gałąź `fix/prelaunch-signups-admin` zawiera równoległą wersję tej zmiany; przed scaleniem trzeba wybrać jedną, żeby uniknąć konfliktu.
+
 ## Aktualizacja po PR #131 — 2026-12-15
 - [x] PR #131 scalony do `main`: merge commit `32a854ea9885c8b51031770295d8c3ab65b0a993`; PR head `f191c8af24bd04b10822841edbf02a485fe2a6aa`.
 - [x] CI PR #131 run #1134 (ID `49065840683`) zakończył się sukcesem dla obu jobów: `build` oraz `edge-payment-helper-tests`.

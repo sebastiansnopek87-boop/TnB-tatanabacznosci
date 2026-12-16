@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { getDashboard, listSubscribers } from "@/lib/api/admin";
 import { fmtDate, SUB_STATUS , errMsg } from "@/components/admin/format";
+import { bySource, sourceLabel, summarize, type SubscriberSource } from "@/lib/subscribers";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -13,7 +14,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 export const Route = createFileRoute("/_authenticated/admin/subskrybenci")({ component: Subscribers });
 
 type St = "all" | "pending" | "active" | "unsubscribed";
-type Filters = { status: St; q: string; from: string; to: string };
+type Filters = { status: St; source: SubscriberSource; q: string; from: string; to: string };
+const LIST_LIMIT = 5000;
 
 function csvCell(v: unknown) {
   const s = v == null ? "" : String(v);
@@ -23,10 +25,13 @@ function csvCell(v: unknown) {
 
 function Subscribers() {
   const list = listSubscribers;
-  const [draft, setDraft] = useState<Filters>({ status: "all", q: "", from: "", to: "" });
+  const [draft, setDraft] = useState<Filters>({ status: "all", source: "all", q: "", from: "", to: "" });
   const [f, setF] = useState<Filters>(draft);
   const [openId, setOpenId] = useState<string | null>(null);
-  const { data, isLoading, error } = useQuery({ queryKey: ["admin-subs", f], queryFn: () => list({ data: f }) });
+  const { data: rows, isLoading, error, refetch, isFetching } = useQuery({ queryKey: ["admin-subs", f], queryFn: () => list({ data: f }) });
+  // The source filter is applied here as well, so an older backend that ignores it cannot mislabel rows.
+  const data = rows && bySource(rows, f.source);
+  const sum = data && summarize(data);
   const dash = getDashboard;
   const counts = useQuery({ queryKey: ["admin-dashboard"], queryFn: () => dash() });
   const open = data?.find((r) => r.id === openId);
@@ -45,10 +50,13 @@ function Subscribers() {
 
   return (
     <div>
-      <h1 className="font-display text-3xl font-semibold uppercase">Subskrybenci newslettera</h1>
+      <h1 className="font-display text-3xl font-semibold uppercase">Zapisy na otwarcie i newsletter</h1>
+      <p className="mt-3 max-w-3xl text-sm text-muted-foreground">
+        Tu trafia każdy zapis ze strony przedpremierowej („Dołącz do listy oczekujących”) oraz z formularza newslettera. Zapisy przyjęte, zanim formularze zaczęły być rozróżniane, mają źródło „Formularz na stronie”.
+      </p>
       {counts.data && (
         <p className="mt-3 text-sm text-muted-foreground">
-          Łącznie w bazie: {counts.data.active + counts.data.pending + counts.data.unsub} · Aktywni: <span className="text-gold">{counts.data.active}</span> · Oczekujący: {counts.data.pending} · Wypisani: {counts.data.unsub}
+          Wszystkie zapisy w bazie: {counts.data.active + counts.data.pending + counts.data.unsub} · Aktywni: <span className="text-gold">{counts.data.active}</span> · Oczekujący: {counts.data.pending} · Wypisani: {counts.data.unsub}
         </p>
       )}
       <form className="mt-6 flex flex-wrap items-end gap-3" onSubmit={(e) => { e.preventDefault(); setF(draft); }}>
@@ -63,26 +71,48 @@ function Subscribers() {
             </SelectContent>
           </Select>
         </div>
+        <div className="space-y-1"><Label>Źródło</Label>
+          <Select value={draft.source} onValueChange={(v) => setDraft({ ...draft, source: v as SubscriberSource })}>
+            <SelectTrigger className="w-52" aria-label="Źródło"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Wszystkie źródła</SelectItem>
+              <SelectItem value="prelaunch">{sourceLabel("prelaunch")}</SelectItem>
+              <SelectItem value="homepage">{sourceLabel("homepage")}</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
         <div className="space-y-1"><Label htmlFor="sq">E-mail</Label><Input id="sq" value={draft.q} onChange={(e) => setDraft({ ...draft, q: e.target.value })} className="w-56" /></div>
         <div className="space-y-1"><Label htmlFor="sf">Zapis od</Label><Input id="sf" type="date" value={draft.from} onChange={(e) => setDraft({ ...draft, from: e.target.value })} /></div>
         <div className="space-y-1"><Label htmlFor="st">Zapis do</Label><Input id="st" type="date" value={draft.to} onChange={(e) => setDraft({ ...draft, to: e.target.value })} /></div>
         <Button type="submit" variant="outline">Filtruj</Button>
         <Button type="button" onClick={exportCsv} disabled={!data?.length}>Eksportuj CSV ({data?.length ?? 0})</Button>
       </form>
-      {error && <p className="mt-4 text-sm text-destructive">{errMsg(error)}</p>}
+      {error && (
+        <div role="alert" className="mt-4 flex flex-wrap items-center gap-3 text-sm text-destructive">
+          <span>Nie udało się wczytać zapisów: {errMsg(error)}</span>
+          <Button type="button" size="sm" variant="outline" disabled={isFetching} onClick={() => refetch()}>Spróbuj ponownie</Button>
+        </div>
+      )}
+      {sum && !error && (
+        <p className="mt-4 text-sm" data-testid="subscriber-summary">
+          Wyświetlono: <b className="text-gold">{sum.total}</b> · Aktywni: {sum.active} · Oczekują na potwierdzenie: {sum.pending} · Wypisani: {sum.unsubscribed} · Ze strony przedpremierowej: {sum.prelaunch}
+          {rows && rows.length >= LIST_LIMIT && <span className="text-destructive"> · Lista pokazuje najnowsze {LIST_LIMIT} zapisów; zawęź filtry, aby zobaczyć starsze.</span>}
+        </p>
+      )}
       <div className="mt-6 overflow-x-auto border border-border/60">
         <table className="w-full text-sm">
           <thead className="text-left text-muted-foreground"><tr className="border-b border-border/60">
-            <th className="p-3">Imię</th><th className="p-3">E-mail</th><th className="p-3">Status</th><th className="p-3">Zapis</th><th className="p-3">Potwierdzenie</th><th className="p-3"></th>
+            <th className="p-3">Imię</th><th className="p-3">E-mail</th><th className="p-3">Status</th><th className="p-3">Źródło</th><th className="p-3">Zapis</th><th className="p-3">Potwierdzenie</th><th className="p-3"></th>
           </tr></thead>
           <tbody>
-            {isLoading && <tr><td className="p-3 text-muted-foreground" colSpan={6}>Ładowanie…</td></tr>}
-            {data?.length === 0 && <tr><td className="p-3 text-muted-foreground" colSpan={5}>Brak subskrybentów dla wybranych filtrów.</td></tr>}
+            {isLoading && <tr><td className="p-3 text-muted-foreground" colSpan={7}>Ładowanie…</td></tr>}
+            {!error && data?.length === 0 && <tr><td className="p-3 text-muted-foreground" colSpan={7}>Brak zapisów dla wybranych filtrów.</td></tr>}
             {data?.map((r) => (
               <tr key={r.id} className="border-b border-border/40">
                 <td className="p-3">{r.first_name || "—"}</td>
                 <td className="p-3">{r.email}</td>
                 <td className="p-3"><Badge variant={r.status === "active" ? "default" : "outline"}>{SUB_STATUS[r.status]}</Badge></td>
+                <td className="p-3">{sourceLabel(r.source)}</td>
                 <td className="p-3">{fmtDate(r.created_at)}</td>
                 <td className="p-3">{fmtDate(r.confirmed_at)}</td>
                 <td className="p-3"><Button size="sm" variant="ghost" onClick={() => setOpenId(r.id)}>Szczegóły</Button></td>
@@ -98,7 +128,7 @@ function Subscribers() {
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
               <dt className="text-muted-foreground">Imię</dt><dd>{open.first_name || "—"}</dd>
               <dt className="text-muted-foreground">Status</dt><dd>{SUB_STATUS[open.status]}</dd>
-              <dt className="text-muted-foreground">Źródło</dt><dd>{open.source}</dd>
+              <dt className="text-muted-foreground">Źródło</dt><dd>{sourceLabel(open.source)}</dd>
               <dt className="text-muted-foreground">Metoda zapisu</dt><dd>{open.opt_in_method === "double" ? "Z potwierdzeniem e-mail" : "Jednoetapowa"}</dd>
               <dt className="text-muted-foreground">Pierwszy zapis</dt><dd>{fmtDate(open.created_at)}</dd>
               <dt className="text-muted-foreground">Zgoda udzielona</dt><dd>{fmtDate(open.consent_given_at)}</dd>

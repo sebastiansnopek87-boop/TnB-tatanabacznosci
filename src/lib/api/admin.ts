@@ -2,9 +2,10 @@ import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
 import type { HistoryEvent, ReadState } from "@/lib/control-center";
 import { roleGranted, type AdminStatus } from "@/lib/access";
+import { readSubscribers, type SubscriberRow, type SubscriberSource } from "@/lib/subscribers";
 
 type MessageFilter = { status?: "all" | "new" | "read" | "archived" | "inbox"; q?: string; sort?: "desc" | "asc" };
-type SubscriberFilter = { status?: "all" | "pending" | "active" | "unsubscribed"; q?: string; from?: string; to?: string };
+type SubscriberFilter = { status?: "all" | "pending" | "active" | "unsubscribed"; source?: SubscriberSource; q?: string; from?: string; to?: string };
 type LogFilter = { kind?: string; status?: "all" | "pending" | "sending" | "sent" | "delivered" | "failed" | "cancelled" | "skipped" | "suppressed" | "simulated" };
 type EventFilter = { from?: string; to?: string; category?: string; actor?: string; result?: "" | "ok" | "failed" | "denied"; typeIn?: string[]; q?: string; page?: number };
 type EmailSettings = {
@@ -26,11 +27,6 @@ type Dashboard = {
   paidCurrency: string; recent: AdminEvent[];
 };
 type MessageRow = { id: string; name: string; email: string; subject: string; message: string; status: string; created_at: string; read_at: string | null; archived_at: string | null };
-type SubscriberRow = {
-  id: string; first_name: string | null; email: string; status: string; source: string; consent_text: string; consent_version: string;
-  consent_given_at: string; opt_in_method: string; confirmed_at: string | null; unsubscribed_at: string | null;
-  subscribe_count: number; created_at: string; updated_at: string;
-};
 type CommunityPost = {
   id: string; author_name: string; body: string; status: string; visibility: string; created_at: string;
   community_comments: Array<{ id: string; author_name: string; body: string; created_at: string }>;
@@ -116,7 +112,7 @@ export function setMessageStatus({ data }: { data: { id: string; status: "new" |
   return invokeAdmin("setMessageStatus", data);
 }
 export function listSubscribers({ data }: { data: SubscriberFilter }): Promise<SubscriberRow[]> {
-  return invokeAdmin("listSubscribers", data);
+  return invokeAdmin<unknown>("listSubscribers", data).then(readSubscribers);
 }
 export function getEmailSettings(): Promise<EmailSettings> {
   return invokeAdmin("getEmailSettings");

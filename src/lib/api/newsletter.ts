@@ -65,6 +65,7 @@ export function subscribeNewsletter({
   data: z.input<typeof newsletterSchema> & {
     website?: string;
     elapsedMs: number;
+    source?: "homepage" | "prelaunch";
   };
 }): Promise<SubscribeResult> {
   return invokeNewsletter<unknown>("subscribe", data).then((result) => {
@@ -84,4 +85,31 @@ export function unsubscribeNewsletter({
 
 export function confirmNewsletter({ data }: { data: { token: string } }): Promise<{ ok: true }> {
   return invokeNewsletter<unknown>("confirm", data).then(confirmed);
+}
+
+export const WAITLIST_MESSAGES: Record<SubscribeResult["status"], string> = {
+  subscribed: "Dziękujemy. Jesteś na liście osób oczekujących na start TNB.",
+  resubscribed: "Twój zapis został wznowiony. Jesteś na liście oczekujących.",
+  already: "Ten adres jest już na liście oczekujących.",
+  pending: "Sprawdź pocztę i potwierdź zapis, aby otrzymać informację o starcie.",
+};
+
+/**
+ * Sign-up from the pre-launch page. `ok` is true only when the backend confirmed
+ * that the address is stored; every other outcome carries the reason to show.
+ */
+export async function joinWaitlist(input: {
+  firstName: string; email: string; consent: boolean; website: string; elapsedMs: number;
+}): Promise<{ ok: boolean; text: string }> {
+  if (input.firstName.trim().length < 2) return { ok: false, text: "Wpisz swoje imię." };
+  const parsed = newsletterSchema.safeParse({ first_name: input.firstName, email: input.email, consent: input.consent });
+  if (!parsed.success) return { ok: false, text: parsed.error.issues[0]?.message ?? "Sprawdź wpisane dane." };
+  try {
+    const response = await subscribeNewsletter({
+      data: { ...parsed.data, website: input.website, elapsedMs: input.elapsedMs, source: "prelaunch" },
+    });
+    return { ok: true, text: WAITLIST_MESSAGES[response.status] };
+  } catch (error) {
+    return { ok: false, text: subscribeErrorText(error, "Nie udało się zapisać. Spróbuj ponownie za chwilę.") };
+  }
 }

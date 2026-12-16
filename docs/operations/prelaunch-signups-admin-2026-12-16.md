@@ -1,30 +1,66 @@
 # Zapisy przedpremierowe — obsługa w panelu (2026-12-16)
 
-## Stan zastany w repozytorium
+## Gdzie administrator znajdzie zapisy
 
-- Formularz `src/components/tnb/PrelaunchPage.tsx` wywoływał `subscribeNewsletter`.
-- Edge Function `tnb-newsletter` zapisywała zgłoszenia do `public.newsletter_subscribers`.
-- Panel administratora miał już trasę `/admin/subskrybenci`, funkcję `listSubscribers` oraz pozycję menu „Newsletter”. Widok pobierał listę wszystkich statusów, ale nie rozróżniał źródła zapisu.
-- Backend zapisywał wszystkie nowe zgłoszenia ze źródłem `homepage`, także te z formularza przedpremierowego. W efekcie nie dało się odróżnić zapisów z przedpremiery.
-- Odczyt listy jest wykonywany przez chronioną Edge Function `tnb-admin`; wymaga poprawnie rozpoznanej roli administratora. Zrzut z produkcji z 2026-12-16 pokazuje osobny problem autoryzacji („Brak uprawnień administratora”), który może blokować dostęp do tego widoku.
+Panel → grupa „Komunikacja i sprzedaż” → **Zapisy na otwarcie / Newsletter** (`/admin/subskrybenci`).
+Widok pokazuje imię, adres e-mail, status, źródło, datę zapisu i potwierdzenia, ma filtry (status, źródło, adres, zakres dat), licznik wyświetlonych zapisów i szczegóły zgody.
+
+## Stan zastany (analiza tylko do odczytu)
+
+- Formularz `src/components/tnb/PrelaunchPage.tsx` wywoływał `subscribeNewsletter`; nie ma atrapy ani osobnej tabeli.
+- Edge Function `tnb-newsletter` zapisuje zgłoszenia do `public.newsletter_subscribers` połączeniem serwisowym.
+- Panel miał już trasę `/admin/subskrybenci` i akcję `listSubscribers` w `tnb-admin`, ale pod nazwą „Newsletter” i bez rozróżnienia źródła.
+- Backend zapisywał każde zgłoszenie ze źródłem `homepage`, także z przedpremiery.
+- Dostęp do tabeli: RLS włączone, jedna polityka `Admins read subscribers` (SELECT dla `authenticated` z rolą admin), brak uprawnień dla gości, brak polityk zapisu. Sprawdzone w migracjach i odczytem bazy podglądu.
+
+### Dlaczego administrator nie widzi zapisów
+
+Potwierdzone w kodzie, **niepotwierdzone na produkcji** (brak dostępu do produkcyjnej bazy i logów):
+
+1. **Najbardziej prawdopodobne:** lista jest czytana przez `tnb-admin`, która na produkcji odmawia każdemu kontu („Brak uprawnień administratora.”, zrzut z 2026-12-16). Przyczyna i poprawka: `docs/operations/admin-panel-superadmin-403-2026-12-16.md` (commit `1c45cc5`, niewdrożony). Zapisy są wtedy w bazie, ale panel ich nie pokaże.
+2. Pozycja menu nazywała się „Newsletter”, więc zapisy na otwarcie nie były tam szukane.
+3. Do sprawdzenia: baza podglądu nie ma kolumny `first_name` (migracja `20261122175213_newsletter_subscriber_first_name.sql`). Jeśli brakuje jej także na produkcji, nie działa ani zapis (formularz pokazuje błąd), ani lista.
+
+Baza podglądu (Lovable Cloud) ma 0 zapisów i nie ma funkcji `tnb-*`, więc nie jest dowodem na stan produkcji.
+
+### Usterki znalezione w zapisie
+
+- Wyszukanie istniejącego adresu używało `ILIKE` bez zabezpieczenia znaku `_`. Adres `jan_kowalski@…` pasował do zapisanego `jan.kowalski@…`: formularz odpowiadał „Ten adres jest już na liście”, a **zapis nie powstawał**. Ten sam błąd przy wypisie po adresie wypisywał cudzy adres.
+- Równoległy zapis tego samego adresu kończył się błędem zamiast spójną odpowiedzią.
+- Aktualizacja, która nie zmieniła żadnego wiersza, była zgłaszana jako sukces.
 
 ## Zmiany w repozytorium
 
-- Formularz przedpremierowy przekazuje jawne źródło `prelaunch`.
-- `tnb-newsletter` przyjmuje wyłącznie dozwolone źródła `homepage` i `prelaunch`; domyślnie zachowuje zgodność dla pozostałych formularzy.
-- `tnb-admin.listSubscribers` przyjmuje filtr źródła i ogranicza zapytanie po stronie serwera.
-- Widok administratora pokazuje źródło, ma filtr „Strona przedpremierowa” i został nazwany „Zapisy na otwarcie i newsletter”.
-- Pozycja menu została nazwana „Zapisy na otwarcie / Newsletter”.
+- Formularz wysyła przez `joinWaitlist` (`src/lib/api/newsletter.ts`) ze źródłem `prelaunch`; sukces tylko po potwierdzonej odpowiedzi backendu, pola czyszczone dopiero wtedy.
+- `tnb-newsletter`: źródło z listy `homepage` / `prelaunch` (domyślnie `homepage`), zapisywane przy pierwszym zapisie; dokładne dopasowanie adresu przy zapisie i wypisie; obsługa konfliktu unikalności; błąd, gdy baza niczego nie zapisała.
+- `tnb-admin.listSubscribers`: filtr źródła, dosłowne wyszukiwanie adresu, błąd zamiast pustej listy przy nieudanym odczycie. Tokeny i skrót IP nie opuszczają backendu.
+- Panel: nazwa menu i widoku, kolumna i filtr źródła, licznik, błąd z ponowieniem; adapter odrzuca odpowiedź, która nie jest listą zapisów (`src/lib/subscribers.ts`).
+- Bez migracji: kolumna `source` jest tekstowa i już istnieje.
 
-## Ważne ograniczenie danych historycznych
+## Ograniczenie danych historycznych
 
-Starsze zgłoszenia z przedpremiery były zapisywane z wartością `homepage`, ponieważ backend nie rozróżniał źródeł. Nadal są widoczne w widoku „Wszystkie źródła”, ale nie można ich wiarygodnie przypisać do przedpremiery bez niezależnego źródła danych. Nie zmieniano istniejących rekordów.
+Starsze zgłoszenia z przedpremiery mają `homepage`. Są widoczne w „Wszystkie źródła”, ale nie da się ich wiarygodnie przypisać do przedpremiery. Istniejących rekordów nie zmieniano ani nie usuwano.
 
-## Weryfikacja i wdrożenie
+## Weryfikacja
 
-- Zmiany są przygotowane w branchu `fix/prelaunch-signups-admin`.
-- Test kontraktu klienta rozszerzono o przekazanie źródła `prelaunch`.
-- CI i build wymagają uruchomienia na PR; nie deklaruje się PASS przed otrzymaniem wyników.
-- Nie wykonano migracji, zapytań zapisujących ani wdrożenia Edge Functions. Produkcja pozostaje bez zmian.
-- Po scaleniu kodu trzeba wdrożyć `tnb-newsletter` i `tnb-admin` zgodnie z procedurą release, a następnie wykonać kontrolny zapis i odczyt na produkcji.
-- Dotychczasowy problem dostępu superadmin do panelu pozostaje osobną blokadą; bez jego rozwiązania użytkownik może nadal nie widzieć listy mimo poprawnego zapisu.
+| Kontrola | Rodzaj | Wynik |
+| --- | --- | --- |
+| `tnb-newsletter/handler.test.ts` (11): zapis, normalizacja, źródło, duplikaty, wyścig, błędy, antyspam, limit, wypis | prawdziwy kod funkcji, atrapa bazy | PASS |
+| `tnb-admin/handler.test.ts` (15, w tym 4 nowe): lista dla admina i superadmina, 401/403, filtry, błąd odczytu | prawdziwy kod funkcji, atrapa bazy | PASS |
+| `src/lib/waitlist.test.tsx` (30): formularz, adapter listy, widok, źródła uprawnień | mock | PASS |
+| Kontrola mutacji (powrót niezabezpieczonego `ILIKE`, stałe źródło) | — | testy FAIL, czyli wykrywają błąd |
+| Przeglądarka, 9 kontroli (formularz i lista, 1280 i 390 px) | podstawione funkcje, logowanie i rola | PASS |
+| Zapis i odczyt na produkcji | prawdziwy backend | NIE WYKONANO |
+| E2E z kontem admina | — | SKIP/BLOCKED (brak kont testowych) |
+| GitHub Actions | — | nie uruchomiono |
+
+Pozostałe wyniki (testy jednostkowe, typy, build, kontrole SPA) są w `roadmap.md` i w opisie commita.
+
+## Wymaga osobnej zgody
+
+1. Wdrożenie `tnb-admin` (odblokowuje listę) i `tnb-newsletter` (źródło i poprawki zapisu) zgodnie z procedurą release.
+2. Odczyt kontrolny na produkcji: czy istnieje kolumna `first_name` i ile jest wierszy w `newsletter_subscribers`.
+3. Po wdrożeniu: jeden kontrolny zapis z przedpremiery i odczyt listy na koncie admina oraz superadmina; zwykłe konto ma dostać odmowę.
+4. Wybór między tą zmianą a gałęzią `fix/prelaunch-signups-admin`, która zawiera równoległą wersję.
+
+Nie wykonano migracji, zapisów do bazy, wysyłek e-mail, eksportu danych ani wdrożeń. Produkcja pozostaje bez zmian.
