@@ -452,3 +452,17 @@ Szczegóły, źródła danych i kroki wdrożenia: `docs/operations/prelaunch-sig
 - [ ] Płatności: pozostają ostatnim etapem; nie aktywować bramek przed zakończeniem testów i decyzją właściciela.
 - [ ] Przegląd otwartych PR: istnieją starsze PR-y dotyczące dokumentacji, hostingu i przedpremierowej listy. Przed scaleniem sprawdzić aktualność względem main i konflikty; nie scalać automatycznie.
 - Granica tej kontroli: odczyt repozytorium i aktualizacja dokumentacji. Bez deployu, zmian produkcyjnej bazy/Storage/RLS, sekretów, kont testowych, SMTP i bramek płatniczych.
+
+
+## Inwentaryzacja kompletności React SPA — 2026-12-16
+
+- [x] Pełne drzewo Git main przejrzane: 875 ścieżek, bez truncation; 61 plików tras React.
+- [x] Granica frontend/backend: brak plików *.functions.ts i *.server.ts w src/ oraz brak middleware auth-middleware/auth-attacher. Jedyny editor.server.ts znajduje się wewnątrz supabase/functions/tnb-editor-materials i jest częścią Edge Function.
+- [x] Zasoby śledzone w repo: 17 plików w src/assets/ oraz public/favicon.png, public/robots.txt i public/.htaccess. Treści CMS, obrazy i pliki użytkowników przechowywane w Supabase/Storage nie są kompletne w drzewie Git i wymagają osobnej weryfikacji ich referencji/URL oraz dostępności na stagingu.
+- [x] Trasa callback Instagram jest w drzewie React, ale public/.htaccess przekazuje istniejący callback bezpośrednio do tnb-voice przed fallbackiem SPA; zachowano dotychczasowy adres Meta.
+- [x] Wykryto nieaktualne migawki historyczne w docs/migration/react-spa-parity-baseline.md i docs/spa-readiness-report.md (stare liczniki 41/43 plików legacy i wcześniejsze blokery). Oba dokumenty uzupełniono korektą stanu na 2026-12-16, nadrzędną wobec historycznych sekcji. Commity: f534053e41af9d08fdfc3172c838e0d4075b7d26 i af609b477199496a96da4eddcd8ec7e293c3f211.
+- [ ] Zasoby z Supabase Storage i treści CMS: wykonać read-only porównanie wszystkich publicznych referencji z obiektami Storage i renderowaniem na stagingu; nie da się potwierdzić kompletności samym drzewem Git.
+- [ ] Testy realnych przepływów: potwierdzić logowanie, sesje i role kont testowych; obecne mocki nie zastępują E2E.
+- [ ] CyberFolks/LiteSpeed: staging i deep-link/cache/callback testy na docelowym serwerze przed produkcją.
+- [ ] CI dla dokumentacyjnego commita 81ea23c031e598e4d1d43587ed257d73d391d597 nadal trwało w chwili audytu; sprawdzić wynik przed kolejnym scaleniem lub zmianą.
+- Granice: read-only audyt Git i aktualizacja dokumentacji; bez zmian produkcyjnego Supabase/Storage, deployu, danych, sekretów i hostingu.
