@@ -403,6 +403,16 @@ Szczegóły, źródła danych i kroki wdrożenia: `docs/operations/prelaunch-sig
 - [ ] Zapisy sprzed tej zmiany mają źródło `homepage` i nie da się ich wiarygodnie przypisać do przedpremiery; rekordów nie zmieniano.
 - [ ] Gałąź `fix/prelaunch-signups-admin` zawiera równoległą wersję tej zmiany; przed scaleniem trzeba wybrać jedną, żeby uniknąć konfliktu.
 
+## Etap 2026-12-16 — awaria logowania (Google/Apple i hasło)
+
+- Przyczyna Google/Apple w podglądzie: od `8d76e13` strona pytała serwer logowania bezpośrednio, a backend Lovable Cloud obsługuje Google/Apple tylko przez pośrednika Lovable → `400 missing OAuth secret` i surowy JSON.
+- Przyczyna hasła: konto właściciela w backendzie podglądu ma tylko tożsamość Google, bez hasła (`invalid_credentials`, `user_repeated_signup` w dzienniku). To osobna sprawa, nie awaria logowania hasłem.
+- Zmiana: `src/lib/api/sign-in.ts` (kanał wg adresu strony, sprawdzenie dostawcy przed opuszczeniem strony, komunikaty), `src/routes/auth.tsx`; biblioteka `@lovable.dev/cloud-auth-js`.
+- Testy: `src/lib/sign-in.test.tsx` 62 (MOCK) PASS; przeglądarka 8 kontroli PASS (6 na backendzie podglądu, 2 MOCK).
+- NIE SPRAWDZONO: Google/Apple przez pośrednika na adresie podglądu, logowanie prawdziwym kontem, produkcja. Niczego nie wdrożono.
+- Do decyzji właściciela: konfiguracja Google/Apple w projekcie produkcyjnym; Google/Apple w trybie przedpremierowym dla administratora bez hasła.
+- Szczegóły: `docs/operations/sign-in-outage-2026-12-16.md`.
+
 ## Aktualizacja po PR #131 — 2026-12-15
 - [x] PR #131 scalony do `main`: merge commit `32a854ea9885c8b51031770295d8c3ab65b0a993`; PR head `f191c8af24bd04b10822841edbf02a485fe2a6aa`.
 - [x] CI PR #131 run #1134 (ID `49065840683`) zakończył się sukcesem dla obu jobów: `build` oraz `edge-payment-helper-tests`.

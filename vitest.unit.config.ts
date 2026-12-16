@@ -23,6 +23,7 @@ export default defineConfig({
       "src/lib/platform-api.test.ts",
       "src/lib/admin-api.test.ts",
       "src/lib/access.test.tsx",
+      "src/lib/sign-in.test.tsx",
       "src/lib/users-api.test.ts",
       "src/lib/notifications-api-contract.test.ts",
       "src/lib/newsletter-api-contract.test.ts",

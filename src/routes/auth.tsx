@@ -1,5 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { z } from "zod";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { AuthNotice, AuthShell, readAuthUrlParams } from "@/components/auth/AuthShell";
 import { usePlatformSettings } from "@/hooks/use-platform-settings";
 import { afterSignIn, roleGranted, safeReturn } from "@/lib/access";
+import { passwordLoginText, returnNotice, signInWithProvider, socialNotice, type Notice, type SocialProvider } from "@/lib/api/sign-in";
 
 export const Route = createFileRoute("/auth")({
   head: () => ({
@@ -34,23 +35,9 @@ export const Route = createFileRoute("/auth")({
 const RETURN_KEY = "tnb-return";
 
 type Mode = "login" | "register" | "register-sent" | "reset" | "reset-sent";
-type Msg = { tone: "ok" | "error" | "info"; text: string } | null;
+type Msg = Notice | null;
 
 const emailSchema = z.string().trim().email();
-
-function loginError(code?: string): string {
-  switch (code) {
-    case "email_not_confirmed": return "Konto nie jest jeszcze aktywne — adres e-mail nie został potwierdzony. Kliknij link z wiadomości albo wyślij nowy.";
-    case "user_banned": return "To konto jest nieaktywne. Skontaktuj się z administratorem.";
-    case "over_request_rate_limit": return "Zbyt wiele prób logowania. Odczekaj chwilę i spróbuj ponownie.";
-    default: return "Nieprawidłowy e-mail lub hasło.";
-  }
-}
-
-function linkError(code: string): string {
-  if (code === "otp_expired") return "Link wygasł lub został już użyty. Jeśli konto jest już aktywne, zaloguj się. W przeciwnym razie wyślij nowy link aktywacyjny.";
-  return "Link jest nieprawidłowy. Zaloguj się lub wyślij nowy link aktywacyjny.";
-}
 
 function AuthPage() {
   const navigate = useNavigate();
@@ -64,7 +51,10 @@ function AuthPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<Msg>(null);
+  // Read once, before anything can clean the address: a return from an e-mail
+  // link or from Google/Apple carries its outcome in the URL.
+  const [landing] = useState(readAuthUrlParams);
+  const [msg, setMsg] = useState<Msg>(() => returnNotice(landing));
   const [fieldErr, setFieldErr] = useState<{ email?: string; password?: string }>({});
   if (typeof window !== "undefined" && search.powrot) sessionStorage.setItem(RETURN_KEY, search.powrot);
   const goAfter = () => {
@@ -92,15 +82,19 @@ function AuthPage() {
     });
     return () => { active = false; };
   }, [navigate, adminOnly, settingsLoading, search.admin]);
-  useEffect(() => { setMode(search.tryb === "rejestracja" ? "register" : "login"); setMsg(null); }, [search.tryb]);
-
-  // Handle landing from e-mail links (confirmation, expired links).
+  const shownTryb = useRef(search.tryb);
   useEffect(() => {
-    const { type, errorCode } = readAuthUrlParams();
-    if (errorCode) { setMode("login"); setMsg({ tone: "error", text: linkError(errorCode) }); }
-    else if (type === "signup" || type === "email_change") setMsg({ tone: "ok", text: "Adres e-mail został potwierdzony. Możesz się zalogować." });
-    if (errorCode || type) window.history.replaceState(null, "", window.location.pathname);
-  }, []);
+    if (shownTryb.current === search.tryb) return;
+    shownTryb.current = search.tryb;
+    setMode(search.tryb === "rejestracja" ? "register" : "login"); setMsg(null);
+  }, [search.tryb]);
+
+  // Landing from an e-mail link or a provider: the message is already set; the
+  // one-time parameters leave the address bar.
+  useEffect(() => {
+    if (landing.errorCode) setMode("login");
+    if (landing.errorCode || landing.type) window.history.replaceState(null, "", window.location.pathname);
+  }, [landing]);
 
   const [resent, setResent] = useState(false);
   async function resendActivation() {
@@ -128,9 +122,10 @@ function AuthPage() {
     e.preventDefault();
     if (!validate(true)) return;
     setBusy(true); setMsg(null);
-    const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+    const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password })
+      .catch((e: unknown) => ({ error: { name: "AuthRetryableFetchError", status: 0, cause: e } }));
     setBusy(false);
-    if (error) return setMsg({ tone: "error", text: loginError(error.code) });
+    if (error) return setMsg({ tone: "error", text: passwordLoginText(error) });
     if (adminOnly) {
       const { data: userData, error: userError } = await supabase.auth.getUser();
       const userId = userData.user?.id;
@@ -169,24 +164,16 @@ function AuthPage() {
     setMode("register-sent");
   }
 
-  async function oauth(provider: "google" | "apple") {
+  async function oauth(provider: SocialProvider) {
     if (busy) return;
     setMsg(null);
     setBusy(true);
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider,
-      options: { redirectTo: `${window.location.origin}/auth` },
-    });
-    if (error) {
-      setBusy(false);
-      const cancelled = /cancel|closed|denied/i.test(error.message);
-      return setMsg({
-        tone: cancelled ? "info" : "error",
-        text: cancelled ? "Logowanie zostało anulowane." : "Nie udało się zalogować. Spróbuj ponownie.",
-      });
-    }
-    // Supabase redirects the browser to the selected identity provider.
-    // Keep the form busy while the full-page OAuth redirect is in progress.
+    const result = await signInWithProvider(provider);
+    // "leaving": the browser is on its way to the provider — the form stays busy.
+    if (result.s === "leaving") return;
+    setBusy(false);
+    if (result.s === "signed-in") return goAfter();
+    setMsg(socialNotice(result, provider));
   }
 
   const social = (
