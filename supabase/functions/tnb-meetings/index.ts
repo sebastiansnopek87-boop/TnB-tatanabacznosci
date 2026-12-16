@@ -287,8 +287,9 @@ async function handle(s:Db,req:Request,raw:unknown) {
       if(!r)return null;
       const {data:m}=await s.from("meetings").select(ENT_COLS+",location_public,cancel_reason").eq("id",r.meeting_id).maybeSingle();
       if(!m)return null;
-      const e=entitlement(m,r);
-      return {...e,name:r.name,title:m.title,slug:m.status==="published"?m.slug:null,kind:m.kind,starts_at:m.starts_at,ends_at:m.ends_at,meetingCancelled:!!m.cancelled_at,cancel_reason:m.cancel_reason,ended:endOf(m)<Date.now(),location:e.address ?? (m.location_public && m.location ? m.location : null)};
+      const meeting = m as unknown as EntitlementMeetingRecord & { location_public: boolean; location: string | null; cancel_reason: string | null };
+      const e=entitlement(meeting,r);
+      return {...e,name:r.name,title:meeting.title,slug:meeting.status==="published"?meeting.slug:null,kind:meeting.kind,starts_at:meeting.starts_at,ends_at:meeting.ends_at,meetingCancelled:!!meeting.cancelled_at,cancel_reason:meeting.cancel_reason,ended:endOf(meeting)<Date.now(),location:e.address ?? (meeting.location_public && meeting.location ? meeting.location : null)};
     }
     case "adminListMeetings": {
       const {data,error}=await s.from("meetings").select("id,slug,title,kind,status,starts_at,capacity,registration_open,cancelled_at,is_outdoor,online_link").order("starts_at",{ascending:false});
