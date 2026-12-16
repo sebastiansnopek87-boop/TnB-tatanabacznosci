@@ -42,7 +42,7 @@ const emailSchema = z.string().trim().email();
 function AuthPage() {
   const navigate = useNavigate();
   const search = Route.useSearch();
-  const { data: publicSettings, isLoading: settingsLoading, isError: settingsError } = usePlatformSettings();
+  const { data: publicSettings, isLoading: settingsLoading } = usePlatformSettings();
   // Restrict the entry only when maintenance is positively confirmed or the admin route was requested.
   // A public-settings outage must not silently convert every user login into an admin-only login.
   const adminOnly = isAdminOnlyEntry({ explicitAdmin: search.admin === true, maintenanceEnabled: publicSettings?.maintenance_enabled });
