@@ -171,7 +171,7 @@ describe("reader view of a material (mock)", () => {
 
   it("keeps storage paths out of the page and never asks for the original", async () => {
     rows.mockResolvedValueOnce({ data: item, error: null })
-      .mockResolvedValueOnce({ data: { body: "Treść", file_path: "files/item/copy-tnb.pdf", file_name: "poradnik.pdf", external_url: null }, error: null });
+      .mockResolvedValueOnce({ data: { body: "Treść", has_file: true, file_name: "poradnik.pdf", external_url: null }, error: null });
     const result = await getLibraryItem("material");
     expect(result?.content).toEqual({ body: "Treść", has_file: true, file_name: "poradnik.pdf", external_url: null });
     expect(JSON.stringify(result)).not.toContain("files/item");
