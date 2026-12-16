@@ -1,5 +1,7 @@
 # Roadmap
 
+- [x] Diagnostyka globalnej blokady logowania (2026-12-16): znaleziono błąd `adminOnly = ... || settingsError` w `src/routes/auth.tsx`. Awaria pobrania publicznych ustawień wymuszała kontrolę roli admin na każdym logowaniu i wylogowywała zwykłe konta. Poprawka w `fix/auth-public-settings-fail-open-login`: tryb admin-only wynika wyłącznie z jawnego wejścia admin lub potwierdzonego `maintenance_enabled === true`; dodano testy regresji. Nie zmieniono Auth/Supabase/sekretów ani nie wykonano deployu. Weryfikacja CI po PR.
+
 - [x] Ustawienia platformy — dodano test kontraktu React SPA ↔ `tnb-platform` dla wszystkich 6 akcji, sesji Bearer, błędów 403/pustej odpowiedzi, publicznych odczytów i allowlisty danych. Test włączony do CI; bez zmian w backendzie i bazie.
 
 - [x] Panel administratora: pięć grup menu i czytelne karty; 25 linków klikniętych, 5 grup zwijanych/rozwijanych, 10 statystyk identycznych przed/po, aktywna pozycja i widoki 1280/1207/768/390/320 px PASS; 19 testów Centrum kontroli + 40 stron PASS, build OK i brak błędów JS. Gość przekierowany do logowania; innych ról nie testowano na osobnych sesjach. Bez zmian bazy/uprawnień/CMS/strony publicznej i publikacji.
