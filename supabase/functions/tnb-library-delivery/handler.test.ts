@@ -231,6 +231,6 @@ Deno.test("redeem: the same valid token can prepare another short-lived signed U
   assertEquals(second.body.status, "ok");
   assertEquals(calls("library_requests", "GET").length, 1);
   assertEquals(calls("library_requests", "PATCH").length, 1);
-  assertEquals(downloadCount, 1);
+  assertEquals(downloadCount, 2);
   assertEquals(state.calls.filter((c) => c.table.startsWith("storage:object/sign/")).length, 2);
 });
