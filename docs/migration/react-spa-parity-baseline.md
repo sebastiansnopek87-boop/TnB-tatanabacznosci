@@ -96,3 +96,18 @@ Przed przeniesieniem ruchu:
 ## Definition of Done
 
 Migrację uznajemy za zakończoną dopiero wtedy, gdy stara i nowa platforma przechodzą tę samą macierz scenariuszy, dane i pliki są zachowane, nie ma regresji wizualnych ani funkcjonalnych, własny Supabase i hosting działają na stagingu, rollback został przetestowany, a produkcyjny cutover jest potwierdzony testami. Sam udany build nie spełnia tego warunku.
+
+
+## Korekta stanu architektury — 2026-12-16 (nadrzędna wobec historycznej migawki powyżej)
+
+Pełne drzewo Git `main` zostało ponownie sprawdzone 2026-12-16:
+
+- 61 plików tras React w `src/routes/`.
+- 0 plików `*.functions.ts` / `*.server.ts` w `src/`; 0 middleware auth-middleware/auth-attacher.
+- Jedyny plik o nazwie `*.server.ts` to `supabase/functions/tnb-editor-materials/ai/editor.server.ts`, należący do backendowej Edge Function, a nie do runtime React.
+- 29 katalogów Edge Functions, kontrolowanych osobnymi zadaniami typów w CI.
+- `package.json` i `bun.lock` nie zawierają `@tanstack/react-start`; `bun install --frozen-lockfile` przechodzi w CI.
+- Frontend uruchamia się przez `index.html → src/main.tsx → createRoot → RouterProvider`; Vite buduje statyczne `dist/`.
+- Kontrole CI: granica SPA, izolacja legacy, pokrycie tras, fallback deep-link, TypeScript, testy, skan artefaktu i typy Edge Functions.
+
+Historyczne liczniki 41/43 plików legacy, 2 middleware oraz stwierdzenie o pozostawieniu TanStack Start w zależnościach nie opisują stanu na 2026-12-16. Aktualne blokery nie dotyczą już migracji tych plików: są nimi testy autoryzacji na rzeczywistych kontach, hosting CyberFolks/LiteSpeed, zgodność i wdrożenia Supabase oraz testy pełnych przepływów aplikacji.
