@@ -38,7 +38,7 @@ export function PrelaunchPage({ message, platformName }: { message: string; plat
     setResult(null);
     try {
       const response = await subscribeNewsletter({
-        data: { ...parsed.data, website: honeypot, elapsedMs: Date.now() - startedAt.current },
+        data: { ...parsed.data, source: "prelaunch", website: honeypot, elapsedMs: Date.now() - startedAt.current },
       });
       setResult({ ok: true, text: MESSAGES[response.status] });
       setFirstName("");
