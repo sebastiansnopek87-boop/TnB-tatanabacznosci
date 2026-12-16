@@ -358,7 +358,7 @@
 - [x] Panel admina: przyciski wersji dla czytelników i oryginału nazwane wprost; zachowanie bez zmian.
 - [x] Testy: 45 nowych w `src/lib/library-files.test.tsx` (odpowiedzi backendu to mocki; kontrakty czytane z kodu repozytorium).
 - [x] B1 naprawiony w repozytorium 2026-12-16 (niewdrożony): `tnb-library-delivery` używa `hashFreeMaterialToken` i `FREE_MATERIAL_TTL_HOURS.email`; `deno check` PASS, 10 testów obsługi żądań na podstawionym backendzie PASS, wymagane kroki w CI. Wdrożenie wymaga osobnej decyzji.
-- [ ] BLOKER B2: gość może odczytać `original_path` i pola `watermark_*` materiałów publicznych (uprawnienie SELECT na całą tabelę). Proponowana migracja z uprawnieniami kolumnowymi — do decyzji.
+- [ ] B2 — ograniczenie odczytu kolumn Biblioteki: przygotowano na gałęzi `fix/library-column-privileges-b2` migrację `20261216173000_library_browser_column_privileges.sql`. Odbiera table-wide SELECT anon/authenticated, przyznaje wyłącznie kolumny katalogu i bezpieczny zestaw treści; dodaje generowane `has_file`, aby przeglądarka nie pobierała `file_path`. Dodano pgTAP `library_column_privileges.test.sql` oraz test kontraktu SPA. Migracja i testy wymagają uruchomienia na czystej lokalnej bazie/CI; niczego nie zastosowano w produkcji.
 - [ ] Decyzje właściciela: ochrona `body` materiałów „po formularzu” (B3), jednorazowość tokenu bezpłatnego materiału (B4).
 - [ ] Nadal niezweryfikowane na działających funkcjach: wydanie pliku, wygaśnięcie adresu, odmowa dla innego użytkownika, ścieżka admina (podgląd Lovable nie ma funkcji `tnb-*`; brak kont testowych).
 - Granice: tylko kod klienta, testy i dokumentacja; bez zmian bazy, danych, Storage, polityk, Edge Functions, sekretów, SMTP, płatności i wdrożeń.
