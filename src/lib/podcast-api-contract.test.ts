@@ -15,7 +15,7 @@ const id = "00000000-0000-4000-8000-000000000002";
 
 beforeEach(() => {
   invoke.mockReset().mockImplementation(async (_name: string, options: { body: { action: string } }) => ({
-    data: options.body.action === "listEpisodes" ? [] : { ok: true }, error: null,
+    data: options.body.action === "listEpisodes" ? [] : options.body.action === "getEpisode" ? null : { ok: true }, error: null,
   }));
   getSession.mockReset().mockResolvedValue({ data: { session: { access_token: "admin-token" } }, error: null });
 });

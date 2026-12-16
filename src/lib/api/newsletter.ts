@@ -11,9 +11,25 @@ export const newsletterSchema = z.object({
   consent: z.boolean().refine((value) => value, "Zaznacz zgodę na otrzymywanie newslettera"),
 });
 
-export type SubscribeResult = {
-  status: "subscribed" | "already" | "resubscribed" | "pending";
-};
+export const SUBSCRIBE_STATUSES = ["subscribed", "already", "resubscribed", "pending"] as const;
+export type SubscribeResult = { status: (typeof SUBSCRIBE_STATUSES)[number] };
+
+const INVALID_RESPONSE = "Usługa newslettera zwróciła nieprawidłową odpowiedź.";
+
+// The forms show success only for an answer the backend actually gave.
+function confirmed(result: unknown): { ok: true } {
+  if (!result || typeof result !== "object" || (result as { ok?: unknown }).ok !== true) throw new Error(INVALID_RESPONSE);
+  return { ok: true };
+}
+
+/** Text for a failed subscription: backend refusals the visitor can act on, otherwise the form's own fallback. */
+export function subscribeErrorText(error: unknown, fallback: string): string {
+  const message = error instanceof Error ? error.message : "";
+  if (/Zbyt wiele/.test(message)) return "Zbyt wiele prób z tego połączenia. Spróbuj ponownie później.";
+  if (/antyspam/.test(message)) return "Formularz został wysłany zbyt szybko. Odczekaj chwilę i spróbuj ponownie.";
+  if (/SMTP|wiadomości potwierdzającej/.test(message)) return "Zapis nie został przyjęty: nie możemy teraz wysłać wiadomości potwierdzającej. Spróbuj ponownie później.";
+  return fallback;
+}
 
 type UnsubscribeInput =
   | { token: string }
@@ -51,7 +67,11 @@ export function subscribeNewsletter({
     elapsedMs: number;
   };
 }): Promise<SubscribeResult> {
-  return invokeNewsletter<SubscribeResult>("subscribe", data);
+  return invokeNewsletter<unknown>("subscribe", data).then((result) => {
+    const status = (result as { status?: unknown } | undefined)?.status;
+    if (!SUBSCRIBE_STATUSES.includes(status as SubscribeResult["status"])) throw new Error(INVALID_RESPONSE);
+    return { status: status as SubscribeResult["status"] };
+  });
 }
 
 export function unsubscribeNewsletter({
@@ -59,9 +79,9 @@ export function unsubscribeNewsletter({
 }: {
   data: UnsubscribeInput;
 }): Promise<{ ok: true }> {
-  return invokeNewsletter<{ ok: true }>("unsubscribe", data);
+  return invokeNewsletter<unknown>("unsubscribe", data).then(confirmed);
 }
 
 export function confirmNewsletter({ data }: { data: { token: string } }): Promise<{ ok: true }> {
-  return invokeNewsletter<{ ok: true }>("confirm", data);
+  return invokeNewsletter<unknown>("confirm", data).then(confirmed);
 }

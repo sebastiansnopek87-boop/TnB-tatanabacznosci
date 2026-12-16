@@ -18,7 +18,8 @@ const token = "00000000-0000-4000-8000-000000000003";
 
 beforeEach(() => {
   invoke.mockReset().mockImplementation(async (_name: string, options: { body: { action: string } }) => ({
-    data: options.body.action === "listMeetings" ? [] : { ok: true }, error: null,
+    data: options.body.action === "listMeetings" ? [] : options.body.action === "getMeeting" ? null
+      : options.body.action === "registerForMeeting" ? { token: "fixture-token", status: "approved" } : { ok: true }, error: null,
   }));
 });
 

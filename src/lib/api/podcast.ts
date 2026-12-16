@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
+import { readDetail } from "@/lib/content-read";
 import { isContentSlug } from "@/lib/pages";
 import type { EpisodeDetail, EpisodeMedia, EpAccess, EpStatus, PublicEpisode } from "@/lib/podcast";
 
@@ -56,7 +57,8 @@ export function listEpisodes(): Promise<PublicEpisode[]> {
 export function getEpisode({ data }: { data: { slug: string } }): Promise<EpisodeDetail | null> {
   // An address that cannot be an episode slug is "not found", not a failed request.
   if (!isContentSlug(data.slug)) return Promise.resolve(null);
-  return invokePodcast("getEpisode", data, { allowAnonymous: true, allowNull: true });
+  return invokePodcast<unknown>("getEpisode", data, { allowAnonymous: true, allowNull: true })
+    .then((row) => readDetail<EpisodeDetail>(row, "Usługa podcastu zwróciła nieprawidłową odpowiedź."));
 }
 
 export function getEpisodeMedia({ data }: { data: { id: string } }): Promise<EpisodeMedia> {

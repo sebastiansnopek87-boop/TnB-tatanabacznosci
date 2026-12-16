@@ -58,7 +58,7 @@ describe("Cyber_Folks SMTP provider contract", () => {
     expect(edge).toContain('confirm_token", token');
     expect(edge).toContain('status: "active", confirmed_at: now');
     expect(edge).toContain("sendSmtpMail");
-    expect(api).toContain('invokeNewsletter<{ ok: true }>("confirm", data)');
+    expect(api).toContain('invokeNewsletter<unknown>("confirm", data).then(confirmed)');
     expect(route).toContain('createFileRoute("/newsletter/potwierdz")');
   });
 

@@ -8,7 +8,7 @@ const TITLE = "Wypisz się z newslettera — Tata Na Baczności";
 const DESC = "Wycofaj zgodę na otrzymywanie newslettera Tata Na Baczności.";
 
 export const Route = createFileRoute("/newsletter/wypisz")({
-  validateSearch: z.object({ token: z.string().uuid().optional() }),
+  validateSearch: z.object({ token: z.string().uuid().optional().catch(undefined) }),
   head: () => ({
     meta: [
       { title: TITLE },
@@ -42,7 +42,7 @@ function Unsubscribe() {
     if (!z.string().email().safeParse(email.trim()).success) { setErr("Podaj poprawny adres e-mail"); return; }
     setErr("");
     setState("busy");
-    try { await unsubscribeNewsletter({ data: { email, website: hp } }); setState("done"); } catch { setState("error"); }
+    try { await unsubscribeNewsletter({ data: { email: email.trim(), website: hp } }); setState("done"); } catch { setState("error"); }
   }
 
   return (
@@ -60,12 +60,12 @@ function Unsubscribe() {
             <label className="block">
               <span className="mb-2 block text-[0.72rem] uppercase tracking-[0.14em] text-foreground/80">Adres e-mail</span>
               <input type="email" value={email} maxLength={255} onChange={(e) => setEmail(e.target.value)} className="w-full border border-border bg-background/60 px-4 py-3 text-[0.9rem] text-foreground focus:border-gold focus:outline-none" />
-              {err && <span className="mt-2 block text-[0.8rem] text-destructive">{err}</span>}
+              {err && <span role="alert" className="mt-2 block text-[0.8rem] text-destructive">{err}</span>}
             </label>
             <div aria-hidden="true" className="absolute -left-[9999px] h-0 w-0 overflow-hidden">
               <input tabIndex={-1} autoComplete="off" value={hp} onChange={(e) => setHp(e.target.value)} />
             </div>
-            {state === "error" && <p role="alert" className="text-[0.85rem] text-destructive">Nie udało się wypisać adresu. Spróbuj ponownie.</p>}
+            {state === "error" && <p role="alert" className="text-[0.85rem] text-destructive">{token && !email ? "Nie udało się wypisać adresu z linku — zgoda nie została jeszcze wycofana. Wpisz adres e-mail, aby dokończyć." : "Nie udało się wypisać adresu — zgoda nie została jeszcze wycofana. Spróbuj ponownie."}</p>}
             <button type="submit" disabled={state === "busy"} className="w-fit bg-gold px-7 py-4 text-[0.75rem] uppercase tracking-[0.16em] text-primary-foreground hover:bg-gold-bright disabled:opacity-60">
               {state === "busy" ? "Wypisywanie…" : "Wypisz mnie"}
             </button>

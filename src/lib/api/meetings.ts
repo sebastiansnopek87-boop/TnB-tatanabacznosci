@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
+import { readDetail } from "@/lib/content-read";
 import { isContentSlug } from "@/lib/pages";
 import type { MeetingDetail, MyReg, PublicMeeting, RegStatus } from "@/lib/meetings";
 
@@ -36,7 +37,9 @@ export const listMeetings = () => invoke<unknown>("listMeetings").then((list) =>
 });
 // An address that cannot be a meeting slug is "not found", not a failed request.
 export const getMeeting = ({ data }: Input<{ slug: string }>) =>
-  isContentSlug(data.slug) ? invoke<MeetingDetail | null>("getMeeting", data) : Promise.resolve(null);
+  isContentSlug(data.slug)
+    ? invoke<unknown>("getMeeting", data).then((row) => readDetail<MeetingDetail>(row, "Usługa spotkań zwróciła nieprawidłową odpowiedź."))
+    : Promise.resolve(null);
 export const getMyRegistration = ({ data }: Input<{ meetingId: string }>) => invoke<MyReg | null>("getMyRegistration", data);
 export const listMyRegistrations = () => invoke<Array<MyReg & {
   id: string; title: string; slug: string | null; kind: string; starts_at: string; ends_at: string | null;
@@ -47,7 +50,12 @@ export const cancelMyRegistration = ({ data }: Input<{ token: string }>) =>
 export const registerForMeeting = ({ data }: Input<{
   meetingId: string; name: string; email: string; phone?: string; message?: string; consent: true;
   website?: string; elapsedMs?: number;
-}>) => invoke<{ token: string; status: string } | { error: string }>("registerForMeeting", data);
+}>) => invoke<unknown>("registerForMeeting", data).then((result) => {
+  const r = (result ?? {}) as { token?: unknown; error?: unknown };
+  // Only a token or a stated refusal is an answer; anything else must not look like a sent registration.
+  if ((typeof r.token === "string" && r.token) || (typeof r.error === "string" && r.error)) return result as { token: string; status: string } | { error: string };
+  throw new Error("Usługa spotkań zwróciła nieprawidłową odpowiedź.");
+});
 export const getRegistrationByToken = ({ data }: Input<{ token: string }>) => invoke<(
   MyReg & { name: string; title: string; slug: string | null; kind: string; starts_at: string; ends_at: string | null;
     meetingCancelled: boolean; cancel_reason: string | null; ended: boolean; location: string | null }

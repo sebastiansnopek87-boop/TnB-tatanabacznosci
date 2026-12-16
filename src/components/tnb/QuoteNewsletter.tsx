@@ -5,7 +5,7 @@ import { usePreview } from "@/hooks/preview-viewer";
 import { assetUrl, focusClass, HOME_ASSETS } from "@/lib/home-content";
 import { noA, setting, type HomeBlockProps } from "./home/util";
 import { useModuleVisibility } from "@/hooks/use-module-visibility";
-import { NEWSLETTER_CONSENT_TEXT, newsletterSchema, subscribeNewsletter } from "@/lib/api/newsletter";
+import { NEWSLETTER_CONSENT_TEXT, newsletterSchema, subscribeErrorText, subscribeNewsletter } from "@/lib/api/newsletter";
 
 const MESSAGES = {
   subscribed: "Dziękujemy! Twój adres został zapisany do newslettera.",
@@ -42,8 +42,7 @@ export function QuoteNewsletter({ s, a = noA, imageSrc }: HomeBlockProps) {
       setEmail("");
       setConsent(false);
     } catch (err) {
-      const m = err instanceof Error && /Zbyt wiele|antyspam/.test(err.message) ? err.message : "Nie udało się zapisać adresu. Spróbuj ponownie za chwilę.";
-      setMsg({ ok: false, text: m });
+      setMsg({ ok: false, text: subscribeErrorText(err, "Nie udało się zapisać adresu. Spróbuj ponownie za chwilę.") });
     } finally {
       setBusy(false);
     }

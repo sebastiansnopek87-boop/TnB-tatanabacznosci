@@ -72,7 +72,13 @@ async function invokeLibraryDelivery<T>(
 }
 
 export function requestFreeMaterial({ data }: { data: FreeMaterialInput }): Promise<FreeMaterialRequestResult> {
-  return invokeLibraryDelivery("requestFreeMaterial", data);
+  return invokeLibraryDelivery<unknown>("requestFreeMaterial", data).then((result) => {
+    const r = (result ?? {}) as { mode?: unknown; token?: unknown };
+    // The panel thanks the visitor only for one of the two answers the backend can give.
+    if (r.mode === "email") return { mode: "email" };
+    if (r.mode === "form_download" && typeof r.token === "string" && r.token) return { mode: "form_download", token: r.token };
+    throw new Error("Usługa Biblioteki zwróciła nieprawidłową odpowiedź.");
+  });
 }
 
 export function redeemFreeMaterial({ data }: { data: { token: string } }): Promise<RedeemFreeMaterialResult> {

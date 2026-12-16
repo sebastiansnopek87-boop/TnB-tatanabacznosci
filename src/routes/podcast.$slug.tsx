@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Clock, ExternalLink, Headphones, Lock } from "lucide-react";
+import { PageLoadError } from "@/components/pages/PageLoadError";
 import { PageShell } from "@/components/tnb/PageShell";
 import { AudioPlayer } from "@/components/podcast/AudioPlayer";
 import { EpisodeNavigation } from "@/components/podcast/EpisodeNavigation";
@@ -28,7 +29,12 @@ export const Route = createFileRoute("/podcast/$slug")({
     ] };
   },
   component: EpisodePage,
+  errorComponent: EpisodeLoadError,
 });
+
+function EpisodeLoadError({ reset }: { reset: () => void }) {
+  return <PageLoadError eyebrow="Głos TNB" title="Nie udało się wczytać odcinka" what="tego odcinka" reset={reset} back={{ to: "/podcast", label: "Wróć do Głosu TNB" }} />;
+}
 
 const paras = (s: string) => s.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
 

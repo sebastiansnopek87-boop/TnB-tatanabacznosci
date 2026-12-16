@@ -5,7 +5,7 @@ import { PageHeading, PageShell } from "@/components/tnb/PageShell";
 import { confirmNewsletter } from "@/lib/api/newsletter";
 
 export const Route = createFileRoute("/newsletter/potwierdz")({
-  validateSearch: z.object({ token: z.string().uuid().optional() }),
+  validateSearch: z.object({ token: z.string().uuid().optional().catch(undefined) }),
   head: () => ({
     meta: [
       { title: "Potwierdź zapis do newslettera — Tata Na Baczności" },
@@ -18,14 +18,19 @@ export const Route = createFileRoute("/newsletter/potwierdz")({
 
 function ConfirmNewsletter() {
   const { token } = Route.useSearch();
-  const [state, setState] = useState<"loading" | "done" | "error">("loading");
+  // "invalid" = the address carries no usable token (nothing was sent); "error" = the request failed and can be retried.
+  const [state, setState] = useState<"loading" | "done" | "invalid" | "error">(token ? "loading" : "invalid");
   const ran = useRef(false);
 
+  function run(value: string) {
+    setState("loading");
+    confirmNewsletter({ data: { token: value } }).then(() => setState("done")).catch(() => setState("error"));
+  }
+
   useEffect(() => {
-    if (ran.current) return;
+    if (ran.current || !token) return;
     ran.current = true;
-    if (!token) { setState("error"); return; }
-    confirmNewsletter({ data: { token } }).then(() => setState("done")).catch(() => setState("error"));
+    run(token);
   }, [token]);
 
   return (
@@ -34,7 +39,13 @@ function ConfirmNewsletter() {
       <div className="max-w-xl px-5 py-14 lg:px-14">
         {state === "loading" ? <p className="text-muted-foreground">Potwierdzanie zapisu…</p>
           : state === "done" ? <p role="status" className="border border-gold/60 bg-surface p-6 text-foreground">Dziękujemy. Jeśli link był prawidłowy, adres jest aktywny i zapis został potwierdzony.</p>
-          : <p role="alert" className="border border-destructive/50 p-6 text-destructive">Nie udało się potwierdzić zapisu. Link może być nieprawidłowy lub wykorzystany.</p>}
+          : state === "invalid" ? <p role="alert" className="border border-destructive/50 p-6 text-destructive">Ten link potwierdzający jest niepełny lub nieprawidłowy. Otwórz ponownie link z wiadomości — zapis nie został potwierdzony.</p>
+          : (
+            <div role="alert" className="border border-destructive/50 p-6">
+              <p className="text-destructive">Nie udało się potwierdzić zapisu — zapis pozostaje niepotwierdzony. Sprawdź połączenie i spróbuj ponownie.</p>
+              <button type="button" onClick={() => token && run(token)} className="mt-5 bg-gold px-6 py-3 text-[0.72rem] uppercase tracking-[0.14em] text-primary-foreground hover:bg-gold-bright">Spróbuj ponownie</button>
+            </div>
+          )}
         <Link to="/" className="mt-8 inline-block text-sm text-gold hover:underline">Wróć na stronę główną</Link>
       </div>
     </PageShell>

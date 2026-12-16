@@ -49,7 +49,9 @@ const deliveryActions = [
 
 beforeEach(() => {
   invoke.mockReset();
-  invoke.mockResolvedValue({ data: { ok: true }, error: null });
+  invoke.mockImplementation(async (_name: string, options: { body: { action?: string } }) => ({
+    data: options.body.action === "requestFreeMaterial" ? { mode: "email" } : { ok: true }, error: null,
+  }));
 });
 
 describe("library SPA adapter contracts", () => {

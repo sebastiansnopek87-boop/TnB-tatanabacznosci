@@ -2,6 +2,7 @@ import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { ArticleView } from "@/components/articles/ArticleView";
 import { ArticleInteractions } from "@/components/articles/ArticleInteractions";
+import { PageLoadError } from "@/components/pages/PageLoadError";
 import { PageHeading, PageShell } from "@/components/tnb/PageShell";
 import { articleCategoriesQuery, articleImageUrl, articleQuery } from "@/lib/articles";
 
@@ -12,7 +13,7 @@ export const Route = createFileRoute("/artykuly/$slug")({
     return { title: a.seo_title || `${a.title} — Tata Na Baczności`, description: a.seo_description || a.excerpt.slice(0, 170) };
   },
   head: ({ loaderData }) => {
-    if (!loaderData) return { meta: [{ title: "Nie znaleziono artykułu — Tata Na Baczności" }, { name: "robots", content: "noindex" }] };
+    if (!loaderData) return { meta: [{ title: "Artykuł niedostępny — Tata Na Baczności" }, { name: "robots", content: "noindex" }] };
     return {
       meta: [
         { title: loaderData.title },
@@ -25,8 +26,13 @@ export const Route = createFileRoute("/artykuly/$slug")({
     };
   },
   notFoundComponent: ArticleNotFound,
+  errorComponent: ArticleLoadError,
   component: ArticlePage,
 });
+
+function ArticleLoadError({ reset }: { reset: () => void }) {
+  return <PageLoadError eyebrow="Artykuły" title="Nie udało się wczytać artykułu" what="tego artykułu" reset={reset} back={{ to: "/artykuly", label: "Wróć do listy artykułów" }} />;
+}
 
 function ArticleNotFound() {
   return (

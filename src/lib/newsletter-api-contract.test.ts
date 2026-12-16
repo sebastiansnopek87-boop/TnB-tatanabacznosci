@@ -8,10 +8,15 @@ vi.mock("@/integrations/supabase/client", () => ({
 
 import {
   confirmNewsletter, NEWSLETTER_CONSENT_TEXT, NEWSLETTER_CONSENT_VERSION,
-  newsletterSchema, subscribeNewsletter, unsubscribeNewsletter,
+  newsletterSchema, subscribeErrorText, subscribeNewsletter, unsubscribeNewsletter,
 } from "./api/newsletter";
 
-beforeEach(() => invoke.mockReset().mockResolvedValue({ data: { ok: true }, error: null }));
+// Braces matter: a returned mock would be called by Vitest as a cleanup function.
+beforeEach(() => {
+  invoke.mockReset().mockImplementation(async (_name: string, options: { body: { action: string } }) => ({
+    data: options.body.action === "subscribe" ? { status: "subscribed" } : { ok: true }, error: null,
+  }));
+});
 
 describe("newsletter SPA contract", () => {
   it("has no TanStack Start newsletter handler left in the application source", () => {
@@ -46,6 +51,48 @@ describe("newsletter SPA contract", () => {
     invoke.mockResolvedValueOnce({ data: null, error: null });
     await expect(confirmNewsletter({ data: { token: "00000000-0000-4000-8000-000000000002" } }))
       .rejects.toThrow("pustą odpowiedź");
+  });
+
+  it("reports a subscription only for a status the backend returned", async () => {
+    const input = { data: { email: "user@example.com", consent: true, elapsedMs: 2000 } };
+    for (const status of ["subscribed", "already", "resubscribed", "pending"]) {
+      invoke.mockResolvedValueOnce({ data: { status }, error: null });
+      await expect(subscribeNewsletter(input)).resolves.toEqual({ status });
+    }
+    for (const data of [{}, { ok: true }, { status: "queued" }, { status: null }, "subscribed", []]) {
+      invoke.mockResolvedValueOnce({ data, error: null });
+      await expect(subscribeNewsletter(input)).rejects.toThrow("nieprawidłową odpowiedź");
+    }
+  });
+
+  it("reports an unsubscribe or a confirmation only when the backend answered ok", async () => {
+    const token = "00000000-0000-4000-8000-000000000002";
+    for (const data of [{}, { ok: false }, { ok: "true" }, { message: "Odrzucono." }, "ok"]) {
+      invoke.mockResolvedValueOnce({ data, error: null });
+      await expect(unsubscribeNewsletter({ data: { token } })).rejects.toThrow("nieprawidłową odpowiedź");
+      invoke.mockResolvedValueOnce({ data, error: null });
+      await expect(confirmNewsletter({ data: { token } })).rejects.toThrow("nieprawidłową odpowiedź");
+    }
+    await expect(unsubscribeNewsletter({ data: { email: "user@example.com", website: "" } })).resolves.toEqual({ ok: true });
+  });
+
+  it("requires the consent to be given explicitly", () => {
+    const base = { email: "user@example.com" };
+    expect(newsletterSchema.safeParse(base).success).toBe(false);
+    for (const consent of [false, "true", 1, null]) expect(newsletterSchema.safeParse({ ...base, consent }).success).toBe(false);
+    expect(newsletterSchema.safeParse({ ...base, consent: true }).success).toBe(true);
+    expect(newsletterSchema.safeParse({ ...base, consent: true, first_name: "x".repeat(101) }).success).toBe(false);
+    expect(newsletterSchema.safeParse({ email: "a".repeat(250) + "@example.com", consent: true }).success).toBe(false);
+  });
+
+  it("explains refusals the visitor can act on and never echoes other backend errors", () => {
+    const fallback = "Nie udało się zapisać adresu.";
+    expect(subscribeErrorText(new Error("Zbyt wiele prób. Spróbuj ponownie później."), fallback)).toContain("Zbyt wiele prób");
+    expect(subscribeErrorText(new Error("Zapis odrzucony przez filtr antyspamowy."), fallback)).toContain("zbyt szybko");
+    expect(subscribeErrorText(new Error("Potwierdzanie zapisu wymaga aktywnej i skonfigurowanej wysyłki SMTP."), fallback)).toContain("Zapis nie został przyjęty");
+    expect(subscribeErrorText(new Error("Nie udało się wysłać wiadomości potwierdzającej. Spróbuj ponownie później."), fallback)).toContain("Zapis nie został przyjęty");
+    expect(subscribeErrorText(new Error("duplicate key value violates unique constraint"), fallback)).toBe(fallback);
+    expect(subscribeErrorText("x", fallback)).toBe(fallback);
   });
 
   it("keeps consent version, anti-spam, rate limit, confirmation and unsubscribe rules in Edge", () => {

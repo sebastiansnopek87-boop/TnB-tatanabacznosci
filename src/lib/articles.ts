@@ -4,6 +4,7 @@ import { queryOptions } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { normalizeSections, type PageSection, type SectionKind } from "./pages";
 import { publicArticleAssetUrl } from "@/lib/public-assets";
+import { readDetail } from "./content-read";
 
 export type ArticleCard = {
   id: string; slug: string; title: string; excerpt: string; category: string | null; cover: string | null; cover_alt: string;
@@ -49,7 +50,8 @@ export async function listArticles(): Promise<ArticleCard[]> {
 export async function getArticle(slug: string): Promise<Article | null> {
   const { data, error } = await supabase.from("articles").select(`${CARD}, sections, seo_title, seo_description, reflection_question, discussion_question`).eq("slug", slug).maybeSingle();
   if (error) throw new Error("Nie udało się pobrać artykułu.");
-  return data ? ({ ...(data as any), sections: normalizeSections((data as any).sections) } as Article) : null;
+  const row = readDetail<Article>(data, "Usługa artykułów zwróciła nieprawidłową odpowiedź.");
+  return row ? { ...row, excerpt: typeof row.excerpt === "string" ? row.excerpt : "", sections: normalizeSections(row.sections) } : null;
 }
 
 /** Three articles for the home page; the criterion is an admin setting, never random. */

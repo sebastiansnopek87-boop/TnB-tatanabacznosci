@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { ArrowRight, CheckCircle2, Loader2, Mail } from "lucide-react";
 import logo from "@/assets/logo-384.webp";
 import { useBrand, brandSrc } from "@/hooks/use-brand-settings";
-import { NEWSLETTER_CONSENT_TEXT, newsletterSchema, subscribeNewsletter } from "@/lib/api/newsletter";
+import { NEWSLETTER_CONSENT_TEXT, newsletterSchema, subscribeErrorText, subscribeNewsletter } from "@/lib/api/newsletter";
 
 const MESSAGES = {
   subscribed: "Dziękujemy. Jesteś na liście osób oczekujących na start TNB.",
@@ -45,10 +45,7 @@ export function PrelaunchPage({ message, platformName }: { message: string; plat
       setEmail("");
       setConsent(false);
     } catch (error) {
-      const message = error instanceof Error && /Zbyt wiele|antyspam/.test(error.message)
-        ? error.message
-        : "Nie udało się zapisać. Spróbuj ponownie za chwilę.";
-      setResult({ ok: false, text: message });
+      setResult({ ok: false, text: subscribeErrorText(error, "Nie udało się zapisać. Spróbuj ponownie za chwilę.") });
     } finally {
       setBusy(false);
     }
@@ -110,7 +107,7 @@ export function PrelaunchPage({ message, platformName }: { message: string; plat
             </button>
             {result && <p role={result.ok ? "status" : "alert"} className={result.ok ? "flex items-start gap-2 text-sm text-[#d6b47e]" : "text-sm text-red-300"}>{result.ok && <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />}{result.text}</p>}
           </form>
-          <p className="mt-6 text-[11px] leading-5 text-[#82796d]">Twój adres wykorzystamy zgodnie z udzieloną zgodą. W każdej chwili możesz z niej zrezygnować.</p>
+          <p className="mt-6 text-[11px] leading-5 text-[#82796d]">Twój adres wykorzystamy zgodnie z udzieloną zgodą. W każdej chwili możesz z niej zrezygnować — <Link to="/newsletter/wypisz" className="underline underline-offset-2 hover:text-[#c49a61]">wypisz się</Link>.</p>
         </section>
       </div>
       <Link to="/auth" search={{ admin: true }} className="absolute bottom-5 right-5 text-[10px] uppercase tracking-[0.16em] text-[#82796d] transition-colors hover:text-[#c49a61]">Logowanie</Link>

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { CalendarDays, MapPin, Users, Mic, Mountain, Wallet } from "lucide-react";
 import { MeetingBadges } from "@/components/meetings/MeetingBadges";
 import { MyRegBox } from "@/components/meetings/MyRegBox";
+import { PageLoadError } from "@/components/pages/PageLoadError";
 import { PageShell } from "@/components/tnb/PageShell";
 import { supabase } from "@/integrations/supabase/client";
 import { getMeeting, getMyRegistration, registerForMeeting } from "@/lib/api/meetings";
@@ -22,7 +23,12 @@ export const Route = createFileRoute("/spotkania/$slug")({
     ] };
   },
   component: MeetingPage,
+  errorComponent: MeetingLoadError,
 });
+
+function MeetingLoadError({ reset }: { reset: () => void }) {
+  return <PageLoadError eyebrow="Spotkania" title="Nie udało się wczytać spotkania" what="tego spotkania" reset={reset} back={{ to: "/spotkania", label: "Wróć do spotkań" }} />;
+}
 
 const paras = (s: string) => s.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
 

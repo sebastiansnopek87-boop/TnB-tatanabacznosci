@@ -328,8 +328,22 @@
 - [x] Błąd odczytu strony CMS/prawnej pokazuje „Nie udało się wczytać tej strony” z ponowieniem zamiast „nie istnieje”, „W przygotowaniu” lub ostrzeżenia o braku zatwierdzenia; `noindex` zachowany.
 - [x] Podcast i spotkania: niemożliwy slug = „nie znaleziono” bez zapytania; lista, która nie jest listą = czytelny błąd.
 - [ ] Sprawdzić te ścieżki na backendzie produkcyjnym (podgląd Lovable nie ma funkcji `tnb-*`; weryfikacja w przeglądarce użyła odpowiedzi podstawionych w teście).
-- [ ] Artykuły: błąd odczytu szczegółu trafia na ogólny ekran błędu bez nagłówka i stopki — do ujednolicenia z `PageLoadError`.
+- [x] Artykuły: błąd odczytu szczegółu trafia na ogólny ekran błędu bez nagłówka i stopki — zamknięte w etapie 2026-12-16 (także odcinki i spotkania).
 - Granice: tylko kod klienta i testy; bez zmian bazy, danych, Edge Functions i wdrożeń.
+
+
+## Etap 2026-12-16 — błędy odczytu szczegółów, newsletter i formularze
+- [x] Szczegóły artykułu, odcinka i spotkania: nieudany odczyt pokazuje wspólny widok błędu (`PageLoadError`) z nagłówkiem, stopką, „Spróbuj ponownie” i powrotem do listy; „nie znaleziono” pozostaje osobnym widokiem bez ponawiania. Odpowiedź, która nie jest rekordem ani `null`, to błąd odczytu (`readDetail`), nigdy „nie znaleziono”.
+- [x] Newsletter: sukces zapisu, potwierdzenia i wypisu tylko po jednoznacznej odpowiedzi backendu (`status` z listy / `ok: true`); inna odpowiedź = komunikat błędu, formularz zachowuje dane. Czytelne komunikaty dla limitu prób, filtra antyspamowego i niedostępnej wysyłki potwierdzeń.
+- [x] `/newsletter/potwierdz` i `/newsletter/wypisz`: uszkodzony token w adresie nie wywraca strony i nie wysyła żądania; nieudane potwierdzenie ma ponowienie i mówi wprost, że zapis nie jest potwierdzony; nieudany wypis mówi, że zgoda nie została wycofana.
+- [x] Strona przedpremierowa ma odnośnik do wypisu obok informacji o wycofaniu zgody.
+- [x] Zgłoszenie na spotkanie i bezpłatny materiał: odpowiedź bez tokenu/trybu nie jest traktowana jak przyjęte zgłoszenie.
+- [x] Testy: 22 nowe (trasy szczegółów ×3, kształt odpowiedzi, zgoda newslettera, odpowiedzi formularzy); opis w `docs/operations/newsletter-and-forms-audit-2026-12-16.md`.
+- [ ] Decyzja właściciela: double opt-in przed startem (dziś zależny od `email_settings.newsletter_double_opt_in`; bez niego cudzy adres trafia na listę od razu).
+- [ ] Decyzja właściciela: akceptacja Regulaminu/Polityki przy rejestracji konta (ekran rejestracji nie ma dziś żadnej zgody) oraz rozdzielenie zgody na przetwarzanie od akceptacji Regulaminu w zgłoszeniu na spotkanie (wymaga zmiany `tnb-meetings`).
+- [ ] Backend (wymaga zgody na zmianę Edge Functions): wypis po samym adresie e-mail bez potwierdzenia; odpowiedź `already` ujawnia, że adres jest na liście; limit prób liczony tylko po IP.
+- [ ] Sprawdzić zapis, potwierdzenie i wypis na backendzie z funkcją `tnb-newsletter` (podgląd Lovable jej nie ma; w przeglądarce użyto odpowiedzi podstawionych w teście).
+- Granice: tylko kod klienta, testy i dokumentacja; bez zmian bazy, danych, Edge Functions, sekretów, SMTP i wdrożeń; żadna wiadomość nie została wysłana.
 
 
 ## Aktualizacja po PR #131 — 2026-12-15
