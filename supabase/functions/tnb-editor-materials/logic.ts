@@ -595,17 +595,18 @@ export const approveAndHandoff = createServerFn({ method: "POST" }).middleware([
         seo_title: (meta.meta_title ?? "").slice(0, 70), seo_description: (meta.meta_description ?? "").slice(0, 170), reflection_question: (meta.reflection_question ?? "").slice(0, 400),
         author_name: data.author, created_by: c.userId }).select("id").single();
       if (!res.error && res.data) {
+        const articleId = res.data.id;
         // Images: copy from the material folder into the article's own folder (independent copies).
         for (const img of images) {
-          const { error: ce } = await supabaseAdmin.storage.from(BUCKET).copy(`ai/${m.id}/${img.file}`, `${res.data.id}/${img.file}`);
-          if (ce) { await supabaseAdmin.from("articles").delete().eq("id", res.data.id); await supabaseAdmin.storage.from(BUCKET).remove(copied.map((f) => `${res.data.id}/${f}`));
+          const { error: ce } = await supabaseAdmin.storage.from(BUCKET).copy(`ai/${m.id}/${img.file}`, `${articleId}/${img.file}`);
+          if (ce) { await supabaseAdmin.from("articles").delete().eq("id", articleId); await supabaseAdmin.storage.from(BUCKET).remove(copied.map((f) => `${articleId}/${f}`));
             await logEvent({ type: "ai_material_handoff", actor: c.userId, objectKind: "ai_material", objectId: m.id, result: "failed", detail: ce.message });
             return fail(new Error(`Nie udało się skopiować obrazu — nic nie przekazano: ${ce.message}`)); }
           copied.push(img.file!);
         }
         const { data: last } = await db.from("ai_material_versions").select("n").eq("material_id", m.id).order("n", { ascending: false }).limit(1).maybeSingle();
-        const { error: oe } = await supabaseAdmin.from("article_ai_origin").insert({ article_id: res.data.id, material_id: m.id, version_n: (last?.n ?? 0) + 1,
-          sources: (m.sources ?? []).filter((s) => s.usage !== "skipped").map((s) => ({ title: s.title, kind: s.kind, usage: s.usage, url: s.url })), tags: meta.tags ?? [], cta: meta.cta ?? "", created_by: c.userId });
+        const { error: oe } = await supabaseAdmin.from("article_ai_origin").insert({ article_id: articleId, material_id: m.id, version_n: (last?.n ?? 0) + 1,
+          sources: ((m.sources ?? []) as SourceUse[]).filter((source) => source.usage !== "skipped").map((source) => ({ title: source.title, kind: source.kind, usage: source.usage, url: source.url })), tags: meta.tags ?? [], cta: meta.cta ?? "", created_by: c.userId });
         if (oe) console.error("article_ai_origin insert failed", oe.message);
       }
     } else {
