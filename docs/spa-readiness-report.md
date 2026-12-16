@@ -122,3 +122,16 @@ Przetwarzanie PDF biblioteki korzysta teraz z wydzielonego, testowalnego pipelin
 To potwierdza testy helpera i kontrakt kodu, nie rzeczywiste wydawanie plików w Storage. Nadal wymagają weryfikacji signed URL/TTL, separacja użytkowników, publiczny dostęp wyłącznie do finalnego PDF i administracyjny dostęp do oryginału — w izolowanym środowisku z dedykowanymi kontami. Push CI po merge był w toku w chwili sporządzenia aktualizacji.
 
 Nie zmieniono produkcyjnej bazy, danych, Storage, sekretów, CORS ani hostingu; nie wdrażano migracji ani Edge Functions. Autodeploy na CyberFolks nadal nie jest potwierdzony.
+
+
+## Korekta stanu na 2026-12-16 — nadrzędna wobec wcześniejszych wpisów
+
+- Aktualne `main` zawiera statyczne React SPA: `createRoot`, TanStack Router, Vite i `dist/`.
+- W `src/` nie ma plików `*.functions.ts` / `*.server.ts` ani middleware TanStack Start. Jedyny `editor.server.ts` leży w kodzie Edge Function.
+- `@tanstack/react-start` nie występuje w `package.json` ani `bun.lock`.
+- CI run `49864307378` dla commita `4b924b7da99c42742c1ab8fc211899d6845350af` zakończył się sukcesem: build, testy pomocnicze i 29/29 kontroli typów Edge Functions.
+- CI run `49879899842` dla aktualizacji dokumentacji był w trakcie wykonywania w chwili audytu; job build nie miał jeszcze wyniku końcowego.
+- Weryfikacja tree: 61 plików tras; `public/.htaccess` jest kopiowany do `dist/.htaccess` i sprawdzany przez CI.
+- Nadal niepotwierdzone: staging/produkcja na CyberFolks (LiteSpeed), uwierzytelnione E2E user/admin na dedykowanych kontach oraz zgodność produkcyjnego Supabase z kodem `main`.
+- Starsze opisy blokera `tnb-brand` 404 i wcześniejszych liczników migracji są historyczne; przed działaniem operacyjnym należy korzystać z najnowszej roadmapy i aktualnego CI.
+- CI publikuje artefakt `dist/`, ale nie ma w repo kroku deployu na CyberFolks. Produkcja nie została zmieniona.
