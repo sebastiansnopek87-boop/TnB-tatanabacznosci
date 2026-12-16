@@ -1,6 +1,6 @@
 -- pgTAP guardrails for least-privilege library reads.
 BEGIN;
-SELECT plan(18);
+SELECT plan(17);
 
 SELECT has_column('public', 'library_item_content', 'has_file', 'reader-safe file presence flag exists');
 SELECT ok(
