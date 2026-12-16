@@ -1,0 +1,211 @@
+// Handler tests for tnb-library-delivery. FAKE BACKEND: every database, storage
+// and auth request made by the function is answered by the stub below; nothing
+// is sent to a real project, no e-mail leaves the process and no row is stored.
+import { assert, assertEquals, assertMatch, assertNotEquals } from "jsr:@std/assert@1";
+import { hashFreeMaterialToken } from "./token.ts";
+import { FREE_MATERIAL_TTL_HOURS } from "./delivery-policy.ts";
+
+type Call = { method: string; table: string; query: URLSearchParams; body: Record<string, unknown> | null };
+type Answer = { status?: number; body?: unknown; headers?: Record<string, string> };
+const BASE = "https://backend.invalid";
+const state: { calls: Call[]; answer: (call: Call) => Answer } = { calls: [], answer: () => ({ body: [] }) };
+
+for (const name of ["SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "SMTP_PASS", "SMTP_PORT", "PUBLIC_SITE_URL"]) Deno.env.delete(name);
+Deno.env.set("SUPABASE_URL", BASE);
+Deno.env.set("SUPABASE_SERVICE_ROLE_KEY", "test-only-not-a-real-key");
+
+globalThis.fetch = (input: string | URL | Request, init?: RequestInit) => {
+  const url = new URL(input instanceof Request ? input.url : String(input));
+  if (url.origin !== BASE) return Promise.reject(new Error("unexpected outside request: " + url.origin));
+  const headers = new Headers(input instanceof Request ? input.headers : init?.headers);
+  const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
+  const table = url.pathname.replace(/^\/(rest|storage|auth)\/v1\//, (_m, kind) => kind === "rest" ? "" : kind + ":");
+  const raw = typeof init?.body === "string" ? init.body : null;
+  const call: Call = { method, table, query: url.searchParams, body: raw ? JSON.parse(raw) : null };
+  state.calls.push(call);
+  const answer = state.answer(call);
+  const single = (headers.get("accept") ?? "").includes("vnd.pgrst.object");
+  let body = answer.body, status = answer.status ?? 200;
+  if (single && status < 300 && Array.isArray(body)) {
+    if (body.length === 1) body = body[0];
+    else { status = 406; body = { code: "PGRST116", message: "no rows", details: "0 rows", hint: null }; }
+  }
+  return Promise.resolve(new Response(method === "HEAD" ? null : JSON.stringify(body ?? null), { status, headers: { "content-type": "application/json", ...(answer.headers ?? {}) } }));
+};
+
+let handler: ((req: Request) => Response | Promise<Response>) | null = null;
+const serve = Deno.serve;
+(Deno as unknown as { serve: unknown }).serve = (h: typeof handler) => { handler = h; return {} as never; };
+await import("./index.ts");
+(Deno as unknown as { serve: unknown }).serve = serve;
+
+async function call(action: string, data: unknown, headers: Record<string, string> = {}) {
+  assert(handler, "the function did not register its request handler");
+  state.calls = [];
+  const response = await handler(new Request("https://fn.invalid/tnb-library-delivery", { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify({ action, data }) }));
+  return { status: response.status, body: await response.json() as Record<string, unknown> };
+}
+const calls = (table: string, method?: string) => state.calls.filter((c) => c.table === table && (!method || c.method === method));
+const ITEM = { id: "11111111-1111-4111-8111-111111111111", title: "Poradnik testowy", summary: "Opis", access: "public", status: "published", free_delivery: "form_download" };
+const FILE = { file_path: "files/item/final-tnb.pdf", file_name: "poradnik.pdf" };
+const FORM = { slug: "poradnik", firstName: "Jan", lastName: "Testowy", email: "jan@example.test", consent: true, website: "", elapsedMs: 5000 };
+const REQUEST = { id: "22222222-2222-4222-8222-222222222222", item_id: ITEM.id, token_expires_at: new Date(Date.now() + 3600_000).toISOString(), download_count: 0, status: "download_ready" };
+const TOKEN = "A".repeat(43);
+
+// Answers of the fake backend for one scenario; unlisted requests get an empty list.
+function backend(rows: Record<string, (call: Call) => Answer>) {
+  state.answer = (c) => (rows[c.method + " " + c.table] ?? rows[c.table] ?? (() => ({ body: [] })))(c);
+}
+const withinHours = (iso: unknown, hours: number) => Math.abs(Date.parse(String(iso)) - (Date.now() + hours * 3600_000)) < 60_000;
+
+Deno.test("request (form download): returns a fresh token and stores only its SHA-256 with a 24-hour lifetime", async () => {
+  backend({
+    "GET library_items": () => ({ body: [ITEM] }), "GET library_item_content": () => ({ body: [FILE] }),
+    "HEAD library_requests": () => ({ headers: { "content-range": "*/0" } }),
+    "POST library_requests": () => ({ status: 201, body: [{ id: REQUEST.id }] }),
+  });
+  const res = await call("requestFreeMaterial", FORM, { "x-forwarded-for": "203.0.113.7" });
+  assertEquals(res.status, 200);
+  assertEquals(res.body.mode, "form_download");
+  const token = String(res.body.token);
+  assertMatch(token, /^[A-Za-z0-9_-]{43}$/);
+  const [insert] = calls("library_requests", "POST");
+  assert(insert?.body);
+  assertEquals(insert.body.token_hash, await hashFreeMaterialToken(token));
+  assertMatch(String(insert.body.token_hash), /^[0-9a-f]{64}$/);
+  assert(!JSON.stringify(insert.body).includes(token), "the raw token must not be stored");
+  assert(withinHours(insert.body.token_expires_at, FREE_MATERIAL_TTL_HOURS.form_download));
+  assertEquals(insert.body.status, "download_ready");
+  assertEquals(insert.body.ip_hash, await hashFreeMaterialToken("tnb:203.0.113.7"));
+  assertEquals(calls("email_notification_log").length, 0);
+});
+
+Deno.test("request (e-mail): never returns the token, uses the 72-hour lifetime and only simulates delivery without SMTP", async () => {
+  backend({
+    "GET library_items": () => ({ body: [{ ...ITEM, free_delivery: "email" }] }), "GET library_item_content": () => ({ body: [FILE] }),
+    "HEAD library_requests": () => ({ headers: { "content-range": "*/0" } }),
+    "POST library_requests": () => ({ status: 201, body: [{ id: REQUEST.id }] }),
+    "GET email_settings": () => ({ body: [{ delivery_mode: "live" }] }), "GET platform_settings": () => ({ body: [{ platform_name: "TNB" }] }),
+    "POST email_notification_log": () => ({ status: 201, body: [{ id: "33333333-3333-4333-8333-333333333333" }] }),
+  });
+  const res = await call("requestFreeMaterial", FORM);
+  assertEquals(res.status, 200);
+  assertEquals(res.body, { mode: "email" });
+  const [insert] = calls("library_requests", "POST");
+  assert(insert?.body && withinHours(insert.body.token_expires_at, FREE_MATERIAL_TTL_HOURS.email));
+  assertEquals(insert.body.status, "pending_send");
+  const [log] = calls("email_notification_log", "POST");
+  assert(log?.body);
+  assertEquals(log.body.mode, "test");
+  assertEquals(log.body.related_id, REQUEST.id);
+  assertEquals((log.body.payload as Record<string, unknown>).waznosc_linku, FREE_MATERIAL_TTL_HOURS.email + " godziny");
+  assert(!JSON.stringify(log.body).includes("/biblioteka/pobierz?t="), "the download link with the token is not kept in the log payload");
+  const simulated = calls("email_notification_log", "PATCH").at(-1);
+  assertEquals(simulated?.body?.status, "simulated");
+  assert(String(simulated?.body?.rendered_text ?? "").includes(FREE_MATERIAL_TTL_HOURS.email + " godziny"), "the message states the 72-hour validity");
+  assertEquals(calls("library_requests", "PATCH").at(-1)?.body?.notification_status, "simulated");
+  assertEquals(calls("library_requests", "PATCH").at(-1)?.body?.status, "simulated");
+});
+
+Deno.test("request: refuses unavailable materials, bots, missing files, too many requests and invalid input", async () => {
+  backend({ "GET library_items": () => ({ body: [{ ...ITEM, access: "premium" }] }) });
+  assertEquals((await call("requestFreeMaterial", FORM)).status, 400);
+  backend({ "GET library_items": () => ({ body: [] }) });
+  assertEquals((await call("requestFreeMaterial", FORM)).status, 400);
+  backend({ "GET library_items": () => ({ body: [ITEM] }) });
+  assertEquals((await call("requestFreeMaterial", { ...FORM, elapsedMs: 100 })).status, 400);
+  assertEquals(calls("library_requests").length, 0);
+  assertEquals((await call("requestFreeMaterial", FORM)).status, 409);
+  backend({ "GET library_items": () => ({ body: [ITEM] }), "GET library_item_content": () => ({ body: [FILE] }), "HEAD library_requests": () => ({ headers: { "content-range": "*/10" } }) });
+  assertEquals((await call("requestFreeMaterial", FORM, { "x-forwarded-for": "203.0.113.7" })).status, 429);
+  assertEquals(calls("library_requests", "POST").length, 0);
+  for (const bad of [{ ...FORM, consent: false }, { ...FORM, email: "nie-adres" }, { ...FORM, website: "spam" }, { ...FORM, firstName: "<b>" }]) {
+    assertEquals((await call("requestFreeMaterial", bad)).status, 400);
+    assertEquals(state.calls.length, 0);
+  }
+});
+
+Deno.test("request: a failed save is an error, never a token", async () => {
+  backend({
+    "GET library_items": () => ({ body: [ITEM] }), "GET library_item_content": () => ({ body: [FILE] }),
+    "POST library_requests": () => ({ status: 500, body: { message: "insert failed" } }),
+  });
+  const res = await call("requestFreeMaterial", FORM);
+  assertEquals(res.status, 500);
+  assertEquals(res.body.token, undefined);
+});
+
+Deno.test("redeem: looks the request up by the token's SHA-256 and returns a 5-minute signed address of the final file", async () => {
+  backend({
+    "GET library_requests": () => ({ body: [REQUEST] }), "GET library_items": () => ({ body: [ITEM] }), "GET library_item_content": () => ({ body: [FILE] }),
+    ["POST storage:object/sign/library-files/" + FILE.file_path]: () => ({ body: { signedURL: "/object/sign/library-files/" + FILE.file_path + "?token=signed" } }),
+  });
+  const res = await call("redeemFreeMaterial", { token: TOKEN });
+  assertEquals(res.status, 200);
+  assertEquals(res.body.status, "ok");
+  assertEquals(res.body.title, ITEM.title);
+  assertMatch(String(res.body.url), /^https:\/\/backend\.invalid\/storage\/v1\/object\/sign\/library-files\/files\/item\/final-tnb\.pdf\?token=signed/);
+  const lookup = calls("library_requests", "GET")[0]!;
+  assertEquals(lookup.query.get("token_hash"), "eq." + await hashFreeMaterialToken(TOKEN));
+  assertNotEquals(lookup.query.get("token_hash"), "eq." + TOKEN);
+  assertEquals(calls("library_items", "GET")[0]!.query.get("id"), "eq." + REQUEST.item_id);
+  assert(!(calls("library_item_content", "GET")[0]!.query.get("select") ?? "").includes("original_path"));
+  const sign = state.calls.find((c) => c.table.startsWith("storage:object/sign/"))!;
+  assertEquals(sign.body?.expiresIn, 300);
+  const update = calls("library_requests", "PATCH")[0]!;
+  assertEquals(update.body?.status, "downloaded");
+  assertEquals(update.body?.download_count, 1);
+});
+
+Deno.test("redeem: unknown and cancelled tokens are invalid and sign nothing", async () => {
+  backend({});
+  assertEquals((await call("redeemFreeMaterial", { token: TOKEN })).body, { status: "invalid" });
+  assertEquals(state.calls.filter((c) => c.table.startsWith("storage:")).length, 0);
+  backend({ "GET library_requests": () => ({ body: [{ ...REQUEST, status: "cancelled" }] }) });
+  assertEquals((await call("redeemFreeMaterial", { token: TOKEN })).body, { status: "invalid" });
+  assertEquals(state.calls.filter((c) => c.table.startsWith("storage:")).length, 0);
+});
+
+Deno.test("redeem: an expired, missing or malformed expiry is refused and marked expired", async () => {
+  for (const token_expires_at of [new Date(Date.now() - 1000).toISOString(), null, "not-a-date"]) {
+    backend({ "GET library_requests": () => ({ body: [{ ...REQUEST, token_expires_at }] }) });
+    assertEquals((await call("redeemFreeMaterial", { token: TOKEN })).body, { status: "expired" });
+    assertEquals(calls("library_requests", "PATCH")[0]?.body?.status, "expired");
+    assertEquals(state.calls.filter((c) => c.table.startsWith("storage:")).length, 0);
+  }
+  backend({ "GET library_requests": () => ({ body: [{ ...REQUEST, token_expires_at: null, status: "downloaded" }] }) });
+  assertEquals((await call("redeemFreeMaterial", { token: TOKEN })).body, { status: "expired" });
+  assertEquals(calls("library_requests", "PATCH").length, 0);
+});
+
+Deno.test("redeem: withdrawn material, missing file and a failed signature are unavailable, without a download record", async () => {
+  const scenarios: Array<Record<string, (c: Call) => Answer>> = [
+    { "GET library_items": () => ({ body: [{ ...ITEM, status: "draft" }] }), "GET library_item_content": () => ({ body: [FILE] }) },
+    { "GET library_items": () => ({ body: [{ ...ITEM, access: "premium" }] }), "GET library_item_content": () => ({ body: [FILE] }) },
+    { "GET library_items": () => ({ body: [ITEM] }), "GET library_item_content": () => ({ body: [{ ...FILE, file_path: null }] }) },
+    { "GET library_items": () => ({ body: [ITEM] }), "GET library_item_content": () => ({ body: [] }) },
+    { "GET library_items": () => ({ body: [] }), "GET library_item_content": () => ({ body: [FILE] }) },
+    { "GET library_items": () => ({ body: [ITEM] }), "GET library_item_content": () => ({ body: [FILE] }), ["POST storage:object/sign/library-files/" + FILE.file_path]: () => ({ status: 400, body: { statusCode: "404", error: "not_found", message: "Object not found" } }) },
+  ];
+  for (const rows of scenarios) {
+    backend({ "GET library_requests": () => ({ body: [REQUEST] }), ...rows });
+    assertEquals((await call("redeemFreeMaterial", { token: TOKEN })).body, { status: "unavailable" });
+    assertEquals(calls("library_requests", "PATCH").length, 0);
+  }
+});
+
+Deno.test("redeem: a token of the wrong length is rejected before any lookup", async () => {
+  backend({});
+  for (const token of ["short", "x".repeat(101), 42, null]) {
+    assertEquals((await call("redeemFreeMaterial", { token })).status, 400);
+    assertEquals(state.calls.length, 0);
+  }
+});
+
+Deno.test("admin actions and unknown actions are refused without a session", async () => {
+  backend({});
+  assertEquals((await call("adminListLibraryRequests", {})).status, 401);
+  assertEquals((await call("adminEraseLibraryRequest", { id: REQUEST.id })).status, 401);
+  assertEquals(calls("library_requests").length, 0);
+  assertEquals((await call("somethingElse", {})).status, 400);
+});

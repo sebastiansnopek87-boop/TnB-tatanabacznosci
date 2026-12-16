@@ -91,7 +91,7 @@ async function dispatchFreeMaterial(s: Db, input: { to: string; firstName: strin
   const tpl = { key, required: def.required, subject: custom?.subject ?? def.subject, html: custom?.html ?? def.html, text: custom?.text_body ?? def.text };
   const vars: Vars = {
     imie: input.firstName, tytul_materialu: input.title, opis_materialu: input.summary || input.title,
-    waznosc_linku: TTL_H.email + " godziny", link_do_materialu: input.link, nazwa_platformy: platform
+    waznosc_linku: FREE_MATERIAL_TTL_HOURS.email + " godziny", link_do_materialu: input.link, nazwa_platformy: platform
   };
   const rendered = render(tpl, vars, tpl.required);
   if (!rendered.ok) {
@@ -146,7 +146,7 @@ async function handle(s: Db, req: Request, raw: unknown) {
     const data = input.data;
     const { data: item } = await s.from("library_items").select("id,title,summary,access,status,free_delivery").eq("slug", data.slug).maybeSingle();
     const mode = resolveFreeMaterialMode(item);
-    if (!mode) throw new HttpError(400, "Ten materiał nie jest dostępny przez formularz.");
+    if (!item || !mode) throw new HttpError(400, "Ten materiał nie jest dostępny przez formularz.");
     if (isBotSubmission(data.website, data.elapsedMs)) {
       if (mode === "email") return { mode };
       throw new HttpError(400, "Spróbuj ponownie za chwilę.");
@@ -173,7 +173,7 @@ async function handle(s: Db, req: Request, raw: unknown) {
     const { data: row, error } = await s.from("library_requests").insert({
       item_id: item.id, item_title: item.title, mode, status: mode === "email" ? "pending_send" : "download_ready",
       first_name: data.firstName, last_name: data.lastName, email: data.email, consent_text: FREE_CONSENT_TEXT,
-      privacy_version: PRIVACY_VERSION, consent_at: now, token_hash: await sha256(token), token_expires_at: expires, ip_hash: ipHash
+      privacy_version: PRIVACY_VERSION, consent_at: now, token_hash: await hashFreeMaterialToken(token), token_expires_at: expires, ip_hash: ipHash
     }).select("id").single();
     if (error || !row) throw new HttpError(500, "Nie udało się przyjąć zgłoszenia. Spróbuj ponownie.");
     if (mode === "form_download") return { mode, token };
@@ -191,7 +191,7 @@ async function handle(s: Db, req: Request, raw: unknown) {
   }
   if (input.action === "redeemFreeMaterial") {
     const { data: request } = await s.from("library_requests").select("id,item_id,token_expires_at,download_count,status")
-      .eq("token_hash", await sha256(input.data.token)).maybeSingle();
+      .eq("token_hash", await hashFreeMaterialToken(input.data.token)).maybeSingle();
     if (!request || request.status === "cancelled") return { status: "invalid" as const };
     if (isFreeMaterialTokenExpired(request.token_expires_at)) {
       if (request.status !== "downloaded") await s.from("library_requests").update({ status: "expired", updated_at: new Date().toISOString() }).eq("id", request.id);
@@ -203,7 +203,7 @@ async function handle(s: Db, req: Request, raw: unknown) {
     ]);
     const publicFilePath = resolveLibraryFilePath(content, "public");
     if (!item || item.status !== "published" || item.access !== "public" || !publicFilePath) return { status: "unavailable" as const };
-    const { data: signed, error } = await s.storage.from(BUCKET).createSignedUrl(publicFilePath, 300, { download: content.file_name ?? "material.pdf" });
+    const { data: signed, error } = await s.storage.from(BUCKET).createSignedUrl(publicFilePath, 300, { download: content?.file_name ?? "material.pdf" });
     if (error || !signed) return { status: "unavailable" as const };
     const now = new Date().toISOString();
     await s.from("library_requests").update({ status: "downloaded", downloaded_at: now, download_count: request.download_count + 1, updated_at: now }).eq("id", request.id);

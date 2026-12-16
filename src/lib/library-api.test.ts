@@ -149,7 +149,12 @@ describe("library SPA adapter contracts", () => {
   it("binds redemption to a hashed token and the item recorded on its request", () => {
     const edge = readFileSync(new URL("../../supabase/functions/tnb-library-delivery/index.ts", import.meta.url), "utf8");
     const redeem = edge.slice(edge.indexOf('if (input.action === "redeemFreeMaterial")'), edge.indexOf("const actor = await requireAdmin"));
-    expect(redeem).toContain('eq("token_hash", await sha256(input.data.token))');
+    expect(redeem).toContain('eq("token_hash", await hashFreeMaterialToken(input.data.token))');
+    // Stored and looked-up hashes come from the same helper; no undefined helper or constant is referenced.
+    expect(edge).toContain('token_hash: await hashFreeMaterialToken(token), token_expires_at: expires, ip_hash: ipHash');
+    expect(edge).toContain('import { createFreeMaterialToken, hashFreeMaterialToken } from "./token.ts";');
+    expect(edge).toContain('waznosc_linku: FREE_MATERIAL_TTL_HOURS.email + " godziny"');
+    expect(edge).not.toMatch(/\bsha256\(|\bTTL_H\b/);
     expect(redeem).toContain("request.item_id");
     expect(redeem).toContain('resolveLibraryFilePath(content, "public")');
     expect(redeem).toContain("createSignedUrl(publicFilePath, 300");

@@ -83,6 +83,14 @@ jobs:
       - name: Test library delivery token contracts
         run: deno test supabase/functions/tnb-library-delivery/token.test.ts
 
+      # Required: runs the real request handler against a fake backend (no network,
+      # no real project) and type-checks the entrypoint. Must not be skipped.
+      - name: Test library delivery request and redeem handler
+        run: deno test --allow-env --allow-read --config supabase/functions/tnb-library-delivery/deno.json supabase/functions/tnb-library-delivery/handler.test.ts
+
+      - name: Type-check library delivery Edge Function
+        run: deno check --config supabase/functions/tnb-library-delivery/deno.json supabase/functions/tnb-library-delivery/index.ts
+
       - name: Test library upload policy contracts
         run: deno test supabase/functions/tnb-library-admin/upload-policy.test.ts
 
