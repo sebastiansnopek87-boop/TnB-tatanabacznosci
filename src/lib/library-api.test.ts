@@ -259,3 +259,21 @@ describe("library browser column privileges", () => {
     }
   });
 });
+
+
+describe("form-delivered library content access", () => {
+  it("denies browser content reads for form and email delivery while preserving direct public reads", () => {
+    const migration = readFileSync(new URL("../../supabase/migrations/20261216190000_library_form_body_access.sql", import.meta.url), "utf8");
+    expect(migration).toContain("i.access = 'public'");
+    expect(migration).toContain("coalesce(i.free_delivery, 'direct') = 'direct'");
+    expect(migration).toContain("public.has_role(auth.uid(), 'admin')");
+    expect(migration).toContain("public.library_orders");
+    expect(migration).toContain("o.status = 'paid'");
+  });
+
+  it("keeps the form redemption UI visible when RLS correctly hides the content row", () => {
+    const route = readFileSync(new URL("../routes/biblioteka.$slug.tsx", import.meta.url), "utf8");
+    expect(route).toContain('!content && it.access === "public" && it.free_delivery !== "direct" && !preview');
+    expect(route).toContain('<FreeMaterialPanel slug={it.slug} mode={it.free_delivery as "form_download" | "email"} />');
+  });
+});
