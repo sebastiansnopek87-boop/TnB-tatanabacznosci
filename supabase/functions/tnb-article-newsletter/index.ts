@@ -151,7 +151,7 @@ const RequestSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("sendArticleNewsletter"), data: Id.extend({ expectedRecipients: z.number().int().min(0), confirmed: z.literal(true) }) })
 ]);
 
-async function dispatchNewsletter(s: Db, input: { to: string | null; vars: Vars; idempotencyKey: string; relatedId: string; forceTest?: boolean }) {
+async function dispatchNewsletter(s: Db, input: { to: string | null; vars: Vars; idempotencyKey: string; relatedId: string; mode: "live" | "test"; forceTest?: boolean }) {
   const event = EVENT_MAP["newsletter_article"];
   if (!event || event.integration !== "integrated") return { status: "failed" as const, reason: "event_not_integrated" };
   const [{ data: settings }, { data: platform }, { data: rule }] = await Promise.all([
@@ -249,7 +249,8 @@ async function handle(s: Db, req: Request, raw: unknown) {
         to: recipient,
         vars: newsletterVars(article, nl, SITE + "/newsletter/wypisz?token=" + subscriber.unsubscribe_token),
         idempotencyKey: "nl:" + article.id + ":" + round + ":" + subscriber.id,
-        relatedId: article.id
+        relatedId: article.id,
+        mode: deliveryMode
       });
       if (result.status === "sent") sent++;
       else if (result.status === "simulated") simulated++;
