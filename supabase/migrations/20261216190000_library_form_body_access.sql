@@ -1,4 +1,5 @@
 -- Form-delivered public materials must not expose their body through PostgREST.
+-- Preserve the existing premium-role authorization from 0012_library.sql.
 -- The delivery Edge Function uses service_role after validating the submitted form token.
 CREATE OR REPLACE FUNCTION public.library_can_read(_item uuid)
  RETURNS boolean
@@ -23,14 +24,7 @@ AS $$
             OR (i.access = 'members' AND auth.uid() IS NOT NULL)
             OR (
               i.access = 'premium'
-              AND auth.uid() IS NOT NULL
-              AND EXISTS (
-                SELECT 1
-                FROM public.library_orders o
-                WHERE o.item_id = i.id
-                  AND o.user_id = auth.uid()
-                  AND o.status = 'paid'
-              )
+              AND public.has_role(auth.uid(), 'premium')
             )
           )
         )
