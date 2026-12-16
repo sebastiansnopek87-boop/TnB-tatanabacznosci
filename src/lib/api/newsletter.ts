@@ -65,6 +65,7 @@ export function subscribeNewsletter({
   data: z.input<typeof newsletterSchema> & {
     website?: string;
     elapsedMs: number;
+    source?: "homepage" | "prelaunch";
   };
 }): Promise<SubscribeResult> {
   return invokeNewsletter<unknown>("subscribe", data).then((result) => {
