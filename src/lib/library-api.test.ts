@@ -267,8 +267,8 @@ describe("form-delivered library content access", () => {
     expect(migration).toContain("i.access = 'public'");
     expect(migration).toContain("coalesce(i.free_delivery, 'direct') = 'direct'");
     expect(migration).toContain("public.has_role(auth.uid(), 'admin')");
-    expect(migration).toContain("public.library_orders");
-    expect(migration).toContain("o.status = 'paid'");
+    expect(migration).toContain("public.has_role(auth.uid(), 'premium')");
+    expect(migration).not.toContain("public.library_orders");
   });
 
   it("keeps the form redemption UI visible when RLS correctly hides the content row", () => {
