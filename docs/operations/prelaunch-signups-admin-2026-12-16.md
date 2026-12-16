@@ -37,6 +37,13 @@ Baza podglądu (Lovable Cloud) ma 0 zapisów i nie ma funkcji `tnb-*`, więc nie
 - Panel: nazwa menu i widoku, kolumna i filtr źródła, licznik, błąd z ponowieniem; adapter odrzuca odpowiedź, która nie jest listą zapisów (`src/lib/subscribers.ts`).
 - Bez migracji: kolumna `source` jest tekstowa i już istnieje.
 
+### Przegląd pozostałych miejsc tej samej reguły
+
+- Formularz newslettera na stronie głównej: ta sama funkcja i ta sama lista w panelu, objęty poprawkami.
+- `tnb-article-newsletter` i liczniki pulpitu czytają tabelę po `status`/`id`, bez dopasowania adresu: bez zmian.
+- `tnb-meetings`: godzinowy limit zgłoszeń liczył adresy przez `ILIKE` bez zabezpieczenia, więc podobny adres mógł zostać niesłusznie odrzucony. Poprawione (jedna linia; 13 wcześniejszych błędów typów tej funkcji bez zmian, brak testu obsługi żądań dla tej linii).
+- `tnb-library-delivery`, historia w panelu: wyszukiwanie fragmentu adresu, `_` tylko poszerza wynik dla admina. Bez zmian.
+
 ## Ograniczenie danych historycznych
 
 Starsze zgłoszenia z przedpremiery mają `homepage`. Są widoczne w „Wszystkie źródła”, ale nie da się ich wiarygodnie przypisać do przedpremiery. Istniejących rekordów nie zmieniano ani nie usuwano.

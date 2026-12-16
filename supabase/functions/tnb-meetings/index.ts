@@ -266,7 +266,7 @@ async function handle(s:Db,req:Request,raw:unknown) {
       const previousRows = (prevRows ?? []) as unknown as RegistrationLookup[];
       const prev=previousRows.find((r)=>(user && r.user_id===user.id) || (r.email ?? "").toLowerCase()===d.email);
       if(prev && prev.status!=="cancelled")return {error:user && prev.user_id===user.id?"Z tego konta wysłano już zgłoszenie na to spotkanie.":"Na ten adres e-mail wysłano już zgłoszenie na to spotkanie."};
-      const {count:recent}=await s.from("meeting_registrations").select("id",{count:"exact",head:true}).ilike("email",d.email).gte("created_at",new Date(Date.now()-3600000).toISOString());
+      const {count:recent}=await s.from("meeting_registrations").select("id",{count:"exact",head:true}).ilike("email",d.email.replace(/[\\%_]/g,(c: string)=>"\\"+c)).gte("created_at",new Date(Date.now()-3600000).toISOString());
       if((recent??0)>=5)return {error:"Wysłano zbyt wiele zgłoszeń z tego adresu. Spróbuj później."};
       const status=m.requires_approval?"pending":"approved",now=new Date().toISOString();
       const row={user_id:user?.id ?? null,name:d.name,email:d.email,phone:d.phone || null,message:d.message || null,consent_text:CONSENT,status,decided_at:status==="approved"?now:null,decided_by:null};
