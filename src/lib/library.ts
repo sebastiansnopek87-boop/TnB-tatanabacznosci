@@ -21,7 +21,8 @@ export type LibraryItem = {
   price_amount: number | null; currency: string; delivery_method: Delivery; purchasable: boolean; free_delivery: FreeDelivery;
   subtitle: string; sales_description: string; audience: string; reader_value: string; status?: Status;
 };
-export type LibraryContent = { body: string; file_path: string | null; file_name: string | null; external_url: string | null };
+// The storage path of the file stays out of the page: the reader only needs to know that a file exists.
+export type LibraryContent = { body: string; has_file: boolean; file_name: string | null; external_url: string | null };
 
 const COLS = "id, slug, title, summary, category, kind, cover_url, access, author_name, published_at, updated_at, price_amount, currency, delivery_method, purchasable, free_delivery, subtitle, sales_description, audience, reader_value";
 
@@ -53,7 +54,7 @@ export async function listLibrary(f: { q: string; category: string | null; acces
   const s = f.q.trim().replace(/[%,()*\\]/g, " ").slice(0, 80);
   if (s.length >= 2) q = q.or(`title.ilike.%${s}%,summary.ilike.%${s}%`);
   const { data, error } = await q;
-  if (error) throw new Error("Nie udało się pobrać materiałów.");
+  if (error || !Array.isArray(data)) throw new Error("Nie udało się pobrać materiałów.");
   return data as LibraryItem[];
 }
 
@@ -65,9 +66,22 @@ export async function getLibraryItem(slug: string, preview = false) {
   const { data: item, error } = await q.maybeSingle();
   if (error) throw new Error("Nie udało się pobrać materiału.");
   if (!item) return null;
+  const row = item as Partial<LibraryItem>;
+  if (typeof row.id !== "string" || typeof row.slug !== "string" || typeof row.title !== "string") throw new Error("Nie udało się pobrać materiału.");
   if (preview) return { item: item as LibraryItem, content: null as LibraryContent | null };
-  const { data: content } = await supabase.from("library_item_content").select("body, file_path, file_name, external_url").eq("item_id", item.id).maybeSingle();
-  return { item: item as LibraryItem, content: (content ?? null) as LibraryContent | null };
+  // No row means "no access" (database rules hide it). A failed read is an error, so a reader
+  // with access is never shown the purchase or sign-in panel because of a network fault.
+  const { data: content, error: contentError } = await supabase.from("library_item_content").select("body, file_path, file_name, external_url").eq("item_id", item.id).maybeSingle();
+  if (contentError) throw new Error("Nie udało się pobrać treści materiału.");
+  return { item: item as LibraryItem, content: toContent(content) };
+}
+
+export function toContent(row: unknown): LibraryContent | null {
+  if (typeof row !== "object" || row === null || Array.isArray(row)) return null;
+  const r = row as { body?: unknown; file_path?: unknown; file_name?: unknown; external_url?: unknown };
+  const text = (v: unknown) => (typeof v === "string" && v.trim() ? v : null);
+  const link = text(r.external_url);
+  return { body: typeof r.body === "string" ? r.body : "", has_file: !!text(r.file_path), file_name: text(r.file_name), external_url: link && /^https:\/\/\S+$/.test(link) ? link : null };
 }
 
 export function slugify(s: string) {

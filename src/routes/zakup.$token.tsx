@@ -28,7 +28,10 @@ function Purchased() {
     setBusy(true); setFileErr(null);
     const r = await getPurchasedMaterial({ data: { token, file: true } }).catch(() => ({ error: "Nie udało się otworzyć pliku." }));
     setBusy(false);
-    if ("url" in r && r.url) window.open(r.url, "_blank", "noopener"); else setFileErr("error" in r ? r.error : "Błąd");
+    if ("url" in r && r.url) return void window.open(r.url, "_blank", "noopener");
+    setFileErr("error" in r ? r.error : "Dostęp do pliku nie jest już aktywny.");
+    // The order may have changed since the page was opened; show its current state.
+    if (!("error" in r)) void q.refetch();
   }
   const d = q.data;
   useEffect(() => {
@@ -43,6 +46,12 @@ function Purchased() {
         <Link to="/biblioteka" className="text-[0.72rem] uppercase tracking-[0.14em] text-gold">← Biblioteka</Link>
         {!ok || (d && "error" in d) ? (
           <div className="mt-8 border border-border/60 p-8"><h1 className="font-display text-3xl font-semibold">Brak dostępu</h1><p className="mt-3 text-sm text-foreground/75">{d && "error" in d ? d.error : "Link jest nieprawidłowy."}</p></div>
+        ) : q.isError && !d ? (
+          <div role="alert" className="mt-8 border border-gold/40 bg-surface-deep p-8">
+            <h1 className="font-display text-3xl font-semibold">Nie udało się wczytać zamówienia</h1>
+            <p className="mt-3 text-sm text-foreground/75">To chwilowy problem z połączeniem — Twój link i dostęp pozostają bez zmian.</p>
+            <button type="button" onClick={() => q.refetch()} disabled={q.isFetching} className="mt-6 bg-gold px-6 py-3 text-[0.72rem] uppercase tracking-[0.14em] text-primary-foreground hover:bg-gold-bright disabled:opacity-60">{q.isFetching ? "Wczytywanie…" : "Spróbuj ponownie"}</button>
+          </div>
         ) : d && "order" in d ? <OrderStatus o={d.order} back={back} /> : !d || !("item" in d) ? <p className="mt-8 text-sm text-muted-foreground">Ładowanie materiału…</p> : (
           <article className="mt-8">
             <p className="eyebrow text-gold">Twój zakupiony materiał</p>

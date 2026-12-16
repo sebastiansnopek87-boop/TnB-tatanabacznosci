@@ -346,6 +346,22 @@
 - Granice: tylko kod klienta, testy i dokumentacja; bez zmian bazy, danych, Edge Functions, sekretów, SMTP i wdrożeń; żadna wiadomość nie została wysłana.
 
 
+## Etap 2026-12-16 — biblioteka, Storage i dostarczanie materiałów (klient)
+- [x] Audyt przepływu: bucket `library-files` (prywatny, bez polityk na `storage.objects`), tabele, RLS, 15 akcji funkcji i adaptery — opis w `docs/operations/library-storage-delivery-audit-2026-12-16.md`.
+- [x] Adaptery biblioteki i zamówień sprawdzają każdą odpowiedź: plik otwiera się tylko dla podpisanego adresu `https`; ścieżka Storage, zły kształt lub `{ ok: true }` w miejscu danych = błąd, nie sukces.
+- [x] `/biblioteka/pobierz`: błąd API ma własny widok z ponowieniem (nie „link nieprawidłowy”); po 4 minutach odnośnik zamienia się w „Przygotuj plik ponownie” (adres żyje 5 minut).
+- [x] Strona materiału: nieudany odczyt treści to błąd z ponowieniem, nie panel zakupu/logowania; ścieżka pliku nie trafia do stanu strony.
+- [x] Formularz bezpłatnego materiału: przyjęte zgłoszenie bez adresu pliku = komunikat i ponowienie pobrania, bez „Gotowe”.
+- [x] `/zakup/$token`: nieudany odczyt zamówienia pokazuje błąd z ponowieniem zamiast wiecznego ładowania.
+- [x] Panel admina: przyciski wersji dla czytelników i oryginału nazwane wprost; zachowanie bez zmian.
+- [x] Testy: 45 nowych w `src/lib/library-files.test.tsx` (odpowiedzi backendu to mocki; kontrakty czytane z kodu repozytorium).
+- [ ] BLOKER B1: `tnb-library-delivery` w repo używa nieistniejących `sha256` i `TTL_H` — zgłoszenie po formularzu i każde odebranie tokenu kończy się błędem 500 w tej wersji kodu; CI nie sprawdza typów tej funkcji. Poprawka opisana, wymaga zgody na zmianę funkcji.
+- [ ] BLOKER B2: gość może odczytać `original_path` i pola `watermark_*` materiałów publicznych (uprawnienie SELECT na całą tabelę). Proponowana migracja z uprawnieniami kolumnowymi — do decyzji.
+- [ ] Decyzje właściciela: ochrona `body` materiałów „po formularzu” (B3), jednorazowość tokenu bezpłatnego materiału (B4).
+- [ ] Nadal niezweryfikowane na działających funkcjach: wydanie pliku, wygaśnięcie adresu, odmowa dla innego użytkownika, ścieżka admina (podgląd Lovable nie ma funkcji `tnb-*`; brak kont testowych).
+- Granice: tylko kod klienta, testy i dokumentacja; bez zmian bazy, danych, Storage, polityk, Edge Functions, sekretów, SMTP, płatności i wdrożeń.
+
+
 ## Aktualizacja po PR #131 — 2026-12-15
 - [x] PR #131 scalony do `main`: merge commit `32a854ea9885c8b51031770295d8c3ab65b0a993`; PR head `f191c8af24bd04b10822841edbf02a485fe2a6aa`.
 - [x] CI PR #131 run #1134 (ID `49065840683`) zakończył się sukcesem dla obu jobów: `build` oraz `edge-payment-helper-tests`.

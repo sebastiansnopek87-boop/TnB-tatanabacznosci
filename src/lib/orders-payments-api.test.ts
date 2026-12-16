@@ -82,6 +82,11 @@ describe("orders and payments SPA adapter contracts", () => {
   });
 
   it("sends all order operations to tnb-orders with the established action and payload", async () => {
+    // Mock answers in the shape these two actions return; the adapters reject any other shape.
+    invoke.mockImplementation(async (_name: string, options: { body: { action?: string } }) => ({
+      data: options.body.action === "getPurchasedMaterial" ? { error: "Link jest nieprawidłowy." } : options.body.action === "listMyPurchases" ? [] : { ok: true },
+      error: null,
+    }));
     await Promise.all([
       getCheckoutOptions(),
       createLibraryOrder({ data: { slug: "material-premium", name: "Jan Kowalski", email: "jan@example.com", method: "p24", consent: true, idempotencyKey: "00000000-0000-4000-8000-000000000001" } }),

@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { INVALID_ANSWER, LibraryApiError, isFreeMaterialToken, isRecord, isSignedFileUrl, libraryError } from "@/lib/library-files";
 
 type FreeMaterialInput = {
   slug: string;
@@ -47,48 +48,70 @@ type AdminListInput = {
   status?: string | null;
 };
 
-type ApiError = { message?: unknown };
-
-async function invokeLibraryDelivery<T>(
+async function invokeLibraryDelivery(
   action: "requestFreeMaterial" | "redeemFreeMaterial" | "adminListLibraryRequests" | "adminEraseLibraryRequest",
   data: Record<string, unknown>,
-): Promise<T> {
-  const { data: result, error } = await supabase.functions.invoke<T>("tnb-library-delivery", {
+): Promise<unknown> {
+  const { data: result, error } = await supabase.functions.invoke<unknown>("tnb-library-delivery", {
     body: { action, data },
   });
-
-  if (error) {
-    const context = (error as { context?: unknown }).context;
-    if (typeof Response !== "undefined" && context instanceof Response) {
-      const payload = (await context.clone().json().catch(() => null)) as ApiError | null;
-      if (typeof payload?.message === "string" && payload.message.trim()) {
-        throw new Error(payload.message);
-      }
-    }
-    throw new Error(error.message || "Nie udało się połączyć z usługą Biblioteki.");
-  }
-  if (result === null) throw new Error("Usługa Biblioteki zwróciła pustą odpowiedź.");
-  return result as T;
+  if (error) throw await libraryError(error);
+  if (result == null) throw new LibraryApiError("Usługa Biblioteki zwróciła pustą odpowiedź.");
+  return result;
 }
 
 export function requestFreeMaterial({ data }: { data: FreeMaterialInput }): Promise<FreeMaterialRequestResult> {
-  return invokeLibraryDelivery<unknown>("requestFreeMaterial", data).then((result) => {
+  return invokeLibraryDelivery("requestFreeMaterial", data).then((result) => {
     const r = (result ?? {}) as { mode?: unknown; token?: unknown };
     // The panel thanks the visitor only for one of the two answers the backend can give.
     if (r.mode === "email") return { mode: "email" };
     if (r.mode === "form_download" && typeof r.token === "string" && r.token) return { mode: "form_download", token: r.token };
-    throw new Error("Usługa Biblioteki zwróciła nieprawidłową odpowiedź.");
+    throw new LibraryApiError(INVALID_ANSWER);
   });
 }
 
 export function redeemFreeMaterial({ data }: { data: { token: string } }): Promise<RedeemFreeMaterialResult> {
-  return invokeLibraryDelivery("redeemFreeMaterial", data);
+  return invokeLibraryDelivery("redeemFreeMaterial", data).then((result) => {
+    const r = isRecord(result) ? result : {};
+    // A file is offered only for a signed address; the three refusals are passed on as they are.
+    if (r.status === "ok" && isSignedFileUrl(r.url)) return { status: "ok", url: r.url, title: typeof r.title === "string" ? r.title : "" };
+    if (r.status === "invalid" || r.status === "expired" || r.status === "unavailable") return { status: r.status };
+    throw new LibraryApiError(INVALID_ANSWER);
+  });
+}
+
+export type PickupResult =
+  | { s: "ok"; url: string; title: string; issuedAt: number }
+  | { s: "invalid" | "expired" | "unavailable" }
+  | { s: "error"; message: string };
+
+/**
+ * Exchanges a free-material token for a short-lived file address.
+ * "invalid", "expired" and "unavailable" are answers of the backend; a failed or
+ * unreadable answer is "error" (retry), never "invalid link".
+ */
+export async function pickUpFreeMaterial(token: unknown): Promise<PickupResult> {
+  if (!isFreeMaterialToken(token)) return { s: "invalid" };
+  try {
+    const r = await redeemFreeMaterial({ data: { token } });
+    return r.status === "ok" ? { s: "ok", url: r.url, title: r.title, issuedAt: Date.now() } : { s: r.status };
+  } catch (e) {
+    // The backend refuses a token of the wrong shape with 400; that link can never work.
+    if (e instanceof LibraryApiError && e.status === 400) return { s: "invalid" };
+    return { s: "error", message: e instanceof Error && e.message ? e.message : "Nie udało się przygotować pliku." };
+  }
 }
 
 export function adminListLibraryRequests({ data }: { data: AdminListInput }): Promise<LibraryRequest[]> {
-  return invokeLibraryDelivery("adminListLibraryRequests", data);
+  return invokeLibraryDelivery("adminListLibraryRequests", data).then((r) => {
+    if (!Array.isArray(r)) throw new LibraryApiError(INVALID_ANSWER);
+    return r as LibraryRequest[];
+  });
 }
 
 export function adminEraseLibraryRequest({ data }: { data: { id: string } }): Promise<{ ok: true }> {
-  return invokeLibraryDelivery("adminEraseLibraryRequest", data);
+  return invokeLibraryDelivery("adminEraseLibraryRequest", data).then((r) => {
+    if (!isRecord(r) || r.ok !== true) throw new LibraryApiError(INVALID_ANSWER);
+    return { ok: true };
+  });
 }

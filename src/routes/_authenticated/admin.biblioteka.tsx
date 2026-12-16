@@ -118,7 +118,7 @@ function Editor({ id, cats, onClose, onSaved }: { id: string | null; cats: { slu
   useEffect(() => {
     if (!cur.data) return;
     const { item: i, content: c } = cur.data;
-    setF({ id: i.id, title: i.title, slug: i.slug, summary: i.summary, category: i.category, kind: i.kind as Kind, access: i.access as Access, status: i.status as Status, author_name: i.author_name, body: c.body ?? "", external_url: c.external_url ?? "", price: i.price_amount != null ? String(i.price_amount / 100).replace(".", ",") : "", purchasable: !!i.purchasable, payment_product_id: i.payment_product_id ?? "", delivery_method: (i.delivery_method ?? "email_link") as Delivery, free_delivery: ((i as any).free_delivery ?? "direct") as FreeDelivery });
+    setF({ id: i.id, title: i.title, slug: i.slug, summary: i.summary, category: i.category, kind: i.kind as Kind, access: i.access as Access, status: i.status as Status, author_name: i.author_name, body: c.body ?? "", external_url: c.external_url ?? "", price: i.price_amount != null ? String(i.price_amount / 100).replace(".", ",") : "", purchasable: !!i.purchasable, payment_product_id: i.payment_product_id ?? "", delivery_method: (i.delivery_method ?? "email_link") as Delivery, free_delivery: (i.free_delivery ?? "direct") as FreeDelivery });
     setSlugTouched(true);
   }, [cur.data]);
 
@@ -159,7 +159,7 @@ function Editor({ id, cats, onClose, onSaved }: { id: string | null; cats: { slu
 
   async function retry() {
     if (!f.id) return; setUploading("file");
-    try { const r = await retryFn({ data: { id: f.id } }); r.status === "ready" ? toast.success("PDF oznaczony znakiem wodnym TNB.") : toast.error(`Błąd przetwarzania: ${r.error}`); }
+    try { const r = await retryFn({ data: { id: f.id } }); if (r.status === "ready") toast.success("PDF oznaczony znakiem wodnym TNB."); else toast.error(`Błąd przetwarzania: ${r.error}`); }
     catch (e) { toast.error(errMsg(e)); } finally { setUploading(null); qc.invalidateQueries({ queryKey: ["admin-library-item", f.id] }); }
   }
   async function openUrl(which: "final" | "original", download: boolean) {
@@ -170,7 +170,7 @@ function Editor({ id, cats, onClose, onSaved }: { id: string | null; cats: { slu
   if (id && cur.isLoading) return <p className="text-sm text-muted-foreground">Ładowanie materiału…</p>;
   if (id && cur.error) return <p className="text-sm text-destructive">{errMsg(cur.error)}</p>;
   const needsFile = f.kind !== "link";
-  const c = cur.data?.content as any;
+  const c = cur.data?.content;
   const wm = (c?.watermark_status ?? "none") as string;
   const stale = !!(c?.pdf_generated_at && c?.body_updated_at && new Date(c.body_updated_at) > new Date(c.pdf_generated_at));
   const needsUrl = f.kind === "link" || f.kind === "video" || f.kind === "audio";
@@ -247,9 +247,9 @@ function Editor({ id, cats, onClose, onSaved }: { id: string | null; cats: { slu
                 {stale && <p className="mt-1 text-sm text-destructive">Uwaga: treść edytowalna zmieniła się po wygenerowaniu PDF — plik może być nieaktualny.</p>}
                 <div className="mt-2 flex flex-wrap gap-2">
                   {f.slug && <Button size="sm" variant="outline" asChild><a href={`/biblioteka/${f.slug}?podglad=1`} target="_blank" rel="noopener">Podgląd karty</a></Button>}
-                  {c?.file_path && wm === "ready" && <Button size="sm" variant="outline" onClick={() => openUrl("final", false)}>Podgląd PDF</Button>}
+                  {c?.file_path && wm === "ready" && <Button size="sm" variant="outline" title="Wersja ze znakiem wodnym — tę otrzymują czytelnicy." onClick={() => openUrl("final", false)}>Podgląd PDF (wersja dla czytelników)</Button>}
                   {c?.file_path && <Button size="sm" variant="outline" onClick={() => openUrl("final", true)}>Pobierz do kontroli</Button>}
-                  {c?.original_path && <Button size="sm" variant="outline" onClick={() => openUrl("original", true)}>Oryginał</Button>}
+                  {c?.original_path && <Button size="sm" variant="outline" title="Plik źródłowy bez znaku wodnego. Dostępny tylko dla administratora, nigdy dla czytelników." onClick={() => openUrl("original", true)}>Oryginał bez znaku (tylko administrator)</Button>}
                   {wm === "failed" && c?.original_path && <Button size="sm" disabled={!!uploading} onClick={retry}>Ponów przetwarzanie</Button>}
                 </div>
                 <div className="mt-3 flex flex-wrap gap-2">

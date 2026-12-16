@@ -1,18 +1,20 @@
 import { Link } from "@tanstack/react-router";
 import { useRef, useState } from "react";
-import { requestFreeMaterial, redeemFreeMaterial } from "@/lib/api/library-delivery";
+import { requestFreeMaterial, pickUpFreeMaterial } from "@/lib/api/library-delivery";
+import { SignedDownloadLink } from "@/components/library/SignedDownloadLink";
 import { FREE_CONSENT_TEXT, type FreeDelivery } from "@/lib/library";
 
 const input = "mt-1 w-full border border-border/70 bg-background px-3 py-2.5 text-sm text-foreground focus:border-gold focus:outline-none";
 
 export function FreeMaterialPanel({ slug, mode }: { slug: string; mode: Exclude<FreeDelivery, "direct"> }) {
   const req = requestFreeMaterial;
-  const redeem = redeemFreeMaterial;
   const [open, setOpen] = useState(false);
   const [f, setF] = useState({ firstName: "", lastName: "", email: "", consent: false, website: "" });
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState<null | { url?: string }>(null);
+  const [done, setDone] = useState<null | { url?: string; issuedAt?: number }>(null);
+  // Kept only in memory for a repeated attempt; never rendered or stored.
+  const token = useRef<string | null>(null);
   const opened = useRef(0);
 
   async function submit(e: React.FormEvent) {
@@ -25,14 +27,27 @@ export function FreeMaterialPanel({ slug, mode }: { slug: string; mode: Exclude<
     try {
       const r = await req({ data: { slug, firstName: f.firstName, lastName: f.lastName, email: f.email, consent: true, website: f.website, elapsedMs: Date.now() - opened.current } });
       if (r.mode === "form_download") {
-        const d = await redeem({ data: { token: r.token } });
-        setDone(d.status === "ok" ? { url: d.url } : {});
-        if (d.status !== "ok") setErr("Materiał jest chwilowo niedostępny.");
+        token.current = r.token;
+        await prepare();
       } else setDone({});
     } catch (e) {
       const m = e instanceof Error ? e.message : "";
       try { setErr(JSON.parse(m)[0]?.message ?? m); } catch { setErr(m || "Nie udało się wysłać formularza."); }
     } finally { setBusy(false); }
+  }
+
+  // The request is already accepted here; only the file address is fetched (again).
+  async function prepare() {
+    setErr(null);
+    const d = await pickUpFreeMaterial(token.current);
+    if (d.s === "ok") return setDone({ url: d.url, issuedAt: d.issuedAt });
+    setDone({});
+    setErr(d.s === "error" ? "Nie udało się przygotować pliku. Spróbuj ponownie." : d.s === "unavailable" ? "Materiał jest chwilowo niedostępny." : "Link do pobrania wygasł. Wypełnij formularz ponownie.");
+  }
+  async function again() {
+    if (busy) return;
+    setBusy(true);
+    try { await prepare(); } finally { setBusy(false); }
   }
 
   const label = mode === "email" ? "Wyślij mi bezpłatny materiał" : "Odbierz bezpłatny materiał";
@@ -42,9 +57,10 @@ export function FreeMaterialPanel({ slug, mode }: { slug: string; mode: Exclude<
         ? <p className="text-[0.95rem] text-foreground/85">Dziękujemy. Przyjęliśmy zgłoszenie — jeśli adres jest poprawny, wkrótce otrzymasz wiadomość z linkiem do pobrania (ważnym 72 godziny).</p>
         : done.url ? (<>
             <p className="text-[0.95rem] text-foreground/85">Gotowe. Materiał możesz pobrać teraz.</p>
-            <a href={done.url} className="inline-block bg-gold px-6 py-3 text-[0.72rem] uppercase tracking-[0.14em] text-primary-foreground hover:bg-gold-bright">Pobierz PDF</a>
+            <SignedDownloadLink url={done.url} issuedAt={done.issuedAt ?? 0} onRefresh={again} busy={busy} />
           </>) : null}
-      {err && <p className="text-sm text-destructive">{err}</p>}
+      {err && <p role="alert" className="text-sm text-destructive">{err}</p>}
+      {mode !== "email" && !done.url && token.current && <button type="button" disabled={busy} onClick={again} className="border border-gold/60 px-5 py-2.5 text-[0.7rem] uppercase tracking-[0.14em] text-gold hover:bg-gold/10 disabled:opacity-60">{busy ? "Przygotowywanie…" : "Spróbuj ponownie"}</button>}
       <p className="text-xs text-muted-foreground">Newsletter TNB to osobna, dobrowolna subskrypcja — ten formularz Cię na niego nie zapisuje.</p>
     </div>
   );

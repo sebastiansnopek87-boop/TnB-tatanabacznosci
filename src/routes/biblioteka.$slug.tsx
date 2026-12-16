@@ -120,7 +120,7 @@ function ItemPage() {
                   </>)}
                 </div>
               ) : (() => {
-                const viaForm = it.access !== "premium" && it.free_delivery !== "direct" && !!content.file_path;
+                const viaForm = it.access !== "premium" && it.free_delivery !== "direct" && content.has_file;
                 return (
                 <div className="mt-10 space-y-6">
                   {it.access === "premium" && <p className="eyebrow text-gold">Otwórz zakupiony materiał — masz do niego dostęp</p>}
@@ -136,7 +136,7 @@ function ItemPage() {
                       <FreeMaterialPanel slug={it.slug} mode={it.free_delivery as "form_download" | "email"} />
                     </div>
                   )}
-                  {!viaForm && content.file_path && (
+                  {!viaForm && content.has_file && (
                     <div className="border border-border/60 bg-card p-5">
                       <button onClick={openFile} disabled={busy} className="bg-gold px-5 py-2.5 text-[0.7rem] uppercase tracking-[0.14em] text-primary-foreground hover:bg-gold-bright disabled:opacity-60">
                         {busy ? "Przygotowywanie…" : it.access === "premium" ? "Otwórz zakupiony materiał" : "Pobierz PDF"}

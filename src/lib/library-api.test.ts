@@ -49,8 +49,17 @@ const deliveryActions = [
 
 beforeEach(() => {
   invoke.mockReset();
+  // Mock answers in the shape each action returns; the adapters reject any other shape.
+  const signed = "https://backend.example/storage/v1/object/sign/library-files/files/item/copy-tnb.pdf?token=mock";
+  const answers: Record<string, unknown> = {
+    adminListLibrary: [], adminGetLibraryItem: { item: { id: "11111111-1111-4111-8111-111111111111" }, content: {} },
+    adminSaveLibraryItem: { id: "11111111-1111-4111-8111-111111111111" }, adminCreateLibraryUpload: { path: "files/item/a.pdf", token: "upload-token" },
+    adminFinalizeLibraryUpload: { path: null, watermark: { status: "ready" } }, adminRetryWatermark: { status: "ready" },
+    adminLibraryFileUrl: { url: signed }, getLibraryFileUrl: { url: signed }, adminLibraryCoverUrl: { url: null },
+    requestFreeMaterial: { mode: "email" }, redeemFreeMaterial: { status: "unavailable" }, adminListLibraryRequests: [],
+  };
   invoke.mockImplementation(async (_name: string, options: { body: { action?: string } }) => ({
-    data: options.body.action === "requestFreeMaterial" ? { mode: "email" } : { ok: true }, error: null,
+    data: answers[options.body.action ?? ""] ?? { ok: true }, error: null,
   }));
 });
 
@@ -170,9 +179,9 @@ describe("library SPA adapter contracts", () => {
   });
 
   it("does not turn a failed Edge invocation into a successful library result", async () => {
-    const failure = new Error("Brak uprawnień administratora.");
+    const failure = Object.assign(new Error("Edge Function returned a non-2xx status code"), { context: Response.json({ message: "Brak uprawnień administratora." }, { status: 403 }) });
     invoke.mockResolvedValueOnce({ data: null, error: failure });
-    await expect(adminListLibrary({ data: {} })).rejects.toThrow(failure.message);
+    await expect(adminListLibrary({ data: {} })).rejects.toThrow("Brak uprawnień administratora.");
   });
 
   it("preserves uploaded cover images byte-for-byte by storing the uploaded object directly", () => {

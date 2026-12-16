@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
+import { isRecord, isSignedFileUrl } from "@/lib/library-files";
 
 type ProviderId = string;
 type PaymentMethod = "bank_transfer" | ProviderId;
@@ -70,14 +71,28 @@ export function getCheckoutOptions(): Promise<{ providers: CheckoutProvider[] }>
 export function createLibraryOrder({ data }: { data: CreateOrderInput }): Promise<{ token: string; redirectUrl?: string } | { error: string }> {
   return invokeOrders("createLibraryOrder", data);
 }
+const INVALID_ORDER_ANSWER = "Usługa zamówień zwróciła nieprawidłową odpowiedź.";
+
+// The purchase page acts only on one of the four answers the backend gives; a file is
+// opened only for a signed address. Anything else is an error, not "loading" and not a file.
 export function getPurchasedMaterial({ data }: { data: { token: string; file?: boolean } }): Promise<PurchasedMaterial> {
-  return invokeOrders("getPurchasedMaterial", data);
+  return invokeOrders<unknown>("getPurchasedMaterial", data).then((r) => {
+    if (isRecord(r)) {
+      if (typeof r.error === "string" && r.error.trim()) return { error: r.error };
+      if (isRecord(r.order) && typeof r.order.status === "string") return r as PurchasedMaterial;
+      if (data.file ? isSignedFileUrl(r.url) : typeof r.hasFile === "boolean" && "item" in r) return r as PurchasedMaterial;
+    }
+    throw new Error(INVALID_ORDER_ANSWER);
+  });
 }
 export function recoverAccess({ data }: { data: { email: string; number: string } }): Promise<{ ok: true }> {
   return invokeOrders("recoverAccess", data);
 }
 export function listMyPurchases(): Promise<MyPurchase[]> {
-  return invokeOrders("listMyPurchases");
+  return invokeOrders<unknown>("listMyPurchases").then((r) => {
+    if (!Array.isArray(r)) throw new Error(INVALID_ORDER_ANSWER);
+    return r as MyPurchase[];
+  });
 }
 export function adminListOrders({ data }: { data: AdminListFilter }): Promise<AdminOrderRow[]> {
   return invokeOrders("adminListOrders", data);
