@@ -29,13 +29,13 @@ describe("newsletter SPA contract", () => {
     expect(newsletterSchema.parse({ email: "  USER@EXAMPLE.COM ", consent: true })).toEqual({ email: "user@example.com", consent: true });
     const token = "00000000-0000-4000-8000-000000000002";
     await Promise.all([
-      subscribeNewsletter({ data: { email: "user@example.com", consent: true, website: "", elapsedMs: 2000 } }),
+      subscribeNewsletter({ data: { email: "user@example.com", consent: true, source: "prelaunch", website: "", elapsedMs: 2000 } }),
       unsubscribeNewsletter({ data: { token } }),
       confirmNewsletter({ data: { token } }),
     ]);
     expect(invoke).toHaveBeenCalledTimes(3);
     expect(invoke).toHaveBeenCalledWith("tnb-newsletter", {
-      body: { action: "subscribe", data: { email: "user@example.com", consent: true, website: "", elapsedMs: 2000 } },
+      body: { action: "subscribe", data: { email: "user@example.com", consent: true, source: "prelaunch", website: "", elapsedMs: 2000 } },
     });
     expect(invoke).toHaveBeenCalledWith("tnb-newsletter", { body: { action: "unsubscribe", data: { token } } });
     expect(invoke).toHaveBeenCalledWith("tnb-newsletter", { body: { action: "confirm", data: { token } } });
