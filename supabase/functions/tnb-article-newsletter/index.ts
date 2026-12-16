@@ -4,6 +4,7 @@ import { z } from "zod";
 import { EVENT_MAP, DEFAULT_TEMPLATES } from "./registry.ts";
 import { render, maskSensitive, stripSensitive, type Vars } from "./render.ts";
 import { sendSmtpMail, smtpConfig } from "../_shared/smtp.ts";
+import { roleCheck } from "../_shared/role-check.ts";
 
 const CORS = new Headers({ ...corsHeaders, "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "POST, OPTIONS", "Access-Control-Allow-Headers": "authorization, apikey, x-client-info, content-type, x-supabase-api-version", "Access-Control-Max-Age": "86400", "X-Content-Type-Options": "nosniff" });
 const SITE = "https://tatanabacznosci.pl";
@@ -43,13 +44,13 @@ async function requireAdmin(s: Db, req: Request, superadmin = false): Promise<Au
   const { data, error } = await s.auth.getUser(token);
   if (error || !data.user) throw new HttpError(401, "Sesja wygasła. Zaloguj się ponownie.");
   const user = data.user;
-  const { data: admin, error: adminError } = await s.rpc("has_role", { _user_id: user.id, _role: "admin" });
+  const { data: admin, error: adminError } = await roleCheck(s, user.id, "admin");
   if (adminError || !admin) {
     await logEvent(s, { type: "access_denied", actor: user.id, result: "denied" });
     throw new HttpError(403, "Brak uprawnień administratora.");
   }
   if (superadmin) {
-    const { data: allowed, error: roleError } = await s.rpc("has_role", { _user_id: user.id, _role: "superadmin" });
+    const { data: allowed, error: roleError } = await roleCheck(s, user.id, "superadmin");
     if (roleError || !allowed) {
       await logEvent(s, { type: "access_denied", actor: user.id, objectKind: "settings", objectId: "article_newsletter_send", result: "denied", detail: "Wymagana rola superadministratora" });
       throw new HttpError(403, "Wysyłkę newslettera może zatwierdzić wyłącznie superadministrator.");

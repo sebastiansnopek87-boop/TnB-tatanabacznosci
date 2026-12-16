@@ -371,11 +371,23 @@
 - [x] CI: osobny status typów dla każdej funkcji (`edge-function-types`), osobne zadanie `auth-e2e`, kontrola pominiętych plików testów, `.htaccess` w artefakcie `dist`. Workflow nieuruchomiony na GitHub z tego środowiska (SKIP).
 - [x] `tnb-library-delivery` naprawiona w repozytorium (bez wdrożenia) — kontrola typów teraz 21 PASS / 8 FAIL; testy Deno z CI: 21 poleceń PASS.
 - [ ] FAIL (jawny, bez naprawy): 8 z 29 funkcji nie przechodzi kontroli typów — `tnb-templates` (podwójna deklaracja `ALLOWED_ORIGINS`), `tnb-article-newsletter` (brak `mode`), `tnb-consult`, `tnb-editor-ai`, `tnb-editor-materials`, `tnb-media-admin`, `tnb-meetings`, `tnb-platform`. Naprawa i wdrożenie wymagają osobnej zgody.
-- [ ] BLOKER A1: 15 funkcji pyta o rolę połączeniem serwisowym, a `has_role` z migracji `0060` wymaga `auth.uid()` — przy tej definicji odmowa dotyczy także prawdziwego admina. Do potwierdzenia na działającym backendzie z kontem testowym; proponowana zmiana w dokumencie.
+- [x] A1 naprawione w repozytorium (2026-12-16, niewdrożone): kontrola roli na połączeniu serwisowym czyta `user_roles` przez `_shared/role-check.ts`. Zob. etap niżej.
 - [ ] SKIP/BLOCKED: E2E użytkownika i admina — brak sekretów `TNB_E2E_USER_EMAIL`, `TNB_E2E_USER_PASSWORD`, `TNB_E2E_ADMIN_EMAIL`, `TNB_E2E_ADMIN_PASSWORD` (tworzy właściciel).
 - [ ] Decyzja właściciela: role `moderator`, `editor`, `support` niczego dziś nie otwierają.
 - Granice: tylko klient, testy, CI i dokumentacja; bez zmian bazy, RLS, Storage, Edge Functions, danych, ról, sekretów, SMTP, płatności i wdrożeń.
 
+
+## Etap 2026-12-16 — „Brak uprawnień administratora.” dla superadmina (panel)
+
+Szczegóły: `docs/operations/admin-panel-superadmin-403-2026-12-16.md`.
+
+- [x] Przyczyna: 16 funkcji pytało `has_role` połączeniem serwisowym; definicja z migracji `0060` wymaga `auth.uid()`, więc odpowiadała `false` każdemu. Przeglądarka pyta własnym tokenem, dlatego układ panelu się otwierał, a pulpit (`tnb-admin`) zwracał 403.
+- [x] Poprawka w repozytorium: `supabase/functions/_shared/role-check.ts` (odczyt `user_roles` konta zweryfikowanego z tokenu, odmowa przy każdej wątpliwości), 27 wywołań w 16 funkcjach. Model ról, komunikaty i kody bez zmian.
+- [x] Testy: `role-check.test.ts` (7), `tnb-admin/handler.test.ts` (7, atrapa backendu z `has_role` = false), 4 kontrakty źródeł; dwa wymagane kroki CI.
+- [x] Wyniki: Vitest 401/401 PASS (MOCK), polecenia Deno z CI 29/29 PASS (atrapy), typecheck/lint/build/kontrole PASS; typy funkcji 20 PASS, 9 FAIL (8 znanych + `tnb-health` tylko lokalnie).
+- [ ] BLOKER: wdrożenie 16 funkcji (minimum `tnb-admin`) — osobna zgoda właściciela. **Produkcja nienaprawiona do czasu wdrożenia i testu na koncie superadmina.**
+- [ ] NIE POTWIERDZONO: definicji `has_role` w bazie produkcyjnej (brak dostępu z tego środowiska). Jeśli po wdrożeniu objaw zostanie — sprawdzić, czy konto ma wiersz `admin` obok `superadmin`.
+- [ ] SKIP/BLOCKED: E2E user/admin (brak kont testowych), GitHub Actions.
 
 ## Aktualizacja po PR #131 — 2026-12-15
 - [x] PR #131 scalony do `main`: merge commit `32a854ea9885c8b51031770295d8c3ab65b0a993`; PR head `f191c8af24bd04b10822841edbf02a485fe2a6aa`.

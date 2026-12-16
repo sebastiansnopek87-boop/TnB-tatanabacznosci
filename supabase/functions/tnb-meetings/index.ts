@@ -3,6 +3,7 @@ import { corsHeaders } from "npm:@supabase/supabase-js@2.117.2/cors";
 import { z } from "zod";
 import { EVENT_MAP, DEFAULT_TEMPLATES } from "./registry.ts";
 import { render, maskSensitive, stripSensitive, type Vars } from "./render.ts";
+import { roleCheck } from "../_shared/role-check.ts";
 
 const CORS = new Headers({ ...corsHeaders, "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "POST, OPTIONS", "Access-Control-Allow-Headers": "authorization, apikey, x-client-info, content-type, x-supabase-api-version", "Access-Control-Max-Age": "86400", "X-Content-Type-Options": "nosniff" });
 const COLS = "id, slug, title, kind, summary, description, rules, starts_at, ends_at, location, location_public, image_url, capacity, registration_open, requires_login, requires_approval, host, venue_name, address, map_url, equipment, fee_info, organizer_contact, cancellation_policy, is_outdoor, route_length, route_duration, difficulty, meeting_point, preparation, org_notes, join_open_minutes, recording_url, recording_access, cancelled_at, cancel_reason, user_can_cancel";
@@ -46,7 +47,7 @@ async function requireUser(s: Db, req: Request) {
 }
 async function requireAdmin(s: Db, req: Request) {
   const user = await requireUser(s, req);
-  const { data, error } = await s.rpc("has_role", { _user_id: user.id, _role: "admin" });
+  const { data, error } = await roleCheck(s, user.id, "admin");
   if (error || !data) {
     await logAdminEvent(s, { type: "access_denied", actor: user.id, objectKind: "meeting", result: "denied" });
     throw new HttpError(403, "Brak uprawnień administratora.");

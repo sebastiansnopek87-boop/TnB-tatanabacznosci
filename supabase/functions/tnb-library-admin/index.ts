@@ -9,6 +9,7 @@ import { isPdfFile } from "./watermark-policy.ts";
 import { watermarkPdf } from "./watermark-pdf.ts";
 import { resolveLibraryFilePath } from "../_shared/library-file-access.ts";
 import { runLibraryPdfPipeline } from "./pdf-processing-pipeline.ts";
+import { roleCheck } from "../_shared/role-check.ts";
 const EMAIL = /^[^\s@<>"]+@[^\s@<>]+\.[a-z]{2,}$/i;
 
 class HttpError extends Error { constructor(public status: number, message: string) { super(message); } }
@@ -41,7 +42,7 @@ async function requireAdmin(s: Db, req: Request) {
   const { data, error } = await s.auth.getUser(token);
   if (error || !data.user) throw new HttpError(401, "Sesja wygasła. Zaloguj się ponownie.");
   const user = data.user;
-  const { data: allowed, error: roleError } = await s.rpc("has_role", { _user_id: user.id, _role: "admin" });
+  const { data: allowed, error: roleError } = await roleCheck(s, user.id, "admin");
   if (roleError || !allowed) {
     await logEvent(s, { type: "access_denied", actor: user.id, result: "denied" });
     throw new HttpError(403, "Brak uprawnień administratora.");

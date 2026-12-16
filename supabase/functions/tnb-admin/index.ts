@@ -3,6 +3,7 @@ import { corsHeaders as sdkCorsHeaders } from "npm:@supabase/supabase-js@2.117.2
 import { smtpConfig, verifySmtp } from "../_shared/smtp.ts";
 import { z } from "zod";
 import { controlCenterSearch, controlCenterHistory } from "./_shared/control-center-read.ts";
+import { roleCheck } from "../_shared/role-check.ts";
 
 const CORS = new Headers({
   ...sdkCorsHeaders,
@@ -85,13 +86,13 @@ async function requireAdmin(db: Db, req: Request, superadmin = false) {
   const user = authData.user;
   if (authError || !user) throw new HttpError(401, "Sesja wygasła. Zaloguj się ponownie.");
 
-  const { data: isAdmin, error: adminError } = await db.rpc("has_role", { _user_id: user.id, _role: "admin" });
+  const { data: isAdmin, error: adminError } = await roleCheck(db, user.id, "admin");
   if (adminError || !isAdmin) {
     await logEvent(db, { type: "access_denied", actor: user.id, result: "denied" });
     throw new HttpError(403, "Brak uprawnień administratora.");
   }
   if (superadmin) {
-    const { data: isSuperadmin, error: superError } = await db.rpc("has_role", { _user_id: user.id, _role: "superadmin" });
+    const { data: isSuperadmin, error: superError } = await roleCheck(db, user.id, "superadmin");
     if (superError || !isSuperadmin) {
       await logEvent(db, { type: "access_denied", actor: user.id, objectKind: "settings", objectId: "email", result: "denied", detail: "Wymagana rola superadministratora" });
       throw new HttpError(403, "Tę zmianę może wykonać tylko superadministrator.");

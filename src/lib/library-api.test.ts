@@ -132,9 +132,11 @@ describe("library SPA adapter contracts", () => {
     const adminEdge = readFileSync(new URL("../../supabase/functions/tnb-library-admin/index.ts", import.meta.url), "utf8");
     const deliveryEdge = readFileSync(new URL("../../supabase/functions/tnb-library-delivery/index.ts", import.meta.url), "utf8");
 
-    expect(adminEdge).toContain('s.rpc("has_role", { _user_id: user.id, _role: "admin" })');
+    expect(adminEdge).toContain('roleCheck(s, user.id, "admin")');
+    expect(adminEdge).not.toContain('rpc("has_role"');
     expect(adminEdge.indexOf("const actor = await requireAdmin(s, req)")).toBeGreaterThan(adminEdge.indexOf('if (input.action === "getLibraryFileUrl")'));
-    expect(deliveryEdge).toContain('s.rpc("has_role", { _user_id: user.id, _role: "admin" })');
+    expect(deliveryEdge).toContain('roleCheck(s, user.id, "admin")');
+    expect(deliveryEdge).not.toContain('rpc("has_role"');
     expect(deliveryEdge.indexOf("const actor = await requireAdmin(s, req)")).toBeGreaterThan(deliveryEdge.indexOf('if (input.action === "redeemFreeMaterial")'));
   });
 

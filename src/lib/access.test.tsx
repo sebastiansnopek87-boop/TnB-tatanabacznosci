@@ -242,7 +242,7 @@ describe("backend role checks (source contract, not a deployed function)", () =>
   // Functions that expose admin or superadmin operations, and the ones that deliberately do not.
   const WITH_ROLE_CHECK = ["tnb-admin", "tnb-article-newsletter", "tnb-articles", "tnb-brand", "tnb-consult", "tnb-editor-ai", "tnb-editor-materials", "tnb-library-admin", "tnb-library-delivery", "tnb-media-admin", "tnb-meetings", "tnb-notifications", "tnb-orders", "tnb-pages", "tnb-payments", "tnb-platform", "tnb-podcast", "tnb-templates", "tnb-users", "tnb-voice", "tnb-youtube"];
   const NO_ADMIN_OPERATIONS = ["tnb-assets", "tnb-avatar", "tnb-contact", "tnb-guest-comments", "tnb-health", "tnb-media", "tnb-newsletter", "tnb-recommend"];
-  const checksAdmin = (code: string) => /_role: "admin"|row\.role === "admin"|hasRole\(ctx(?:, \w+)?, "admin"\)/.test(code);
+  const checksAdmin = (code: string) => /_role: "admin"|row\.role === "admin"|hasRole\(ctx(?:, \w+)?, "admin"\)|roleCheck\([\w.]+, [\w.]+, "admin"\)/.test(code);
   const adminActions = (code: string) => [...new Set([...code.matchAll(/"(admin[A-Z][A-Za-z]+)"/g)].map((m) => m[1]!))];
 
   it("classifies every function in the repository, so a new one needs an explicit decision", () => {
@@ -297,6 +297,37 @@ describe("backend role checks (source contract, not a deployed function)", () =>
     expect(src("tnb-users")).toMatch(/async function setUserRole\([\s\S]{0,200}?await requireAdmin\(ctx, actorId\);\s*await requireSuperadmin\(ctx, actorId\);/);
     expect(src("tnb-editor-materials")).toMatch(/!ACTIONS\.has\(raw\.action\)\) return[^\n]+\n\s*const auth = await requireSuperadminEdge\(req\);/);
     expect(src("tnb-editor-ai")).toMatch(/actor = await requireSuperadmin\(s, req\)/);
+  });
+
+  // has_role is bound to auth.uid() (migration 0060): on a service connection it answers false for
+  // everybody, which showed as "Brak uprawnień administratora." inside a correctly opened panel.
+  it("has_role stays bound to the caller's own session in the migrations", () => {
+    const dir = `${FUNCTIONS_DIR}/../migrations`;
+    const sql = readdirSync(dir).filter((f) => /0060_security_definer_execution_hardening\.sql$/.test(f)).map((f) => readFileSync(`${dir}/${f}`, "utf8")).join("\n");
+    expect(sql).toMatch(/FUNCTION public\.has_role[\s\S]{0,300}_user_id = auth\.uid\(\)/);
+  });
+  it("no function asks has_role over the service connection", () => {
+    // Only these four ask has_role, and they do it with the caller's own token (ctx.supabase).
+    const USER_SCOPED = ["tnb-brand", "tnb-media-admin", "tnb-platform", "tnb-users"];
+    const asking = functions.filter((name) => /rpc\(\s*"has_role"/.test(src(name)));
+    expect(asking).toEqual(USER_SCOPED);
+    for (const name of USER_SCOPED) {
+      const code = src(name);
+      // Every has_role call goes through the caller-scoped client, none through the service one.
+      expect([...new Set([...code.matchAll(/([\w.]+)\.rpc\(\s*"has_role"/g)].map((m) => m[1]))], name).toEqual(["ctx.supabase"]);
+      expect(code, name).toMatch(/createClient\(url, publishable\w*, \{[\s\S]{0,200}Authorization: "Bearer " \+ token/);
+    }
+  });
+  it("the shared service-connection role check reads the verified account's own rows and fails closed", () => {
+    const code = readFileSync(`${FUNCTIONS_DIR}/_shared/role-check.ts`, "utf8");
+    expect(code).toMatch(/from\("user_roles"\) as RoleTable\)\.select\("user_id, role"\)\.eq\("user_id", userId\)\.eq\("role", role\)/);
+    expect(code).not.toMatch(/rpc\(/);
+    expect(code).toMatch(/if \(error\) return \{ data: false/);
+  });
+  it("role checks on the service connection take the account from the verified session, never from the request", () => {
+    for (const name of functions) {
+      for (const m of src(name).matchAll(/roleCheck\([\w.]+, ([\w.]+), "/g)) expect(["user.id", "data.user.id", "ctx.userId", "userId", "viewer"], `${name}: ${m[1]}`).toContain(m[1]);
+    }
   });
 
   it("answers a missing session with 401 and a missing role with 403", () => {

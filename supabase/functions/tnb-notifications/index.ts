@@ -4,6 +4,7 @@ import { z } from "zod";
 import { DEFAULT_TEMPLATES, EVENTS, EVENT_MAP, sampleVars } from "./registry.ts";
 import { render, maskSensitive, stripSensitive, type Vars } from "./render.ts";
 import { sendSmtpMail, smtpConfig, verifySmtp } from "../_shared/smtp.ts";
+import { roleCheck } from "../_shared/role-check.ts";
 
 const CORS = new Headers({
   ...sdkCorsHeaders,
@@ -72,13 +73,13 @@ async function requireRole(db: Db, req: Request, superadmin = false) {
   const { data, error } = await db.auth.getUser(match[1]);
   if (error || !data.user) throw new HttpError(401, "Sesja wygasła. Zaloguj się ponownie.");
   const user = data.user;
-  const { data: admin, error: adminError } = await db.rpc("has_role", { _user_id: user.id, _role: "admin" });
+  const { data: admin, error: adminError } = await roleCheck(db, user.id, "admin");
   if (adminError || !admin) {
     await logEvent(db, { type: "access_denied", actor: user.id, result: "denied" });
     throw new HttpError(403, "Brak uprawnień administratora.");
   }
   if (superadmin) {
-    const { data: allowed, error: roleError } = await db.rpc("has_role", { _user_id: user.id, _role: "superadmin" });
+    const { data: allowed, error: roleError } = await roleCheck(db, user.id, "superadmin");
     if (roleError || !allowed) {
       await logEvent(db, { type: "access_denied", actor: user.id, objectKind: "settings", objectId: "notifications", result: "denied", detail: "Wymagana rola superadministratora" });
       throw new HttpError(403, "Tę zmianę może wykonać tylko superadministrator.");
@@ -197,7 +198,7 @@ async function overview(db: Db, userId: string) {
   const [{ data: settings }, { data: templates }, superResult] = await Promise.all([
     db.from("email_settings").select("*").eq("id", 1).maybeSingle(),
     db.from("email_templates").select("key, updated_at"),
-    db.rpc("has_role", { _user_id: userId, _role: "superadmin" }),
+    roleCheck(db, userId, "superadmin"),
   ]);
   const custom = new Map((templates ?? []).map((row: { key: string; updated_at: string }) => [row.key, row.updated_at]));
   const events = await Promise.all(EVENTS.map(async (event) => ({ ...event, enabled: await eventEnabled(db, event.key, settings), customized: custom.has(event.key) })));

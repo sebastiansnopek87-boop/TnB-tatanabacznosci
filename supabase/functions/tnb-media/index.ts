@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { corsHeaders as supabaseCorsHeaders } from "npm:@supabase/supabase-js@2.117.2/cors";
+import { roleCheck } from "../_shared/role-check.ts";
 
 const UUID = /^[0-9a-f-]{36}$/i;
 const ARTICLE_IMAGE = /^[a-z0-9-]+\.(jpg|png|webp)$/;
@@ -125,7 +126,7 @@ async function serveAvatar(db: ReturnType<typeof client>, req: Request, kind: st
     if (!post) return denied();
     if (post.status !== "published") {
       if (!viewer) return denied();
-      const { data: isAdmin } = await db.rpc("has_role", { _user_id: viewer, _role: "admin" });
+      const { data: isAdmin } = await roleCheck(db, viewer, "admin");
       if (viewer !== post.author_id && !isAdmin) return denied();
     } else if (post.visibility !== "public" && !viewer) {
       return denied();

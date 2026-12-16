@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { corsHeaders as sdkCorsHeaders } from "npm:@supabase/supabase-js@2.117.2/cors";
 import { z } from "zod";
+import { roleCheck } from "../_shared/role-check.ts";
 
 const BUCKET = "podcast-files";
 const EPISODE_COLUMNS = "id, slug, title, subtitle, episode_number, summary, description, category, access, cover_path, audio_path, external_url, duration_seconds, featured, sort_order, published_at, updated_at";
@@ -153,7 +154,7 @@ async function authenticatedUser(db: Db, req: Request) {
 async function requireAdmin(db: Db, req: Request) {
   const user = await authenticatedUser(db, req);
   if (!user) throw new HttpError(401, "Sesja wygasła. Zaloguj się ponownie.");
-  const { data, error } = await db.rpc("has_role", { _user_id: user.id, _role: "admin" });
+  const { data, error } = await roleCheck(db, user.id, "admin");
   if (error || !data) {
     await logEvent(db, { type: "access_denied", actor: user.id, result: "denied", objectKind: "podcast" });
     throw new HttpError(403, "Brak uprawnień administratora.");
@@ -216,8 +217,8 @@ async function getEpisodeMedia(db: Db, req: Request, id: string): Promise<Episod
     if (!user) return { allowed: false, reason: "login" };
     if (episode.access === "premium") {
       const [{ data: isPremium, error: premiumError }, { data: isAdmin, error: adminError }] = await Promise.all([
-        db.rpc("has_role", { _user_id: user.id, _role: "premium" }),
-        db.rpc("has_role", { _user_id: user.id, _role: "admin" }),
+        roleCheck(db, user.id, "premium"),
+        roleCheck(db, user.id, "admin"),
       ]);
       if ((premiumError || !isPremium) && (adminError || !isAdmin)) return { allowed: false, reason: "premium" };
     }

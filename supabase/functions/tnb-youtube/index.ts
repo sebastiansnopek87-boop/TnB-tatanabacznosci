@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { corsHeaders as sdkCorsHeaders } from "npm:@supabase/supabase-js@2.117.2/cors";
 import { z } from "zod";
+import { roleCheck } from "../_shared/role-check.ts";
 
 const API = "https://www.googleapis.com/youtube/v3";
 const MAX_PAGES = 4;
@@ -165,7 +166,7 @@ async function requireAdmin(db: Db, req: Request) {
   if (!match) throw new HttpError(401, "Sesja wygasła. Zaloguj się ponownie.");
   const { data, error } = await db.auth.getUser(match[1]);
   if (error || !data.user) throw new HttpError(401, "Sesja wygasła. Zaloguj się ponownie.");
-  const { data: isAdmin, error: roleError } = await db.rpc("has_role", { _user_id: data.user.id, _role: "admin" });
+  const { data: isAdmin, error: roleError } = await roleCheck(db, data.user.id, "admin");
   if (roleError || !isAdmin) {
     await logEvent(db, { type: "access_denied", actor: data.user.id, objectKind: "youtube", result: "denied" });
     throw new HttpError(403, "Brak uprawnień administratora.");

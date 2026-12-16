@@ -75,8 +75,8 @@ describe("AI editorial materials SPA contract", () => {
     expect(edge).toContain("await requireSuperadminEdge(req)");
     expect(edge).toContain("const fn = (logic as unknown as Record<string, unknown>)[raw.action]");
     expect(auth).toContain("getUser(token)");
-    expect(auth).toContain('_role: "admin"');
-    expect(auth).toContain('_role: "superadmin"');
+    expect(auth).toMatch(/roleCheck\(\w+, data\.user\.id, "admin"\)/);
+    expect(auth).toMatch(/roleCheck\(\w+, data\.user\.id, "superadmin"\)/);
     expect(logic).toContain("await assertSuperadmin(c, `ai_material:${op}`)");
     expect(existsSync(new URL("./editor-materials.functions.ts", import.meta.url))).toBe(false);
   });

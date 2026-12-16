@@ -77,6 +77,14 @@ jobs:
       - name: Type-check admin Edge Function
         run: deno check --config supabase/functions/tnb-admin/deno.json supabase/functions/tnb-admin/index.ts
 
+      # Required: has_role is bound to auth.uid() and answers false on a service
+      # connection, so service-side role checks read user_roles. Must not be skipped.
+      - name: Test service-connection role check
+        run: deno test supabase/functions/_shared/role-check.test.ts
+
+      - name: Test admin dashboard access by role (fake backend)
+        run: deno test --allow-env --allow-read --config supabase/functions/tnb-admin/deno.json supabase/functions/tnb-admin/handler.test.ts
+
       - name: Test library free delivery policy contracts
         run: deno test supabase/functions/tnb-library-delivery/delivery-policy.test.ts
 

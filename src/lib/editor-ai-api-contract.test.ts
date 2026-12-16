@@ -70,8 +70,8 @@ describe("editor AI SPA contract", () => {
       expect(edge).toContain('case "' + action + '"');
     }
     expect(edge).toContain("const s = db(), actor = await requireSuperadmin(s, req)");
-    expect(edge).toContain('_role: "admin"');
-    expect(edge).toContain('_role: "superadmin"');
+    expect(edge).toContain('roleCheck(s, user.id, "admin")');
+    expect(edge).toContain('roleCheck(s, user.id, "superadmin")');
     expect(edge).toContain("scrubPii");
     expect(edge).toContain("EMAIL_RE");
     expect(edge).toContain("PHONE_RE");

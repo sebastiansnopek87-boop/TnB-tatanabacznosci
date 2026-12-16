@@ -12,6 +12,7 @@ import { sendSmtpMail, smtpConfig } from "../_shared/smtp.ts";
 import { hasLibraryOrderAccess as hasAccess } from "./library-order-access.ts";
 import { resolveLibraryFilePath } from "../_shared/library-file-access.ts";
 import { createRefundAccessDecision } from "./refund-access-policy.ts";
+import { roleCheck } from "../_shared/role-check.ts";
 
 const CORS = new Headers({
   ...sdkCorsHeaders,
@@ -108,7 +109,7 @@ async function getUser(db: Db, req: Request) {
 async function requireAdmin(db: Db, req: Request) {
   const user = await getUser(db, req);
   if (!user) throw new HttpError(401, "Sesja wygasła. Zaloguj się ponownie.");
-  const { data, error } = await db.rpc("has_role", { _user_id: user.id, _role: "admin" });
+  const { data, error } = await roleCheck(db, user.id, "admin");
   if (error || !data) {
     await logEvent(db, { type: "access_denied", actor: user.id, result: "denied" });
     throw new HttpError(403, "Brak uprawnień administratora.");

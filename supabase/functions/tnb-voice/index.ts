@@ -3,6 +3,7 @@ import { corsHeaders } from "npm:@supabase/supabase-js@2.117.2/cors";
 import { z } from "zod";
 import { EVENT_MAP, DEFAULT_TEMPLATES } from "./registry.ts";
 import { render, maskSensitive, stripSensitive, type Vars } from "./render.ts";
+import { roleCheck } from "../_shared/role-check.ts";
 
 const CORS = new Headers({ ...corsHeaders, "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "POST, OPTIONS", "Access-Control-Allow-Headers": "authorization, apikey, x-client-info, content-type, x-supabase-api-version", "Access-Control-Max-Age": "86400", "X-Content-Type-Options": "nosniff" });
 const CALLBACK_PATH = "/api/public/instagram/callback";
@@ -71,7 +72,7 @@ async function requireAdmin(s: Db, req: Request) {
   if (!token) throw new HttpError(401, "Sesja wygasła. Zaloguj się ponownie.");
   const { data, error } = await s.auth.getUser(token);
   if (error || !data.user) throw new HttpError(401, "Sesja wygasła. Zaloguj się ponownie.");
-  const { data: allowed, error: roleError } = await s.rpc("has_role", { _user_id: data.user.id, _role: "admin" });
+  const { data: allowed, error: roleError } = await roleCheck(s, data.user.id, "admin");
   if (roleError || !allowed) {
     await logEvent(s, { type: "access_denied", actor: data.user.id, result: "denied" });
     throw new HttpError(403, "Brak uprawnień administratora.");

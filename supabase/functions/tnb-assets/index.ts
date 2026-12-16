@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { corsHeaders as supabaseCorsHeaders } from "npm:@supabase/supabase-js@2.117.2/cors";
+import { roleCheck } from "../_shared/role-check.ts";
 
 type PublicAssetKind = "article" | "library" | "meeting" | "podcast";
 type PublicAsset = {
@@ -187,10 +188,7 @@ async function findAvatarAsset(
 
     if (post.status !== "published") {
       if (!viewer) return null;
-      const { data: isAdmin, error: roleError } = await db.rpc("has_role", {
-        _user_id: viewer,
-        _role: "admin",
-      });
+      const { data: isAdmin, error: roleError } = await roleCheck(db, viewer, "admin");
       if (roleError || (viewer !== post.author_id && isAdmin !== true)) return null;
     } else if (post.visibility !== "public" && !viewer) {
       return null;

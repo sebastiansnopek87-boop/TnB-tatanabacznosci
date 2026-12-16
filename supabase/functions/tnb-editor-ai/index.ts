@@ -3,6 +3,7 @@ import { corsHeaders } from "npm:@supabase/supabase-js@2.117.2/cors";
 import { z } from "npm:zod@3.25.76";
 import { createOpenAI } from "npm:@ai-sdk/openai@4.0.78";
 import { streamText } from "npm:ai@7.0.122";
+import { roleCheck } from "../_shared/role-check.ts";
 
 const CORS = new Headers({ ...corsHeaders, "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "POST, OPTIONS", "Access-Control-Allow-Headers": "authorization, apikey, x-client-info, content-type, x-supabase-api-version", "Access-Control-Max-Age": "86400", "X-Content-Type-Options": "nosniff" });
 const GATEWAY = "https://ai.gateway.lovable.dev/v1";
@@ -71,12 +72,12 @@ async function requireSuperadmin(s: Db, req: Request): Promise<Actor> {
   const { data, error } = await s.auth.getUser(token);
   if (error || !data.user) throw new HttpError(401, "Sesja wygasła. Zaloguj się ponownie.");
   const user = data.user;
-  const { data: admin, error: adminError } = await s.rpc("has_role", { _user_id: user.id, _role: "admin" });
+  const { data: admin, error: adminError } = await roleCheck(s, user.id, "admin");
   if (adminError || !admin) {
     await logEvent(s, { type: "access_denied", actor: user.id, result: "denied" });
     throw new HttpError(403, "Brak uprawnień administratora.");
   }
-  const { data: superadmin, error: superError } = await s.rpc("has_role", { _user_id: user.id, _role: "superadmin" });
+  const { data: superadmin, error: superError } = await roleCheck(s, user.id, "superadmin");
   if (superError || !superadmin) {
     await logEvent(s, { type: "access_denied", actor: user.id, objectKind: "settings", objectId: "ai_editor", result: "denied", detail: "Wymagana rola superadministratora" });
     throw new HttpError(403, "Asystent redakcyjny jest dostępny wyłącznie dla superadministratora.");

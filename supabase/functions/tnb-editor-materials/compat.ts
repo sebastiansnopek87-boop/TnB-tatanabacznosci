@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.117.2";
+import { roleCheck } from "../_shared/role-check.ts";
 export type EdgeContext = { supabase: SupabaseClient; userId: string };
 type ServerInput<D> = { data: D; context: EdgeContext };
 type Builder<D> = {
@@ -44,8 +45,8 @@ export async function logEvent(event: AdminEvent) {
   catch (error) { console.error("AI material admin event log failed", error); }
 }
 export async function assertSuperadmin(ctx: EdgeContext, operation: string) {
-  const { data: admin, error: adminError } = await ctx.supabase.rpc("has_role", { _user_id: ctx.userId, _role: "admin" });
+  const { data: admin, error: adminError } = await roleCheck(ctx.supabase, ctx.userId, "admin");
   if (adminError || !admin) { await logEvent({ type: "access_denied", actor: ctx.userId, result: "denied", objectKind: "settings", objectId: operation }); throw new Error("Brak uprawnień administratora."); }
-  const { data: allowed, error } = await ctx.supabase.rpc("has_role", { _user_id: ctx.userId, _role: "superadmin" });
+  const { data: allowed, error } = await roleCheck(ctx.supabase, ctx.userId, "superadmin");
   if (error || !allowed) { await logEvent({ type: "access_denied", actor: ctx.userId, result: "denied", objectKind: "settings", objectId: operation, detail: "Wymagana rola superadministratora" }); throw new Error("Tę operację może wykonać tylko superadministrator."); }
 }

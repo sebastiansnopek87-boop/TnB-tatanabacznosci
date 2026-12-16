@@ -89,8 +89,8 @@ describe("podcast SPA contract", () => {
     expect(edge).toContain("const protectedActions = new Set");
     expect(edge).toContain("if (protectedActions.has(input.action)) user = await requireAdmin(db, req)");
     expect(edge).toContain("getEpisodeMedia(db, req, input.data.id)");
-    expect(edge).toContain('_role: "premium"');
-    expect(edge).toContain('_role: "admin"');
+    expect(edge).toContain('roleCheck(db, user.id, "premium")');
+    expect(edge).toContain('roleCheck(db, user.id, "admin")');
     expect(edge).toContain("createSignedUrl");
     expect(existsSync(new URL("./podcast.functions.ts", import.meta.url))).toBe(false);
   });

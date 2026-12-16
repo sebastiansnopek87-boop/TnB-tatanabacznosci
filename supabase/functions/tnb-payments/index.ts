@@ -6,6 +6,7 @@ import { providerReferenceMatches } from "../_shared/payment-webhook.ts";
 import { isPaymentOperationsEnabled } from "../_shared/payment-activation.ts";
 import { DEFAULT_TEMPLATES, EVENT_MAP } from "./registry.ts";
 import { render, maskSensitive, stripSensitive, type Vars } from "./render.ts";
+import { roleCheck } from "../_shared/role-check.ts";
 
 const CORS = new Headers({
   ...sdkCorsHeaders,
@@ -61,10 +62,10 @@ async function requireRole(db: Db, req: Request, superadmin = false) {
   const { data, error } = await db.auth.getUser(token);
   if (error || !data.user) throw new HttpError(401, "Sesja wygasła. Zaloguj się ponownie.");
   const user = data.user;
-  const { data: admin, error: adminError } = await db.rpc("has_role", { _user_id: user.id, _role: "admin" });
+  const { data: admin, error: adminError } = await roleCheck(db, user.id, "admin");
   if (adminError || !admin) { await logEvent(db, { type: "access_denied", actor: user.id, result: "denied" }); throw new HttpError(403, "Brak uprawnień administratora."); }
   if (superadmin) {
-    const { data: allowed, error: roleError } = await db.rpc("has_role", { _user_id: user.id, _role: "superadmin" });
+    const { data: allowed, error: roleError } = await roleCheck(db, user.id, "superadmin");
     if (roleError || !allowed) { await logEvent(db, { type: "access_denied", actor: user.id, objectKind: "payment", result: "denied", detail: "Wymagana rola superadministratora" }); throw new HttpError(403, "Tę zmianę może wykonać tylko superadministrator."); }
   }
   return user;
@@ -236,7 +237,7 @@ const actions = z.discriminatedUnion("action", [
 async function listProviders(db: Db, userId: string) {
   const [{ data }, { data: superRole }] = await Promise.all([
     db.from("payment_providers").select("*").order("id"),
-    db.rpc("has_role", { _user_id: userId, _role: "superadmin" }),
+    roleCheck(db, userId, "superadmin"),
   ]);
   const baseUrl = Deno.env.get("SUPABASE_URL") || "";
   const rows = (data ?? []) as ProviderRow[];
