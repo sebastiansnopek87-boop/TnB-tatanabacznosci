@@ -438,3 +438,17 @@ Szczegóły, źródła danych i kroki wdrożenia: `docs/operations/prelaunch-sig
 - [ ] Sprawdzić wynik push CI po merge commicie `0c2670c`; w chwili aktualizacji workflow był w toku.
 - [ ] Ustalić staging/hosting CyberFolks i sposób autodeployu; obecny CI buduje artefakt, ale nie publikuje go na hosting.
 - Granice: brak zmian produkcyjnej bazy, Storage, sekretów, CORS, hostingu, migracji i wdrożeń Edge Functions.
+
+
+## Kontrola końcowa architektury SPA — 2026-12-16
+
+- [x] Potwierdzono w main: src/main.tsx uruchamia React przez createRoot, router jest dostarczany przez @tanstack/react-router, a vite.config.ts nie ładuje TanStack Start ani Nitro.
+- [x] Kontrole granicy SPA (check-spa-boundary.sh i check-legacy-runtime-isolation.sh) blokują legacy server functions, moduły .server/.functions, API routes i serwerowe referencje w src/; są wymagane w CI.
+- [x] bun.lock nie zawiera @tanstack/react-start; bun install --frozen-lockfile i pełny CI PASS, run 49864307378.
+- [x] public/.htaccess jest częścią dist/.htaccess; CI sprawdza fallback SPA, brakujące zasoby, reguły hostingu i pliki wskazane w index.html.
+- [ ] Hosting CyberFolks: brak potwierdzonego dostępu do katalogu docelowego, stagingu i mechanizmu wdrożenia. Repo publikuje artefakt Actions, nie wdraża go. Wymaga stagingu i weryfikacji na LiteSpeed przed produkcją.
+- [ ] Uwierzytelnione E2E user/admin: brak kompletu dedykowanych sekretów testowych; wyniki mocków i testów gościa nie potwierdzają rzeczywistych sesji/rol.
+- [ ] Supabase produkcja: poprawki części Edge Functions i migracje są w repo, ale nie są wdrożone. Przed aktywacją wymagają kontrolowanego okna, planu wycofania i osobnej zgody.
+- [ ] Płatności: pozostają ostatnim etapem; nie aktywować bramek przed zakończeniem testów i decyzją właściciela.
+- [ ] Przegląd otwartych PR: istnieją starsze PR-y dotyczące dokumentacji, hostingu i przedpremierowej listy. Przed scaleniem sprawdzić aktualność względem main i konflikty; nie scalać automatycznie.
+- Granica tej kontroli: odczyt repozytorium i aktualizacja dokumentacji. Bez deployu, zmian produkcyjnej bazy/Storage/RLS, sekretów, kont testowych, SMTP i bramek płatniczych.
