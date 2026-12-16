@@ -256,7 +256,7 @@ async function processReminders(s: Db, now = new Date()) {
     await s.from("consult_bookings").update({
       reminder_status: status, reminder_error: result.ok ? null : result.reason, reminder_at: now.toISOString()
     }).eq("id", booking.id).eq("status", "booked");
-    await logEvent(s, booking.id, result.ok ? "reminder_sent" : "reminder_skipped", result.ok ? null : result.reason);
+    await logEvent(s, booking.id, result.ok ? "reminder_sent" : "reminder_skipped", result.ok ? null : result.reason ?? null);
     if (result.ok) sent++; else skipped++;
   }
   return { checked: data?.length ?? 0, sent, skipped };
@@ -293,7 +293,7 @@ async function handle(s: Db, req: Request, raw: unknown) {
       await logEvent(s,b.id,"created",user?"Rezerwacja z konta użytkownika.":"Rezerwacja bez konta.",user?.id ?? null);
       const mail = await sendBookingMail(s,"confirmation",b);
       await s.from("consult_bookings").update({confirmation_status:mail.ok?"sent":"skipped",confirmation_error:mail.ok?null:mail.reason}).eq("id",b.id);
-      await logEvent(s,b.id,mail.ok?"confirmation_sent":"confirmation_skipped",mail.ok?null:mail.reason);
+      await logEvent(s,b.id,mail.ok?"confirmation_sent":"confirmation_skipped",mail.ok?null:mail.reason ?? null);
       await sendBookingMail(s,"admin_new",b);
       return { token:b.access_token };
     }
