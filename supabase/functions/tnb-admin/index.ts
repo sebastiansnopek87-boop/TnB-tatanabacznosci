@@ -262,6 +262,7 @@ async function listSubscribers(db: Db, input: z.infer<typeof subFilter>) {
     .select("id,first_name,email,status,source,consent_text,consent_version,consent_given_at,opt_in_method,confirmed_at,unsubscribed_at,subscribe_count,created_at,updated_at")
     .order("created_at", { ascending: false }).limit(5000);
   if (input.status !== "all") query = query.eq("status", input.status);
+  if (input.source !== "all") query = query.eq("source", input.source);
   if (input.q) query = query.ilike("email", "%" + input.q.replace(/[%,]/g, "") + "%");
   if (input.from) query = query.gte("created_at", input.from + "T00:00:00Z");
   if (input.to) query = query.lte("created_at", input.to + "T23:59:59.999Z");
