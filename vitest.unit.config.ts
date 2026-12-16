@@ -7,6 +7,7 @@ export default defineConfig({
     include: [
       "src/config/modules.test.ts",
       "src/lib/avatar-rules.test.ts",
+      "src/lib/avatar-api-contract.test.ts",
       "src/lib/consult.test.ts",
       "src/lib/consult-api.test.ts",
       "src/lib/orders-payments-api.test.ts",
