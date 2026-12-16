@@ -3,6 +3,7 @@ import type { User } from "@supabase/supabase-js";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
+import { CONNECTION_FAILED, isConnectionFailure } from "@/lib/api/sign-in";
 import { AuthNotice } from "@/components/auth/AuthShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -138,11 +139,17 @@ export function PasswordCard({ email }: { email: string }) {
     if (pw !== pw2) return setMsg({ tone: "error", text: "Hasła nie są identyczne." });
     setBusy(true);
     // Verify the current password with the existing sign-in mechanism before changing it.
-    const check = await supabase.auth.signInWithPassword({ email, password: cur });
-    if (check.error) { setBusy(false); return setMsg({ tone: "error", text: "Obecne hasło jest nieprawidłowe." }); }
+    const check = await supabase.auth.signInWithPassword({ email, password: cur })
+      .catch(() => ({ error: { name: "AuthRetryableFetchError", status: 0 } }));
+    if (check.error) {
+      setBusy(false);
+      // A failed connection is not a wrong password; an account created with Google or Apple has none to give.
+      return setMsg({ tone: "error", text: isConnectionFailure(check.error) ? CONNECTION_FAILED : "Obecne hasło jest nieprawidłowe. Konto założone przez Google lub Apple nie ma hasła — ustaw je przez „Nie pamiętasz hasła?” na stronie logowania." });
+    }
     const { error } = await supabase.auth.updateUser({ password: pw, current_password: cur } as never);
     setBusy(false);
     if (error) {
+      if (isConnectionFailure(error)) return setMsg({ tone: "error", text: CONNECTION_FAILED });
       const weak = /weak|pwned|leaked|known/i.test(error.message);
       return setMsg({ tone: "error", text: weak ? "To hasło jest zbyt słabe lub wyciekło w sieci. Wybierz inne." : "Nie udało się zmienić hasła. Spróbuj ponownie." });
     }

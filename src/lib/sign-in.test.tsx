@@ -9,7 +9,7 @@ vi.mock("@/integrations/supabase/client", () => ({ supabase: { auth: { signInWit
 
 import { Route as AuthenticatedRoute } from "@/routes/_authenticated/route";
 import {
-  WRONG_PASSWORD, isOwnAuthorizeUrl, oauthChannel, passwordLoginText, returnNotice, signInWithProvider, socialNotice,
+  CONNECTION_FAILED, WRONG_PASSWORD, isConnectionFailure, isOwnAuthorizeUrl, oauthChannel, passwordLoginText, returnNotice, signInWithProvider, socialNotice,
   type SocialDeps,
 } from "./api/sign-in";
 
@@ -235,6 +235,25 @@ describe("source contracts", () => {
     expect(auth).not.toMatch(/function loginError|function linkError/);
     expect(auth.match(/rpc\("has_role"/g)).toHaveLength(2);
     expect(auth).toContain("{!adminOnly && social}");
+  });
+
+  it.each([
+    [{ name: "AuthRetryableFetchError", status: 0 }, true], [{ status: 0 }, true], [{ status: 502 }, true],
+    [{ code: "invalid_credentials", status: 400 }, false], [{ code: "same_password", status: 422 }, false], [{}, false], [null, false],
+  ])("connection failure %j: %s", (error, yes) => expect(isConnectionFailure(error)).toBe(yes));
+
+  it.each(["src/components/account/AccountForms.tsx", "src/routes/reset-password.tsx"])("%s: a failed connection is reported as such, before any password or link verdict", (p) => {
+    const src = read(p);
+    expect(src).toContain("isConnectionFailure(");
+    expect(src).toContain("CONNECTION_FAILED");
+    expect(CONNECTION_FAILED).toContain("Nie udało się połączyć");
+  });
+
+  it("password change still verifies the current password and tells a Google/Apple account where to set one", () => {
+    const src = read("src/components/account/AccountForms.tsx");
+    expect(src).toContain("signInWithPassword({ email, password: cur })");
+    expect(src).toContain("current_password: cur");
+    expect(src).toContain("Konto założone przez Google lub Apple nie ma hasła");
   });
 
   it("the client is built from the one configured project — no second address or key in the sign-in code", () => {

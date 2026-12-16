@@ -65,6 +65,10 @@ dostawca jest włączony bez identyfikatora i sekretu klienta — to decyzja i c
 - `src/routes/auth.tsx` — korzysta z powyższego; komunikat po powrocie czytany raz przy starcie. Bez zmian:
   tryb „tylko administrator”, kontrola roli `has_role` (2 miejsca), brak przycisków Google/Apple w tym trybie,
   reguły ścieżki powrotu, rejestracja, odzyskiwanie hasła.
+- `src/components/account/AccountForms.tsx` (zmiana hasła w Moje TNB) i `src/routes/reset-password.tsx` — ta
+  sama reguła: brak połączenia z serwerem nie jest już zgłaszany jako „obecne hasło nieprawidłowe” ani
+  „link mógł wygasnąć”; formularz zmiany hasła mówi kontu założonemu przez Google/Apple, gdzie ustawić hasło.
+  Sprawdzanie obecnego hasła bez zmian.
 - `package.json`/`bun.lock` — `@lovable.dev/cloud-auth-js` 1.3.0 (ta sama biblioteka, której projekt używał
   do 2026-11-25).
 - Nie odtwarzano katalogu `src/integrations/lovable` (plik generowany przez platformę).
@@ -73,7 +77,7 @@ dostawca jest włączony bez identyfikatora i sekretu klienta — to decyzja i c
 
 | Kontrola | Rodzaj | Wynik |
 | --- | --- | --- |
-| `src/lib/sign-in.test.tsx` — 62 testy: wybór kanału, adres autoryzacji, kanał bezpośredni (przekierowanie / 400 / 5xx / sonda nieudana / cudzy adres / wyjątek), kanał pośrednika (przekierowanie / tokeny → sesja / odmowa sesji / brak tokenów / anulowanie / błąd ładowania), komunikaty hasła i powrotu, strażnik `/_authenticated`, kontrakty źródeł | MOCK | PASS |
+| `src/lib/sign-in.test.tsx` — 72 testy: wybór kanału, adres autoryzacji, kanał bezpośredni (przekierowanie / 400 / 5xx / sonda nieudana / cudzy adres / wyjątek), kanał pośrednika (przekierowanie / tokeny → sesja / odmowa sesji / brak tokenów / anulowanie / błąd ładowania), komunikaty hasła i powrotu, strażnik `/_authenticated`, kontrakty źródeł | MOCK | PASS |
 | Przeglądarka, `localhost`, backend podglądu: Google i Apple → odpowiedź 400 z serwera → komunikat na formularzu, strona nieopuszczona | REAL (backend podglądu) | PASS |
 | Przeglądarka: złe dane logowania (adres zmyślony) → komunikat z obiema drogami | REAL (backend podglądu) | PASS |
 | Przeglądarka: serwer logowania nieosiągalny → „Nie udało się połączyć…” | MOCK | PASS |
@@ -91,8 +95,9 @@ Pozostałe wyniki tego etapu (zestaw testów, typecheck, lint, build, kontrole S
    zalogowanym. Jeśli pojawi się komunikat „Nie udało się zalogować przez Google” — zgłosić; wtedy logowanie
    zarządzane wymaga ponownego włączenia w ustawieniach logowania Lovable Cloud (osobna zgoda).
 2. **Hasło do konta `sebastiansnopek87@gmail.com` w podglądzie:** konto nie ma hasła. Po zalogowaniu przez
-   Google można je ustawić w ustawieniach konta, albo użyć „Nie pamiętasz hasła?” (wymaga dostarczenia poczty
-   z backendu podglądu — nie sprawdzano, poczta pozostaje w trybie testowym).
+   Google **nie** da się go ustawić w ustawieniach konta — formularz zmiany hasła wymaga obecnego hasła i tak
+   zostaje (zmiana tej reguły to osobna decyzja). Jedyna droga to „Nie pamiętasz hasła?” (wymaga dostarczenia
+   poczty z backendu podglądu — nie sprawdzano, poczta pozostaje w trybie testowym).
 3. **Produkcja (zewnętrzny projekt Supabase):** w Authentication → Providers sprawdzić Google i Apple. Dostawca
    włączony bez Client ID i Client Secret daje dokładnie ten błąd. Albo uzupełnić dane z konsoli Google/Apple
    (adres zwrotny: `https://<ref projektu>.supabase.co/auth/v1/callback`) i dodać

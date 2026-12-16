@@ -407,8 +407,8 @@ Szczegóły, źródła danych i kroki wdrożenia: `docs/operations/prelaunch-sig
 
 - Przyczyna Google/Apple w podglądzie: od `8d76e13` strona pytała serwer logowania bezpośrednio, a backend Lovable Cloud obsługuje Google/Apple tylko przez pośrednika Lovable → `400 missing OAuth secret` i surowy JSON.
 - Przyczyna hasła: konto właściciela w backendzie podglądu ma tylko tożsamość Google, bez hasła (`invalid_credentials`, `user_repeated_signup` w dzienniku). To osobna sprawa, nie awaria logowania hasłem.
-- Zmiana: `src/lib/api/sign-in.ts` (kanał wg adresu strony, sprawdzenie dostawcy przed opuszczeniem strony, komunikaty), `src/routes/auth.tsx`; biblioteka `@lovable.dev/cloud-auth-js`.
-- Testy: `src/lib/sign-in.test.tsx` 62 (MOCK) PASS; przeglądarka 8 kontroli PASS (6 na backendzie podglądu, 2 MOCK).
+- Zmiana: `src/lib/api/sign-in.ts` (kanał wg adresu strony, sprawdzenie dostawcy przed opuszczeniem strony, komunikaty), `src/routes/auth.tsx`, te same komunikaty połączenia w zmianie hasła (`AccountForms.tsx`) i `reset-password.tsx`; biblioteka `@lovable.dev/cloud-auth-js`.
+- Testy: `src/lib/sign-in.test.tsx` 72 (MOCK) PASS; przeglądarka 8 kontroli PASS (6 na backendzie podglądu, 2 MOCK).
 - NIE SPRAWDZONO: Google/Apple przez pośrednika na adresie podglądu, logowanie prawdziwym kontem, produkcja. Niczego nie wdrożono.
 - Do decyzji właściciela: konfiguracja Google/Apple w projekcie produkcyjnym; Google/Apple w trybie przedpremierowym dla administratora bez hasła.
 - Szczegóły: `docs/operations/sign-in-outage-2026-12-16.md`.

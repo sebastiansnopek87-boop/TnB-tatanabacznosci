@@ -2,6 +2,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { CONNECTION_FAILED, isConnectionFailure } from "@/lib/api/sign-in";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -52,6 +53,7 @@ function ResetPage() {
     const { error } = await supabase.auth.updateUser({ password: pw });
     setBusy(false);
     if (error) {
+      if (isConnectionFailure(error)) return setErr(CONNECTION_FAILED);
       if (error.code === "same_password") return setErr("Nowe hasło musi różnić się od poprzedniego.");
       if (error.code === "weak_password") return setErr("Hasło jest zbyt słabe. Wybierz dłuższe lub mniej przewidywalne.");
       return setErr("Nie udało się ustawić hasła. Link mógł wygasnąć — poproś o nowy.");

@@ -113,6 +113,14 @@ export function socialNotice(result: SocialResult, provider: SocialProvider): No
 
 type AuthErrorLike = { code?: string | undefined; status?: number | undefined; name?: string | undefined } | null | undefined;
 
+export const CONNECTION_FAILED = "Nie udało się połączyć z serwerem logowania. Sprawdź połączenie i spróbuj ponownie.";
+
+/** The auth server was not reached or failed — says nothing about the password or the link. */
+export function isConnectionFailure(error: AuthErrorLike): boolean {
+  const status = error?.status;
+  return error?.name === "AuthRetryableFetchError" || status === 0 || (typeof status === "number" && status >= 500);
+}
+
 /** A wrong password and a server that cannot be reached are different messages. */
 export function passwordLoginText(error: AuthErrorLike): string {
   switch (error?.code) {
@@ -123,9 +131,7 @@ export function passwordLoginText(error: AuthErrorLike): string {
     case "invalid_credentials": return WRONG_PASSWORD;
   }
   const status = error?.status;
-  if (error?.name === "AuthRetryableFetchError" || status === 0 || (typeof status === "number" && status >= 500)) {
-    return "Nie udało się połączyć z serwerem logowania. Sprawdź połączenie i spróbuj ponownie.";
-  }
+  if (isConnectionFailure(error)) return CONNECTION_FAILED;
   if (status === 429) return "Zbyt wiele prób logowania. Odczekaj chwilę i spróbuj ponownie.";
   if (status === 400 || status === 401 || status === 422) return WRONG_PASSWORD;
   return "Nie udało się zalogować. Spróbuj ponownie.";
