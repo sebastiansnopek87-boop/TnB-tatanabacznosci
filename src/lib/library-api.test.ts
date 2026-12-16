@@ -244,7 +244,7 @@ describe("library browser column privileges", () => {
 
   it("revokes table-wide reads while retaining only the public catalogue columns", () => {
     expect(migration).toContain("REVOKE SELECT ON TABLE public.library_items FROM anon, authenticated");
-    expect(migration).toContain("payment_product_id");
+    expect(migration).not.toMatch(/GRANT SELECT\\s*\\([^)]*payment_product_id[^)]*\\)\\s*ON public\\.library_items/);
     expect(migration).toContain("price_amount");
     expect(migration).toContain("free_delivery");
     expect(migration).toContain("reader_value");
