@@ -160,6 +160,7 @@ async function dispatchNewsletter(s: Db, input: { to: string | null; vars: Vars;
     s.from("notification_rules").select("enabled").eq("event_key", "newsletter_article").maybeSingle()
   ]);
   void settings;
+  const mode = input.forceTest ? "test" : input.mode;
   const key = "newsletter_article";
   const base = { kind: key, related_id: input.relatedId, template_key: key, idempotency_key: input.idempotencyKey };
   const insert = async (row: Record<string, unknown>) => {
@@ -324,7 +325,7 @@ async function handle(s: Db, req: Request, raw: unknown) {
     if (!newsletter || newsletter.status === "none") throw new HttpError(409, "Najpierw przygotuj newsletter.");
     const result = await dispatchNewsletter(s, {
       to, forceTest: true, vars: newsletterVars(article, newsletter, SITE + "/newsletter/wypisz"),
-      idempotencyKey: "nl-test:" + article.id + ":" + crypto.randomUUID(), relatedId: article.id
+      idempotencyKey: "nl-test:" + article.id + ":" + crypto.randomUUID(), relatedId: article.id, mode: "test"
     });
     if (["prepared", "failed"].includes(newsletter.status) && (result.status === "sent" || result.status === "simulated")) {
       await s.from("article_newsletters").update({
