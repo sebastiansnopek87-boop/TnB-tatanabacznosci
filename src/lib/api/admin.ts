@@ -4,7 +4,7 @@ import type { HistoryEvent, ReadState } from "@/lib/control-center";
 import { roleGranted, type AdminStatus } from "@/lib/access";
 
 type MessageFilter = { status?: "all" | "new" | "read" | "archived" | "inbox"; q?: string; sort?: "desc" | "asc" };
-type SubscriberFilter = { status?: "all" | "pending" | "active" | "unsubscribed"; q?: string; from?: string; to?: string };
+type SubscriberFilter = { status?: "all" | "pending" | "active" | "unsubscribed"; source?: "all" | "prelaunch" | "homepage"; q?: string; from?: string; to?: string };
 type LogFilter = { kind?: string; status?: "all" | "pending" | "sending" | "sent" | "delivered" | "failed" | "cancelled" | "skipped" | "suppressed" | "simulated" };
 type EventFilter = { from?: string; to?: string; category?: string; actor?: string; result?: "" | "ok" | "failed" | "denied"; typeIn?: string[]; q?: string; page?: number };
 type EmailSettings = {
