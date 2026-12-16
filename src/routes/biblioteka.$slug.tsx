@@ -95,7 +95,13 @@ function ItemPage() {
                 </section>
               ))}
 
-              {!content ? (
+              {!content && it.access === "public" && it.free_delivery !== "direct" && !preview ? (
+                <div className="mt-10 border border-gold/50 bg-surface-deep p-6 sm:p-8">
+                  <p className="eyebrow text-gold">Bezpłatny materiał PDF</p>
+                  <p className="mt-3 text-[0.95rem] leading-[1.75] text-foreground/85">{it.free_delivery === "email" ? "Podaj imię, nazwisko i adres e-mail — wyślemy Ci link do pobrania." : "Podaj imię, nazwisko i adres e-mail, a od razu pobierzesz plik."}</p>
+                  <FreeMaterialPanel slug={it.slug} mode={it.free_delivery as "form_download" | "email"} />
+                </div>
+              ) : !content ? (
                 <div className="mt-10 border border-gold/50 bg-surface-deep p-6 sm:p-8">
                   {it.access === "premium" ? (<>
                     <p className="eyebrow text-gold">Materiał premium</p>
