@@ -46,7 +46,7 @@ const GROUPS: Array<{ title: string; items: NavItem[] }> = [
   ] },
   { title: "Komunikacja i sprzedaż", items: [
     { to: "/admin/wiadomosci", label: "Wiadomości kontaktowe" },
-    { to: "/admin/subskrybenci", label: "Newsletter" },
+    { to: "/admin/subskrybenci", label: "Zapisy na otwarcie / Newsletter" },
     { to: "/admin/ustawienia-email", label: "Powiadomienia" },
     { to: "/admin/szablony", label: "Szablony wiadomości" },
     { to: "/admin/zdarzenia", label: "Zdarzenia i reguły" },
