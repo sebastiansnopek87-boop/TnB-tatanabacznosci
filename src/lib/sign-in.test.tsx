@@ -8,6 +8,7 @@ const { signInWithOAuth, setSession, getUser } = vi.hoisted(() => ({ signInWithO
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { auth: { signInWithOAuth, setSession, getUser } } }));
 
 import { Route as AuthenticatedRoute } from "@/routes/_authenticated/route";
+import { isAdminOnlyEntry } from "@/lib/access";
 import {
   CONNECTION_FAILED, WRONG_PASSWORD, isConnectionFailure, isOwnAuthorizeUrl, oauthChannel, passwordLoginText, returnNotice, signInWithProvider, socialNotice,
   type SocialDeps,
@@ -31,6 +32,16 @@ beforeEach(() => {
   signInWithOAuth.mockReset(); setSession.mockReset(); getUser.mockReset();
   signInWithOAuth.mockResolvedValue({ data: { url: AUTHORIZE }, error: null });
   setSession.mockResolvedValue({ error: null });
+});
+
+describe("login mode selection", () => {
+  it("only confirmed maintenance or an explicit admin entry restricts login to administrators", () => {
+    expect(isAdminOnlyEntry({ explicitAdmin: false, maintenanceEnabled: true })).toBe(true);
+    expect(isAdminOnlyEntry({ explicitAdmin: true, maintenanceEnabled: false })).toBe(true);
+    expect(isAdminOnlyEntry({ explicitAdmin: false, maintenanceEnabled: false })).toBe(false);
+    expect(isAdminOnlyEntry({ explicitAdmin: false, maintenanceEnabled: undefined })).toBe(false);
+    expect(isAdminOnlyEntry({ explicitAdmin: false, maintenanceEnabled: null })).toBe(false);
+  });
 });
 
 describe("Google/Apple channel", () => {
@@ -235,6 +246,8 @@ describe("source contracts", () => {
     expect(auth).not.toMatch(/function loginError|function linkError/);
     expect(auth.match(/rpc\("has_role"/g)).toHaveLength(2);
     expect(auth).toContain("{!adminOnly && social}");
+    expect(auth).not.toContain("|| settingsError");
+    expect(auth).toContain("isAdminOnlyEntry({ explicitAdmin: search.admin === true, maintenanceEnabled: publicSettings?.maintenance_enabled })");
   });
 
   it.each([

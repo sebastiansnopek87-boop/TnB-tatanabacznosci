@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { AuthNotice, AuthShell, readAuthUrlParams } from "@/components/auth/AuthShell";
 import { usePlatformSettings } from "@/hooks/use-platform-settings";
-import { afterSignIn, roleGranted, safeReturn } from "@/lib/access";
+import { afterSignIn, isAdminOnlyEntry, roleGranted, safeReturn } from "@/lib/access";
 import { passwordLoginText, returnNotice, signInWithProvider, socialNotice, type Notice, type SocialProvider } from "@/lib/api/sign-in";
 
 export const Route = createFileRoute("/auth")({
@@ -42,10 +42,10 @@ const emailSchema = z.string().trim().email();
 function AuthPage() {
   const navigate = useNavigate();
   const search = Route.useSearch();
-  const { data: publicSettings, isLoading: settingsLoading, isError: settingsError } = usePlatformSettings();
-  // While prelaunch is active, only an account with the admin role may use this entry point.
-  // Fail closed if public platform settings cannot be loaded.
-  const adminOnly = search.admin === true || publicSettings?.maintenance_enabled === true || settingsError;
+  const { data: publicSettings, isLoading: settingsLoading } = usePlatformSettings();
+  // Restrict the entry only when maintenance is positively confirmed or the admin route was requested.
+  // A public-settings outage must not silently convert every user login into an admin-only login.
+  const adminOnly = isAdminOnlyEntry({ explicitAdmin: search.admin === true, maintenanceEnabled: publicSettings?.maintenance_enabled });
   const [mode, setMode] = useState<Mode>(adminOnly ? "login" : search.tryb === "rejestracja" ? "register" : "login");
   const [password2, setPassword2] = useState("");
   const [email, setEmail] = useState("");

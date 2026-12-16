@@ -192,9 +192,10 @@ async function getPlatformSettings(ctx: Context) {
 
 async function updatePlatformSettings(ctx: Context, settings: z.infer<typeof platformSchema>) {
   await requireSuperadmin(ctx, "platform_settings");
-  const { data: previous, error: previousError } = await ctx.supabaseAdmin.from("platform_settings")
+  const { data: previousData, error: previousError } = await ctx.supabaseAdmin.from("platform_settings")
     .select(PUBLIC_COLS + ", " + BILLING_COLS).eq("id", 1).maybeSingle();
-  if (previousError || !previous) throw new ApiError("Nie udało się pobrać poprzednich ustawień.", 500, "settings_read_failed");
+  if (previousError || !previousData) throw new ApiError("Nie udało się pobrać poprzednich ustawień.", 500, "settings_read_failed");
+  const previous = previousData as unknown as Record<string, unknown> & { maintenance_enabled: boolean };
 
   const { error } = await ctx.supabaseAdmin.from("platform_settings")
     .update({ ...settings, updated_at: new Date().toISOString(), updated_by: ctx.userId }).eq("id", 1);
@@ -203,7 +204,7 @@ async function updatePlatformSettings(ctx: Context, settings: z.infer<typeof pla
     throw new ApiError("Nie udało się zapisać ustawień.", 500, "settings_update_failed");
   }
 
-  const changed = Object.keys(settings).filter((key) => previous[key] !== settings[key]);
+  const changed = (Object.keys(settings) as Array<keyof typeof settings>).filter((key) => previous[String(key)] !== settings[key]);
   await logEvent(ctx, { type: "settings_update", objectKind: "settings", objectId: "platform", detail: changed.length ? "Zmienione pola: " + changed.join(", ") : "Bez zmian" });
   if (previous.maintenance_enabled !== settings.maintenance_enabled) {
     await logEvent(ctx, { type: settings.maintenance_enabled ? "maintenance_on" : "maintenance_off", objectKind: "settings", objectId: "maintenance" });

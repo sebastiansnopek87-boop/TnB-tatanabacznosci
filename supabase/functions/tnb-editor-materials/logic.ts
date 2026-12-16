@@ -53,7 +53,8 @@ async function loadDoc(db: SupabaseClient, table: string, id: string): Promise<O
   if (table === "library_items") {
     const { data: r } = await db.from("library_items").select("id,title,summary,status,library_item_content(body)").eq("id", id).maybeSingle();
     if (!r || r.status === "archived") return null;
-    const c = r.library_item_content; const body = (Array.isArray(c) ? c[0]?.body : c?.body) ?? "";
+    const c = r.library_item_content as unknown as { body?: string | null } | Array<{ body?: string | null }> | null;
+    const body = (Array.isArray(c) ? c[0]?.body : c?.body) ?? "";
     const text = ai.plainText(`${r.summary}\n${body}`);
     return { id, table, title: r.title, kind: "Biblioteka TNB", url: null, status: r.status === "published" ? "opublikowany" : "szkic", total: text.length, text };
   }
@@ -393,8 +394,13 @@ export const listMaterials = createServerFn({ method: "GET" }).middleware([requi
     const set = new Set((pub ?? []).map((x) => x.id));
     for (const r of rows) if (r.handoff_kind === k && set.has(r.handoff_id)) { r.status = "published"; await db.from("ai_materials").update({ status: "published" }).eq("id", r.id); }
   }
-  return rows.map((r) => ({ ...r, sourceCount: Array.isArray(r.sources) ? r.sources.filter((s) => s.usage !== "skipped").length : 0, sources: undefined, meta: undefined,
-    notes: (r.meta?.notes ?? []).length, imagesPending: (r.meta?.images ?? []).filter((x) => x.status !== "accepted").length }));
+  return rows.map((r) => {
+    const sources = (Array.isArray(r.sources) ? r.sources : []) as SourceUse[];
+    const meta = (r.meta ?? {}) as ArticleMeta;
+    const images = (meta.images ?? []) as MaterialImage[];
+    return { ...r, sourceCount: sources.filter((source) => source.usage !== "skipped").length, sources: undefined, meta: undefined,
+      notes: (meta.notes ?? []).length, imagesPending: images.filter((image) => image.status !== "accepted").length };
+  });
 });
 
 export const getMaterial = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
@@ -588,18 +594,19 @@ export const approveAndHandoff = createServerFn({ method: "POST" }).middleware([
         category, cover: cover?.file ?? null, cover_alt: (cover?.alt ?? "").slice(0, 200), reading_minutes: Math.max(1, Math.round(words / 200)),
         seo_title: (meta.meta_title ?? "").slice(0, 70), seo_description: (meta.meta_description ?? "").slice(0, 170), reflection_question: (meta.reflection_question ?? "").slice(0, 400),
         author_name: data.author, created_by: c.userId }).select("id").single();
-      if (!res.error) {
+      if (!res.error && res.data) {
+        const articleId = res.data.id;
         // Images: copy from the material folder into the article's own folder (independent copies).
         for (const img of images) {
-          const { error: ce } = await supabaseAdmin.storage.from(BUCKET).copy(`ai/${m.id}/${img.file}`, `${res.data.id}/${img.file}`);
-          if (ce) { await supabaseAdmin.from("articles").delete().eq("id", res.data.id); await supabaseAdmin.storage.from(BUCKET).remove(copied.map((f) => `${res.data.id}/${f}`));
+          const { error: ce } = await supabaseAdmin.storage.from(BUCKET).copy(`ai/${m.id}/${img.file}`, `${articleId}/${img.file}`);
+          if (ce) { await supabaseAdmin.from("articles").delete().eq("id", articleId); await supabaseAdmin.storage.from(BUCKET).remove(copied.map((f) => `${articleId}/${f}`));
             await logEvent({ type: "ai_material_handoff", actor: c.userId, objectKind: "ai_material", objectId: m.id, result: "failed", detail: ce.message });
             return fail(new Error(`Nie udało się skopiować obrazu — nic nie przekazano: ${ce.message}`)); }
           copied.push(img.file!);
         }
         const { data: last } = await db.from("ai_material_versions").select("n").eq("material_id", m.id).order("n", { ascending: false }).limit(1).maybeSingle();
-        const { error: oe } = await supabaseAdmin.from("article_ai_origin").insert({ article_id: res.data.id, material_id: m.id, version_n: (last?.n ?? 0) + 1,
-          sources: (m.sources ?? []).filter((s) => s.usage !== "skipped").map((s) => ({ title: s.title, kind: s.kind, usage: s.usage, url: s.url })), tags: meta.tags ?? [], cta: meta.cta ?? "", created_by: c.userId });
+        const { error: oe } = await supabaseAdmin.from("article_ai_origin").insert({ article_id: articleId, material_id: m.id, version_n: (last?.n ?? 0) + 1,
+          sources: ((m.sources ?? []) as SourceUse[]).filter((source) => source.usage !== "skipped").map((source) => ({ title: source.title, kind: source.kind, usage: source.usage, url: source.url })), tags: meta.tags ?? [], cta: meta.cta ?? "", created_by: c.userId });
         if (oe) console.error("article_ai_origin insert failed", oe.message);
       }
     } else {
@@ -607,7 +614,11 @@ export const approveAndHandoff = createServerFn({ method: "POST" }).middleware([
       res = await db.from("podcast_episodes").insert({ title: m.title.slice(0, 200), slug: `${slugify(m.title)}-${rid().slice(0, 4)}`, subtitle: (m.subtitle || "").slice(0, 300), summary: (m.subtitle || "").slice(0, 600),
         description: (secs[0]?.body ?? "").slice(0, 20000), script: md.slice(0, 100000), category: "ojcostwo", access: "public", status: "draft", published_at: null }).select("id").single();
     }
-    if (res.error) { await logEvent({ type: "ai_material_handoff", actor: c.userId, objectKind: "ai_material", objectId: data.id, result: "failed", detail: res.error.message }); return fail(new Error(`Nie udało się utworzyć szkicu: ${res.error.message}`)); }
+    if (res.error || !res.data) {
+      const message = res.error?.message ?? "Brak identyfikatora utworzonego szkicu.";
+      await logEvent({ type: "ai_material_handoff", actor: c.userId, objectKind: "ai_material", objectId: data.id, result: "failed", detail: message });
+      return fail(new Error(`Nie udało się utworzyć szkicu: ${message}`));
+    }
     // 3. Final approved version, then mark as handed off.
     await db.from("ai_materials").update({ status: "ready", handoff_kind: target, handoff_id: res.data.id, handoff_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq("id", data.id);
     await snapshot(db, data.id, "human", c.userId, `Zatwierdzono i przekazano do modułu ${target === "article" ? "Artykuły" : "Głos TNB"} (autor: ${data.author})`);

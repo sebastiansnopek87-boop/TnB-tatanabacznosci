@@ -109,7 +109,7 @@ async function buildCorpus(s: Db, scopes: Scope[], period: { from?: string | nul
   if (scopes.includes("library")) {
     const { data } = await s.from("library_items").select("id,title,summary,kind,status,published_at,created_at,library_item_content(body)").neq("status", "archived").order("created_at", { ascending: false }).limit(80);
     for (const row of data ?? []) {
-      const relation = row.library_item_content;
+      const relation = row.library_item_content as { body: string } | { body: string }[] | null;
       const body = (Array.isArray(relation) ? relation[0]?.body : relation?.body) ?? "";
       push({ kind: "biblioteka (" + (row.status === "published" ? "opublikowany" : "szkic") + ")", id: row.id, title: row.title, date: row.published_at ?? row.created_at, text: plain((row.summary ?? "") + " " + body).slice(0, 3000) });
     }
@@ -240,9 +240,12 @@ async function handle(s: Db, actor: Actor, input: z.infer<typeof RequestSchema>)
     }
     case "addWebSource": {
       const extracted = await extractWeb(input.data.url);
-      const row = extracted.ok
-        ? { kind: "web", url: input.data.url, admin_comment: input.data.comment, title: extracted.title, author: extracted.author, published_on: extracted.date, content: extracted.text, fetch_status: "ok" }
-        : { kind: "web", url: input.data.url, admin_comment: input.data.comment, title: "", fetch_status: "failed", fetch_error: extracted.error };
+      const row: {
+        kind: "web"; url: string; admin_comment: string; title: string; author: string | null;
+        published_on: string | null; content: string; fetch_status: "ok" | "failed"; fetch_error: string | null;
+      } = extracted.ok
+        ? { kind: "web", url: input.data.url, admin_comment: input.data.comment, title: extracted.title, author: extracted.author, published_on: extracted.date, content: extracted.text, fetch_status: "ok", fetch_error: null }
+        : { kind: "web", url: input.data.url, admin_comment: input.data.comment, title: "", author: null, published_on: null, content: "", fetch_status: "failed", fetch_error: extracted.error };
       const { data, error } = await s.from("ai_sources").insert(row).select("id").single();
       if (error) return fail(new Error(error.message));
       await logEvent(s, { type: "ai_source_added", actor: actor.id, objectKind: "ai_source", objectId: data.id, result: extracted.ok ? "ok" : "failed", detail: extracted.ok ? input.data.url : extracted.error });

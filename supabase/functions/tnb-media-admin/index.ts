@@ -1,9 +1,9 @@
-import { createClient } from "npm:@supabase/supabase-js@2.117.2";
+import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.117.2";
 import { corsHeaders as supabaseCorsHeaders } from "npm:@supabase/supabase-js@2.117.2/cors";
 import { z } from "npm:zod@3.25.76";
 
 type Bucket = "library-files" | "podcast-files" | "meeting-images" | "page-images" | "media";
-type Context = { supabase: any; supabaseAdmin: any; userId: string };
+type Context = { supabase: SupabaseClient; supabaseAdmin: SupabaseClient; userId: string };
 type Usage = { module: string; label: string; title: string; status: string; published: boolean };
 type MediaObject = { bucket_id: Bucket; name: string; created_at: string; size: number; mimetype: string };
 
@@ -230,9 +230,12 @@ async function buildUsage(ctx: Context): Promise<Map<string, Usage[]>> {
     if (!key) return;
     map.set(key, [...(map.get(key) ?? []), usage]);
   };
-  const items = new Map((li.data ?? []).map((row: any) => [row.id, row]));
+  const libraryRows = (li.data ?? []) as Array<{ id: string; title: string; status: string; cover_url: string | null }>;
+  const items = new Map<string, { title: string; status: string }>(
+    libraryRows.map((row) => [row.id, { title: row.title, status: row.status }] as const),
+  );
 
-  for (const row of li.data ?? []) {
+  for (const row of libraryRows) {
     add(
       row.cover_url && "library-files/" + row.cover_url,
       {
