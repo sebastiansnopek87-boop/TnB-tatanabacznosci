@@ -13,7 +13,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 export const Route = createFileRoute("/_authenticated/admin/subskrybenci")({ component: Subscribers });
 
 type St = "all" | "pending" | "active" | "unsubscribed";
-type Filters = { status: St; q: string; from: string; to: string };
+type Source = "all" | "prelaunch" | "homepage";
+type Filters = { status: St; source: Source; q: string; from: string; to: string };
 
 function csvCell(v: unknown) {
   const s = v == null ? "" : String(v);
@@ -23,7 +24,7 @@ function csvCell(v: unknown) {
 
 function Subscribers() {
   const list = listSubscribers;
-  const [draft, setDraft] = useState<Filters>({ status: "all", q: "", from: "", to: "" });
+  const [draft, setDraft] = useState<Filters>({ status: "all", source: "all", q: "", from: "", to: "" });
   const [f, setF] = useState<Filters>(draft);
   const [openId, setOpenId] = useState<string | null>(null);
   const { data, isLoading, error } = useQuery({ queryKey: ["admin-subs", f], queryFn: () => list({ data: f }) });
@@ -45,7 +46,8 @@ function Subscribers() {
 
   return (
     <div>
-      <h1 className="font-display text-3xl font-semibold uppercase">Subskrybenci newslettera</h1>
+      <h1 className="font-display text-3xl font-semibold uppercase">Zapisy na otwarcie i newsletter</h1>
+      <p className="mt-2 max-w-2xl text-sm text-muted-foreground">Tutaj znajdziesz adresy zapisane na stronie przedpremierowej oraz pozostałe zapisy newslettera. Wcześniejsze zgłoszenia mogły zostać zapisane ze źródłem „homepage”, ponieważ formularz nie rozróżniał wcześniej przedpremiery.</p>
       {counts.data && (
         <p className="mt-3 text-sm text-muted-foreground">
           Łącznie w bazie: {counts.data.active + counts.data.pending + counts.data.unsub} · Aktywni: <span className="text-gold">{counts.data.active}</span> · Oczekujący: {counts.data.pending} · Wypisani: {counts.data.unsub}
@@ -63,6 +65,16 @@ function Subscribers() {
             </SelectContent>
           </Select>
         </div>
+        <div className="space-y-1"><Label>Źródło zapisu</Label>
+          <Select value={draft.source} onValueChange={(v) => setDraft({ ...draft, source: v as Source })}>
+            <SelectTrigger className="w-48" aria-label="Źródło zapisu"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Wszystkie źródła</SelectItem>
+              <SelectItem value="prelaunch">Strona przedpremierowa</SelectItem>
+              <SelectItem value="homepage">Pozostałe / strona główna</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
         <div className="space-y-1"><Label htmlFor="sq">E-mail</Label><Input id="sq" value={draft.q} onChange={(e) => setDraft({ ...draft, q: e.target.value })} className="w-56" /></div>
         <div className="space-y-1"><Label htmlFor="sf">Zapis od</Label><Input id="sf" type="date" value={draft.from} onChange={(e) => setDraft({ ...draft, from: e.target.value })} /></div>
         <div className="space-y-1"><Label htmlFor="st">Zapis do</Label><Input id="st" type="date" value={draft.to} onChange={(e) => setDraft({ ...draft, to: e.target.value })} /></div>
@@ -73,15 +85,16 @@ function Subscribers() {
       <div className="mt-6 overflow-x-auto border border-border/60">
         <table className="w-full text-sm">
           <thead className="text-left text-muted-foreground"><tr className="border-b border-border/60">
-            <th className="p-3">Imię</th><th className="p-3">E-mail</th><th className="p-3">Status</th><th className="p-3">Zapis</th><th className="p-3">Potwierdzenie</th><th className="p-3"></th>
+            <th className="p-3">Imię</th><th className="p-3">E-mail</th><th className="p-3">Źródło</th><th className="p-3">Status</th><th className="p-3">Zapis</th><th className="p-3">Potwierdzenie</th><th className="p-3"></th>
           </tr></thead>
           <tbody>
-            {isLoading && <tr><td className="p-3 text-muted-foreground" colSpan={6}>Ładowanie…</td></tr>}
-            {data?.length === 0 && <tr><td className="p-3 text-muted-foreground" colSpan={5}>Brak subskrybentów dla wybranych filtrów.</td></tr>}
+            {isLoading && <tr><td className="p-3 text-muted-foreground" colSpan={7}>Ładowanie…</td></tr>}
+            {data?.length === 0 && <tr><td className="p-3 text-muted-foreground" colSpan={7}>Brak zapisów dla wybranych filtrów.</td></tr>}
             {data?.map((r) => (
               <tr key={r.id} className="border-b border-border/40">
                 <td className="p-3">{r.first_name || "—"}</td>
                 <td className="p-3">{r.email}</td>
+                <td className="p-3">{r.source === "prelaunch" ? "Przedpremiera" : "Newsletter / strona"}</td>
                 <td className="p-3"><Badge variant={r.status === "active" ? "default" : "outline"}>{SUB_STATUS[r.status]}</Badge></td>
                 <td className="p-3">{fmtDate(r.created_at)}</td>
                 <td className="p-3">{fmtDate(r.confirmed_at)}</td>
