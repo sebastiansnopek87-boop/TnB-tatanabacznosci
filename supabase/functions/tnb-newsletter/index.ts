@@ -21,6 +21,7 @@ const subscribeSchema = z.object({
   consent: z.boolean().refine((value) => value, "Zaznacz zgodę na otrzymywanie newslettera"),
   website: z.string().max(0).optional().default(""),
   elapsedMs: z.number().int().nonnegative(),
+  source: z.enum(["homepage", "prelaunch"]).default("homepage"),
 });
 const unsubscribeSchema = z.union([
   z.object({ token: z.string().uuid() }),
@@ -143,7 +144,7 @@ async function subscribe(db: Db, req: Request, data: z.infer<typeof subscribeSch
     id = existing.id;
   } else {
     const { data: row, error } = await db.from("newsletter_subscribers").insert({
-      ...consent, first_name: data.first_name || null, email: data.email, status, source: "homepage", confirmed_at: double ? null : now,
+      ...consent, first_name: data.first_name || null, email: data.email, status, source: data.source, confirmed_at: double ? null : now,
       confirm_token: confirmToken,
     }).select("id").single();
     if (error || !row) { console.error("newsletter insert", error?.message); throw new Error("Nie udało się zapisać adresu."); }
