@@ -1,5 +1,7 @@
 # Roadmap
 
+- [x] Zapisy przedpremierowe — ustalono istniejący zapis do `newsletter_subscribers` i istniejący widok `/admin/subskrybenci`; dodano jawne źródło `prelaunch`, filtrowanie i opis w panelu. Zmiany kodu/testu w `fix/prelaunch-signups-admin`; CI oczekuje na PR. Historyczne rekordy mają źródło `homepage` i pozostają widoczne przy filtrze „Wszystkie źródła”. Produkcyjna baza i Edge Functions nie były zmieniane; wdrożenie i test produkcyjny pozostają wymagane. Raport: `docs/operations/prelaunch-signups-admin-2026-12-16.md`.
+
 - [x] Ustawienia platformy — dodano test kontraktu React SPA ↔ `tnb-platform` dla wszystkich 6 akcji, sesji Bearer, błędów 403/pustej odpowiedzi, publicznych odczytów i allowlisty danych. Test włączony do CI; bez zmian w backendzie i bazie.
 
 - [x] Panel administratora: pięć grup menu i czytelne karty; 25 linków klikniętych, 5 grup zwijanych/rozwijanych, 10 statystyk identycznych przed/po, aktywna pozycja i widoki 1280/1207/768/390/320 px PASS; 19 testów Centrum kontroli + 40 stron PASS, build OK i brak błędów JS. Gość przekierowany do logowania; innych ról nie testowano na osobnych sesjach. Bez zmian bazy/uprawnień/CMS/strony publicznej i publikacji.
