@@ -34,16 +34,33 @@ Jeśli po wdrożeniu komunikat pozostanie, następny do sprawdzenia jest brak wi
 
 - Nowy `supabase/functions/_shared/role-check.ts`: `roleCheck(db, userId, role)` czyta wiersz `user_roles` konta **zweryfikowanego z tokenu** (ten sam sposób co w `tnb-articles`, `tnb-pages`, `tnb-templates`). Zwraca `{ data, error }` jak dawne wywołanie, więc obsługa w miejscach użycia się nie zmienia.
 - Odmowa przy: błędzie odczytu, wyjątku, odpowiedzi o złym kształcie, wierszu wskazującym inne konto lub inną rolę, błędnym identyfikatorze, nieznanej roli.
+- `tnb-admin`: zmiana statusu wpisu społeczności tokenem zweryfikowanego admina (wymaga klucza publicznego w środowisku funkcji, jak w `tnb-library-admin`; bez niego odmowa 503, nigdy cichy sukces).
 - 16 funkcji: 27 wywołań `…rpc("has_role", …)` na połączeniu serwisowym zastąpione `roleCheck(…)`.
 - Bez zmian: model ról (superadmin nadal wymaga także roli admin), komunikaty, kody 401/403, kolejność kontroli, definicja `has_role`, polityki, klient przeglądarki. Klucz serwisowy nie trafia do przeglądarki.
+
+### Przegląd pozostałych miejsc tej samej reguły (odczyt kodu)
+
+Reguła: konto, którego rolę potwierdzono, ma być rozpoznane wszędzie tam, gdzie decyduje serwer — także gdy pyta połączeniem bez tokenu użytkownika.
+
+| Miejsce | Stan |
+| --- | --- |
+| 16 funkcji z `rpc("has_role")` na połączeniu serwisowym | naprawione (`roleCheck`) |
+| `tnb-brand`, `tnb-media-admin`, `tnb-platform`, `tnb-users` | zgodne: pytają tokenem użytkownika, zawsze o konto wykonującego |
+| `tnb-articles`, `tnb-pages`, `tnb-templates` | zgodne: czytają `user_roles` |
+| Wyzwalacz `article_comment_guard` | zgodny: rozpoznaje połączenie serwisowe |
+| Wyzwalacz `community_set_author` + `tnb-admin` „ukryj/przywróć wpis” | **naruszało regułę**: zmiana statusu szła połączeniem serwisowym, wyzwalacz bez `auth.uid()` po cichu przywracał stary status, a funkcja i dziennik zgłaszały sukces. Naprawione w funkcji: zmiana statusu idzie tokenem zweryfikowanego admina (polityka „Admins moderate posts” + wyzwalacz ją przyjmują), a zwrócony status jest sprawdzany; brak zmiany = błąd, nie sukces. Wyzwalacza i bazy nie zmieniano. |
+| `library_can_read` w `tnb-library-admin` | zgodne: wywoływane tokenem czytelnika |
+| Polityki RLS z `has_role(auth.uid(), …)` | nie dotyczą połączenia serwisowego; dla przeglądarki działają z tokenem konta |
+| Stare moduły `src/lib/*.server.ts` | poza ścieżką produkcyjną, nie zmieniano |
 
 ## 4. Testy
 
 | Test | Rodzaj | Wynik |
 | --- | --- | --- |
 | `_shared/role-check.test.ts` (7) | jednostkowy, atrapa czytnika | PASS |
-| `tnb-admin/handler.test.ts` (7): superadmin, admin, zwykłe konto, konto bez wierszy ról, sam superadmin bez admin, błąd odczytu ról, brak/odrzucona sesja | prawdziwy kod obsługi żądań, **atrapa backendu**, w której `has_role` zawsze odpowiada `false` | PASS |
+| `tnb-admin/handler.test.ts` (11): pulpit — superadmin, admin, zwykłe konto, konto bez wierszy ról, sam superadmin bez admin, błąd odczytu ról, brak/odrzucona sesja; moderacja — zmiana statusu tokenem admina, status niezmieniony przez bazę = błąd, odmowa dla zwykłego konta i bez sesji, brak klucza publicznego = odmowa | prawdziwy kod obsługi żądań, **atrapa backendu**, w której `has_role` zawsze odpowiada `false` | PASS |
 | Kontrola mutacji: przywrócenie starego wywołania w `tnb-admin` | — | 2 testy FAIL (superadmin, admin), czyli test wykrywa powrót błędu |
+| Kontrola mutacji: zmiana statusu wpisu z powrotem połączeniem serwisowym | — | testy moderacji FAIL |
 | `src/lib/access.test.tsx` (+4 kontrakty źródeł) | odczyt źródeł, nie wdrożona funkcja | PASS |
 | Stan ładowania, brak roli, błąd sprawdzania w układzie panelu | istniejące testy z `605293a`, MOCK | PASS |
 | Vitest razem | MOCK | 401/401 PASS |

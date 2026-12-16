@@ -7,7 +7,7 @@
 // dashboard must therefore open from the account's own user_roles rows.
 import { assert, assertEquals } from "jsr:@std/assert@1";
 
-type Call = { method: string; table: string; query: URLSearchParams; token: string };
+type Call = { method: string; table: string; query: URLSearchParams; token: string; body: Record<string, unknown> | null };
 type Answer = { status?: number; body?: unknown; headers?: Record<string, string> };
 const BASE = "https://backend.invalid";
 const SUPER = "11111111-1111-4111-8111-111111111111";
@@ -24,8 +24,13 @@ const state: { calls: Call[]; rolesError: boolean } = { calls: [], rolesError: f
 
 Deno.env.set("SUPABASE_URL", BASE);
 Deno.env.set("SUPABASE_SERVICE_ROLE_KEY", "test-only-not-a-real-key");
+for (const name of ["SUPABASE_PUBLISHABLE_KEYS", "SUPABASE_PUBLISHABLE_KEY", "SUPABASE_SECRET_KEYS", "SUPABASE_SECRET_KEY"]) Deno.env.delete(name);
+Deno.env.set("SUPABASE_ANON_KEY", "test-only-publishable");
+const POST_ID = "66666666-6666-4666-8666-666666666666";
 
+const answerOverride: { patch: ((call: Call) => Answer) | null } = { patch: null };
 function answer(call: Call): Answer {
+  if (answerOverride.patch && call.table === "community_posts" && call.method === "PATCH") return answerOverride.patch(call);
   if (call.table === "auth:user") {
     const id = SESSIONS[call.token];
     return id ? { body: { id, aud: "authenticated", role: "authenticated", email: `${call.token}@example.test` } } : { status: 401, body: { code: 401, msg: "invalid JWT" } };
@@ -37,6 +42,13 @@ function answer(call: Call): Answer {
     return { body: ROLES.filter((r) => (!uid || r.user_id === uid) && (!role || r.role === role)) };
   }
   if (call.table.startsWith("auth:admin/users")) return { body: { users: [], aud: "authenticated" } };
+  if (call.table === "community_posts" && call.method === "PATCH") {
+    // Like the trigger community_set_author: the status changes only when the request
+    // carries the token of an account that holds the admin role; otherwise it stays as it was.
+    const uid = SESSIONS[call.token];
+    const isAdmin = !!uid && ROLES.some((r) => r.user_id === uid && r.role === "admin");
+    return { body: [{ id: POST_ID, status: isAdmin ? call.body?.status : "published" }] };
+  }
   if (call.method === "HEAD") return { headers: { "content-range": "*/3" } };
   if (call.method === "POST") return { status: 201, body: [] };
   return { body: [] };
@@ -48,7 +60,8 @@ globalThis.fetch = (input: string | URL | Request, init?: RequestInit) => {
   const headers = new Headers(input instanceof Request ? input.headers : init?.headers);
   const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
   const table = url.pathname.replace(/^\/(rest|storage|auth)\/v1\//, (_m, kind) => kind === "rest" ? "" : kind + ":");
-  const call: Call = { method, table, query: url.searchParams, token: (headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "") };
+  const raw = typeof init?.body === "string" ? init.body : null;
+  const call: Call = { method, table, query: url.searchParams, token: (headers.get("authorization") ?? "").replace(/^Bearer\s+/i, ""), body: raw ? JSON.parse(raw) : null };
   state.calls.push(call);
   const a = answer(call);
   return Promise.resolve(new Response(method === "HEAD" ? null : JSON.stringify(a.body ?? null), { status: a.status ?? 200, headers: { "content-type": "application/json", ...(a.headers ?? {}) } }));
@@ -60,15 +73,17 @@ const serve = Deno.serve;
 await import("./index.ts");
 (Deno as unknown as { serve: unknown }).serve = serve;
 
-async function dashboard(token?: string, rolesError = false) {
+async function invoke(payload: unknown, token?: string, rolesError = false) {
   assert(handler, "the function did not register its request handler");
   state.calls = [];
   state.rolesError = rolesError;
   const headers: Record<string, string> = { "content-type": "application/json" };
   if (token) headers.authorization = "Bearer " + token;
-  const response = await handler(new Request("https://fn.invalid/tnb-admin", { method: "POST", headers, body: JSON.stringify({ action: "getDashboard" }) }));
+  const response = await handler(new Request("https://fn.invalid/tnb-admin", { method: "POST", headers, body: JSON.stringify(payload) }));
   return { status: response.status, body: await response.json() as Record<string, unknown> };
 }
+const dashboard = (token?: string, rolesError = false) => invoke({ action: "getDashboard" }, token, rolesError);
+const moderate = (action: "hide" | "restore", token?: string) => invoke({ action: "moderateCommunity", data: { action, id: POST_ID } }, token);
 const reads = (table: string) => state.calls.filter((c) => c.table === table);
 const dataReads = () => state.calls.filter((c) => !["auth:user", "user_roles", "admin_events"].includes(c.table) && !c.table.startsWith("rpc/"));
 const DENIED = "Brak uprawnień administratora.";
@@ -122,5 +137,56 @@ Deno.test("missing or rejected session answers 401 before any role or data read"
     assertEquals(res.status, 401);
     assertEquals(reads("user_roles").length, 0);
     assertEquals(dataReads().length, 0);
+  }
+});
+
+Deno.test("hiding a community post is sent with the administrator's own token, so the database accepts the status change", async () => {
+  const res = await moderate("hide", "tok-admin");
+  assertEquals(res.status, 200);
+  assertEquals(res.body, { ok: true });
+  const [patch] = state.calls.filter((c) => c.table === "community_posts" && c.method === "PATCH");
+  assertEquals(patch.token, "tok-admin");
+  assertEquals(patch.body, { status: "hidden" });
+  assertEquals(state.calls.filter((c) => c.table === "admin_events" && c.method === "POST").at(-1)?.body?.result, "ok");
+  const restored = await moderate("restore", "tok-super");
+  assertEquals(restored.status, 200);
+  assertEquals(state.calls.find((c) => c.method === "PATCH")?.body, { status: "published" });
+});
+
+Deno.test("a status the database did not change is reported as a failure, not as success", async () => {
+  // tok-superonly passes no admin check, so use an admin whose update the fake trigger reverts.
+  ROLES.push({ user_id: NOROWS, role: "admin" });
+  SESSIONS["tok-reverted"] = NOROWS;
+  const revertFor = ROLES.findIndex((r) => r.user_id === NOROWS);
+  const original = answerOverride.patch;
+  answerOverride.patch = () => ({ body: [{ id: POST_ID, status: "published" }] });
+  try {
+    const res = await moderate("hide", "tok-reverted");
+    assertEquals(res.status, 400);
+    assertEquals(state.calls.filter((c) => c.table === "admin_events" && c.method === "POST").at(-1)?.body?.result, "failed");
+  } finally {
+    answerOverride.patch = original;
+    ROLES.splice(revertFor, 1);
+    delete SESSIONS["tok-reverted"];
+  }
+});
+
+Deno.test("moderation stays closed to an ordinary account and to a missing session", async () => {
+  assertEquals((await moderate("hide", "tok-plain")).status, 403);
+  assertEquals(state.calls.filter((c) => c.method === "PATCH").length, 0);
+  assertEquals((await moderate("hide")).status, 401);
+  assertEquals(state.calls.filter((c) => c.method === "PATCH").length, 0);
+});
+
+Deno.test("without the publishable key the status change is refused instead of silently using the service connection", async () => {
+  const names = ["SUPABASE_PUBLISHABLE_KEYS", "SUPABASE_PUBLISHABLE_KEY", "SUPABASE_ANON_KEY"];
+  const saved = names.map((name) => Deno.env.get(name));
+  for (const name of names) Deno.env.delete(name);
+  try {
+    const res = await moderate("restore", "tok-admin");
+    assertEquals(res.status, 503);
+    assertEquals(state.calls.filter((c) => c.method === "PATCH").length, 0);
+  } finally {
+    names.forEach((name, i) => { if (saved[i] !== undefined) Deno.env.set(name, saved[i]!); });
   }
 });

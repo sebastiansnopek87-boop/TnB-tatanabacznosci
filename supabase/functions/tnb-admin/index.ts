@@ -314,13 +314,35 @@ async function listCommunity(db: Db, input: z.infer<typeof communityFilter>) {
   return data;
 }
 
-async function moderateCommunity(db: Db, input: z.infer<typeof moderationInput>, actor: string) {
+// A status change of a community post is decided by the database trigger
+// community_set_author, which keeps the old status unless has_role(auth.uid(),
+// 'admin') holds. The service connection has no auth.uid(), so the trigger
+// silently reverted "hide"/"publish" while the update still reported a row.
+// The status change therefore runs with the administrator's own verified token
+// (after requireAdmin), and the returned status is checked.
+function callerClient(req: Request) {
+  const url = Deno.env.get("SUPABASE_URL");
+  const key = envKey("SUPABASE_PUBLISHABLE_KEYS", "SUPABASE_PUBLISHABLE_KEY", "SUPABASE_ANON_KEY");
+  const token = (req.headers.get("authorization") ?? "").match(/^Bearer\s+(.+)$/i)?.[1];
+  if (!url || !key || !token) throw new HttpError(503, "Moderacja wpisów jest chwilowo niedostępna.");
+  return createClient(url, key, {
+    global: { fetch: createSupabaseFetch(key), headers: { Authorization: "Bearer " + token } },
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+  });
+}
+
+async function moderateCommunity(db: Db, input: z.infer<typeof moderationInput>, actor: string, req: Request) {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy Supabase result typing; replace with generated database types.
   let result: any;
   if (input.action === "delete_comment") result = await db.from("community_comments").delete().eq("id", input.id).select("id");
   else if (input.action === "delete_post") result = await db.from("community_posts").delete().eq("id", input.id).select("id");
   else if (input.action === "set_visibility") result = await db.from("community_posts").update({ visibility: input.visibility }).eq("id", input.id).select("id");
-  else result = await db.from("community_posts").update({ status: input.action === "hide" ? "hidden" : "published" }).eq("id", input.id).select("id");
+  else {
+    const wanted = input.action === "hide" ? "hidden" : "published";
+    result = await callerClient(req).from("community_posts").update({ status: wanted }).eq("id", input.id).select("id, status");
+    // The row came back but the status did not change: report a failure, never a success.
+    if (!result.error && result.data?.length && result.data[0]?.status !== wanted) result = { data: [], error: null };
+  }
   await logEvent(db, {
     type: "community_" + input.action, actor, objectKind: input.action === "delete_comment" ? "comment" : "post",
     objectId: input.id, result: result.error || !result.data?.length ? "failed" : "ok",
@@ -403,7 +425,7 @@ Deno.serve(async (req: Request) => {
       case "updateEmailSettings": return json(await updateEmailSettings(db, input.data, user.id));
       case "listNotificationLog": return json(await listNotificationLog(db, input.data));
       case "listCommunity": return json(await listCommunity(db, input.data));
-      case "moderateCommunity": return json(await moderateCommunity(db, input.data, user.id));
+      case "moderateCommunity": return json(await moderateCommunity(db, input.data, user.id, req));
       case "listReports": return json(await listReports(db));
       case "resolveReport": return json(await resolveReport(db, input.data, user.id));
       case "listAdminEvents": return json(await listAdminEvents(db, input.data));

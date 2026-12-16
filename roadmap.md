@@ -383,7 +383,8 @@ Szczegóły: `docs/operations/admin-panel-superadmin-403-2026-12-16.md`.
 
 - [x] Przyczyna: 16 funkcji pytało `has_role` połączeniem serwisowym; definicja z migracji `0060` wymaga `auth.uid()`, więc odpowiadała `false` każdemu. Przeglądarka pyta własnym tokenem, dlatego układ panelu się otwierał, a pulpit (`tnb-admin`) zwracał 403.
 - [x] Poprawka w repozytorium: `supabase/functions/_shared/role-check.ts` (odczyt `user_roles` konta zweryfikowanego z tokenu, odmowa przy każdej wątpliwości), 27 wywołań w 16 funkcjach. Model ról, komunikaty i kody bez zmian.
-- [x] Testy: `role-check.test.ts` (7), `tnb-admin/handler.test.ts` (7, atrapa backendu z `has_role` = false), 4 kontrakty źródeł; dwa wymagane kroki CI.
+- [x] Ta sama reguła w moderacji społeczności: „ukryj/przywróć wpis” szło połączeniem serwisowym, wyzwalacz `community_set_author` po cichu przywracał status, a panel zgłaszał sukces. `tnb-admin` zmienia status tokenem zweryfikowanego admina i sprawdza zwrócony status.
+- [x] Testy: `role-check.test.ts` (7), `tnb-admin/handler.test.ts` (11, atrapa backendu z `has_role` = false), 4 kontrakty źródeł; dwa wymagane kroki CI.
 - [x] Wyniki: Vitest 401/401 PASS (MOCK), polecenia Deno z CI 29/29 PASS (atrapy), typecheck/lint/build/kontrole PASS; typy funkcji 20 PASS, 9 FAIL (8 znanych + `tnb-health` tylko lokalnie).
 - [ ] BLOKER: wdrożenie 16 funkcji (minimum `tnb-admin`) — osobna zgoda właściciela. **Produkcja nienaprawiona do czasu wdrożenia i testu na koncie superadmina.**
 - [ ] NIE POTWIERDZONO: definicji `has_role` w bazie produkcyjnej (brak dostępu z tego środowiska). Jeśli po wdrożeniu objaw zostanie — sprawdzić, czy konto ma wiersz `admin` obok `superadmin`.
