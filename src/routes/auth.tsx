@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { AuthNotice, AuthShell, readAuthUrlParams } from "@/components/auth/AuthShell";
 import { usePlatformSettings } from "@/hooks/use-platform-settings";
+import { afterSignIn, roleGranted, safeReturn } from "@/lib/access";
 
 export const Route = createFileRoute("/auth")({
   head: () => ({
@@ -29,8 +30,7 @@ export const Route = createFileRoute("/auth")({
   component: AuthPage,
 });
 
-// Only same-origin library/article paths are accepted as a return target (no open redirects).
-function safeReturn(p: string) { return /^\/(biblioteka|artykuly)\/[a-z0-9-]{1,120}$/.test(p); }
+// Return targets are limited to known in-app paths (no open redirects): see safeReturn.
 const RETURN_KEY = "tnb-return";
 
 type Mode = "login" | "register" | "register-sent" | "reset" | "reset-sent";
@@ -70,9 +70,7 @@ function AuthPage() {
   const goAfter = () => {
     const r = typeof window !== "undefined" ? sessionStorage.getItem(RETURN_KEY) : null;
     if (r) sessionStorage.removeItem(RETURN_KEY);
-    if (adminOnly) return navigate({ to: "/admin", replace: true });
-    if (r && safeReturn(r)) return navigate({ href: r, replace: true });
-    return navigate({ to: "/moje-tnb", replace: true });
+    return navigate({ href: afterSignIn({ adminOnly, stored: r }), replace: true });
   };
 
   // Already signed in (also the return point after Google/Apple) → profile.
@@ -84,7 +82,7 @@ function AuthPage() {
       if (adminOnly) {
         const { data: allowed, error } = await supabase.rpc("has_role", { _user_id: data.user.id, _role: "admin" });
         if (!active) return;
-        if (error || !allowed) {
+        if (error || !roleGranted(allowed)) {
           await supabase.auth.signOut();
           if (active) setMsg({ tone: "error", text: "To konto nie ma uprawnień administratora." });
           return;
@@ -141,7 +139,7 @@ function AuthPage() {
         return setMsg({ tone: "error", text: "Nie udało się potwierdzić tożsamości administratora." });
       }
       const { data: allowed, error: roleError } = await supabase.rpc("has_role", { _user_id: userId, _role: "admin" });
-      if (roleError || !allowed) {
+      if (roleError || !roleGranted(allowed)) {
         await supabase.auth.signOut();
         return setMsg({ tone: "error", text: "To konto nie ma uprawnień administratora." });
       }

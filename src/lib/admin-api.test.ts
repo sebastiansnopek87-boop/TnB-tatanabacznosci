@@ -103,7 +103,7 @@ describe("admin and control-center SPA contract", () => {
   });
 
   it("keeps the admin navigation guard tied to the authenticated user's role", async () => {
-    await expect(getAdminStatus()).resolves.toEqual({ isAdmin: true, email: "admin@example.com" });
+    await expect(getAdminStatus()).resolves.toEqual({ userId: "00000000-0000-4000-8000-000000000001", isAdmin: true, email: "admin@example.com" });
     expect(getUser).toHaveBeenCalledOnce();
     expect(rpc).toHaveBeenCalledWith("has_role", {
       _user_id: "00000000-0000-4000-8000-000000000001",

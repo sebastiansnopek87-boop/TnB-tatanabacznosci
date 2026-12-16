@@ -3,9 +3,11 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { getAdminStatus } from "@/lib/api/admin";
 import { Button } from "@/components/ui/button";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, LayoutDashboard, Users, FileText, Mail, Settings, Menu, X, LogOut } from "lucide-react";
-import { errMsg, isSessionError } from "@/components/admin/format";
+import { errMsg } from "@/components/admin/format";
+import { useAuth } from "@/hooks/use-auth";
+import { adminGate, isAdminStatus, returnSearch } from "@/lib/access";
 
 export const Route = createFileRoute("/_authenticated/admin")({
   head: () => ({
@@ -62,29 +64,59 @@ const GROUPS: Array<{ title: string; items: NavItem[] }> = [
 function AdminLayout() {
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const { data, isLoading, error } = useQuery({ queryKey: ["admin-status"], queryFn: getAdminStatus });
+  const auth = useAuth();
+  const userId = auth.user?.id ?? null;
+  // The answer is kept per account, so one cached for a previous sign-in in this tab is never reused.
+  const { data, error, refetch, isFetching } = useQuery({
+    queryKey: ["admin-status", userId], queryFn: getAdminStatus, enabled: auth.status === "signed-in" && !!userId, retry: false,
+  });
+  const gate = adminGate({ auth: auth.status, userId, status: data, error });
 
   const [menu, setMenu] = useState(false);
   const pathname = useRouterState({ select: (r) => r.location.pathname });
   useEffect(() => { setMenu(false); }, [pathname]);
+  const leaving = useRef(false);
   async function signOut() {
+    leaving.current = true;
     await qc.cancelQueries();
     qc.clear();
     await supabase.auth.signOut();
     navigate({ to: "/auth", replace: true });
   }
 
-  const expired = !!error && isSessionError(error);
-  useEffect(() => { if (expired) { qc.clear(); navigate({ to: "/auth", replace: true }); } }, [expired, navigate, qc]);
+  // Session ended (expired, or signed out in another tab): drop cached admin data and ask to sign in again.
+  useEffect(() => {
+    if (gate !== "signed-out" || leaving.current) return;
+    leaving.current = true;
+    qc.clear();
+    navigate({ to: "/auth", search: returnSearch(pathname), replace: true });
+  }, [gate, navigate, qc, pathname]);
 
-  if (isLoading || expired) return <div className="p-10 text-muted-foreground">Sprawdzanie uprawnień…</div>;
-  if (error || !data?.isAdmin) {
+  if (gate === "checking" || gate === "signed-out") return <div role="status" className="p-10 text-muted-foreground">Sprawdzanie uprawnień…</div>;
+  if (gate === "error") {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background px-5">
+        <div role="alert" className="max-w-md space-y-4 text-center">
+          <h1 className="font-display text-3xl font-semibold uppercase text-foreground">Nie udało się sprawdzić uprawnień</h1>
+          <p className="text-sm text-muted-foreground">{error ? errMsg(error) : "Serwer zwrócił nieoczekiwaną odpowiedź."} Panel pozostaje zamknięty do czasu potwierdzenia uprawnień.</p>
+          <div className="flex flex-wrap justify-center gap-3">
+            <Button onClick={() => refetch()} disabled={isFetching}>{isFetching ? "Sprawdzanie…" : "Spróbuj ponownie"}</Button>
+            <Button variant="outline" onClick={signOut}>Wyloguj</Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+  if (gate === "denied" || !isAdminStatus(data)) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-background px-5">
         <div className="max-w-md space-y-4 text-center">
           <h1 className="font-display text-3xl font-semibold uppercase text-foreground">Brak dostępu</h1>
-          <p className="text-sm text-muted-foreground">{error ? errMsg(error) : "To konto nie ma uprawnień administratora."}</p>
-          <Button onClick={signOut}>Wyloguj</Button>
+          <p className="text-sm text-muted-foreground">To konto nie ma uprawnień administratora.</p>
+          <div className="flex flex-wrap justify-center gap-3">
+            <Button asChild variant="outline"><Link to="/moje-tnb">Przejdź do Moje TNB</Link></Button>
+            <Button onClick={signOut}>Wyloguj</Button>
+          </div>
         </div>
       </div>
     );

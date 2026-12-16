@@ -362,6 +362,20 @@
 - Granice: tylko kod klienta, testy i dokumentacja; bez zmian bazy, danych, Storage, polityk, Edge Functions, sekretów, SMTP, płatności i wdrożeń.
 
 
+## Etap 2026-12-16 — autoryzacja, role, panel administracyjny i wiarygodność CI
+- [x] Audyt macierzy uprawnień (gość / zalogowany / admin / superadmin) dla tras i akcji 29 funkcji — `docs/operations/access-roles-ci-audit-2026-12-16.md`. Nie znaleziono akcji admina chronionej wyłącznie przez frontend (dotyczy źródeł w repo).
+- [x] Panel otwiera się tylko dla potwierdzonej sesji i odpowiedzi o roli dla tego samego konta (dokładne `true`); osobne widoki „Brak dostępu” i „Nie udało się sprawdzić uprawnień” z ponowieniem; koniec sesji zamyka panel.
+- [x] Powrót po logowaniu na stronę chronioną (`/admin/*`, `/moje-tnb`, `/ustawienia-konta`) z listą dozwolonych ścieżek; bez pętli i otwartych przekierowań.
+- [x] Wyniki: 397/397 testów PASS, typecheck, build, lint zmienionych plików, 61 tras, granice SPA, izolacja legacy, skan sekretów PASS; 9 kontroli w przeglądarce z podstawioną sesją PASS; E2E gość PASS.
+- [x] Testy: `src/lib/access.test.tsx` (macierz ról, bramka panelu, strażnik sesji, powrót, kontrakty ról w źródłach funkcji; sesja i odpowiedzi to mocki).
+- [x] CI: osobny status typów dla każdej funkcji (`edge-function-types`), osobne zadanie `auth-e2e`, kontrola pominiętych plików testów, `.htaccess` w artefakcie `dist`. Workflow nieuruchomiony na GitHub z tego środowiska (SKIP).
+- [ ] FAIL (jawny, bez naprawy): 9 z 29 funkcji nie przechodzi kontroli typów — `tnb-library-delivery` (`sha256`, `TTL_H`), `tnb-templates` (podwójna deklaracja `ALLOWED_ORIGINS`), `tnb-article-newsletter` (brak `mode`), `tnb-consult`, `tnb-editor-ai`, `tnb-editor-materials`, `tnb-media-admin`, `tnb-meetings`, `tnb-platform`. Naprawa i wdrożenie wymagają osobnej zgody.
+- [ ] BLOKER A1: 15 funkcji pyta o rolę połączeniem serwisowym, a `has_role` z migracji `0060` wymaga `auth.uid()` — przy tej definicji odmowa dotyczy także prawdziwego admina. Do potwierdzenia na działającym backendzie z kontem testowym; proponowana zmiana w dokumencie.
+- [ ] SKIP/BLOCKED: E2E użytkownika i admina — brak sekretów `TNB_E2E_USER_EMAIL`, `TNB_E2E_USER_PASSWORD`, `TNB_E2E_ADMIN_EMAIL`, `TNB_E2E_ADMIN_PASSWORD` (tworzy właściciel).
+- [ ] Decyzja właściciela: role `moderator`, `editor`, `support` niczego dziś nie otwierają.
+- Granice: tylko klient, testy, CI i dokumentacja; bez zmian bazy, RLS, Storage, Edge Functions, danych, ról, sekretów, SMTP, płatności i wdrożeń.
+
+
 ## Aktualizacja po PR #131 — 2026-12-15
 - [x] PR #131 scalony do `main`: merge commit `32a854ea9885c8b51031770295d8c3ab65b0a993`; PR head `f191c8af24bd04b10822841edbf02a485fe2a6aa`.
 - [x] CI PR #131 run #1134 (ID `49065840683`) zakończył się sukcesem dla obu jobów: `build` oraz `edge-payment-helper-tests`.

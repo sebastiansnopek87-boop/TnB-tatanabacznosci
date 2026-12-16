@@ -64,3 +64,7 @@ PLAYWRIGHT_MODULE=<ścieżka>/playwright/index.mjs node scripts/spa-auth-e2e.mjs
 ```
 
 Logika decyzji i raportu: `scripts/lib/e2e-auth-config.mjs`, testy: `scripts/lib/e2e-auth-config.test.mjs` (w `bun run test`).
+
+## Status w CI (od 2026-12-16)
+
+Testy z logowaniem działają w osobnym zadaniu `auth-e2e` („Guest and authenticated E2E”), po zadaniu `build`. Status tego zadania jest niezależny od budowania i testów jednostkowych, a podsumowanie zadania pokazuje osobno gościa, użytkownika i admina jako PASS, FAIL albo SKIP. Dopóki cztery sekrety są puste, użytkownik i admin mają SKIP — to stan BLOCKED, nie zaliczenie.

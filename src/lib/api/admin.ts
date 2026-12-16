@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
 import type { HistoryEvent, ReadState } from "@/lib/control-center";
+import { roleGranted, type AdminStatus } from "@/lib/access";
 
 type MessageFilter = { status?: "all" | "new" | "read" | "archived" | "inbox"; q?: string; sort?: "desc" | "asc" };
 type SubscriberFilter = { status?: "all" | "pending" | "active" | "unsubscribed"; q?: string; from?: string; to?: string };
@@ -92,16 +93,17 @@ async function invokeAdmin<T>(action: string, data?: unknown): Promise<T> {
 }
 
 // Navigation guard: role is checked with the current authenticated user's RLS context.
-export async function getAdminStatus(): Promise<{ isAdmin: boolean; email: string | null }> {
+// Only an explicit `true` grants the panel; the answer carries the account it was given for.
+export async function getAdminStatus(): Promise<AdminStatus> {
   const { data, error } = await supabase.auth.getUser();
-  const user = data.user;
-  if (error || !user) throw new Error("Sesja wygasła. Zaloguj się ponownie.");
+  const user = data?.user;
+  if (error || !user || typeof user.id !== "string" || !user.id) throw new Error("Sesja wygasła. Zaloguj się ponownie.");
   const { data: isAdmin, error: roleError } = await supabase.rpc("has_role", {
     _user_id: user.id,
     _role: "admin",
   });
   if (roleError) throw new Error("Nie udało się sprawdzić uprawnień administratora.");
-  return { isAdmin: !!isAdmin, email: user.email ?? null };
+  return { userId: user.id, isAdmin: roleGranted(isAdmin), email: user.email ?? null };
 }
 
 export function getDashboard(): Promise<Dashboard> {

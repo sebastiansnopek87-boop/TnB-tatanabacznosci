@@ -97,6 +97,55 @@ jobs:
       - name: Type-check library admin Edge Function
         run: deno check --config supabase/functions/tnb-library-admin/deno.json supabase/functions/tnb-library-admin/index.ts
 
+  # Static type check of every Edge Function entrypoint, one status per function.
+  # Read-only: nothing is deployed or invoked. A red entry is a real defect in
+  # that function's source and stays red until the function itself is fixed.
+  edge-function-list:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      functions: ${{ steps.list.outputs.functions }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: List Edge Function entrypoints
+        id: list
+        shell: bash
+        run: |
+          names=()
+          for dir in supabase/functions/*/; do
+            name="$(basename "$dir")"
+            [[ "$name" == _* ]] && continue
+            names+=("\"$name\"")
+          done
+          if [[ ${#names[@]} -eq 0 ]]; then
+            echo "::error::No Edge Functions found."
+            exit 1
+          fi
+          (IFS=,; echo "functions=[${names[*]}]" >> "$GITHUB_OUTPUT")
+
+  edge-function-types:
+    name: Edge Function types (${{ matrix.function }})
+    needs: edge-function-list
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        function: ${{ fromJson(needs.edge-function-list.outputs.functions) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Type-check ${{ matrix.function }}
+        run: bash scripts/check-edge-function-types.sh "${{ matrix.function }}"
+
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -211,6 +260,9 @@ jobs:
       - name: Run checkout fingerprint tests
         run: deno test supabase/functions/_shared/checkout-idempotency.test.ts
 
+      - name: Verify every test file is run by a CI command
+        run: node scripts/check-test-wiring.mjs
+
       - name: Unit tests
         run: bun run test
 
@@ -239,15 +291,45 @@ jobs:
         with:
           name: tnb-react-spa-dist-${{ github.sha }}
           path: dist/
+          # dist/.htaccess carries the deep-link and cache rules; hidden files are left out by default.
+          include-hidden-files: true
           if-no-files-found: error
           retention-days: 14
 
+  # Separate status from the build: guest / user / admin are reported as PASS,
+  # FAIL or SKIP in this job's summary. A SKIP means the suite did not run; a
+  # green job with a SKIP does not confirm sign-in, sessions, roles or protected
+  # routes. Set the Actions variable TNB_E2E_REQUIRE_AUTH=1 to make a SKIP fail.
+  auth-e2e:
+    name: Guest and authenticated E2E (PASS/FAIL/SKIP per suite)
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
 
-      # Reports guest / user / admin separately as PASS, FAIL or SKIP in the
-      # job summary. A SKIP means the suite did not run; a green job with a
-      # SKIP does not confirm sign-in, sessions, roles or protected routes.
-      # Set the Actions variable TNB_E2E_REQUIRE_AUTH=1 to make a SKIP fail.
-      - name: Guest and authenticated React SPA E2E (read-only; PASS/FAIL/SKIP per suite)
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install locked dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Download the static SPA built by the build job
+        uses: actions/download-artifact@v4
+        with:
+          name: tnb-react-spa-dist-${{ github.sha }}
+          path: dist/
+
+      - name: Install isolated Chromium test runner
+        shell: bash
+        run: |
+          PLAYWRIGHT_DIR="$(mktemp -d)"
+          echo "PLAYWRIGHT_DIR=$PLAYWRIGHT_DIR" >> "$GITHUB_ENV"
+          npm install --prefix "$PLAYWRIGHT_DIR" --no-save --package-lock=false playwright@1.56.1
+          "$PLAYWRIGHT_DIR/node_modules/.bin/playwright" install --with-deps chromium
+
+      - name: Guest and authenticated React SPA E2E (read-only)
         shell: bash
         env:
           TNB_E2E_REQUIRE_AUTH: ${{ vars.TNB_E2E_REQUIRE_AUTH }}
@@ -257,6 +339,7 @@ jobs:
           TNB_E2E_ADMIN_EMAIL: ${{ secrets.TNB_E2E_ADMIN_EMAIL }}
           TNB_E2E_ADMIN_PASSWORD: ${{ secrets.TNB_E2E_ADMIN_PASSWORD }}
         run: |
+          test -f dist/index.html
           bun run preview -- --host 127.0.0.1 > /tmp/tnb-auth-preview.log 2>&1 &
           PREVIEW_PID=$!
           trap 'kill "$PREVIEW_PID" 2>/dev/null || true' EXIT
