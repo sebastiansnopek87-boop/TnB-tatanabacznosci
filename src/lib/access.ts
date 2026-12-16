@@ -22,6 +22,12 @@ export function isAdminStatus(value: unknown): value is AdminStatus {
 // The role answer counts only when it is exactly `true`; "true", 1 or an object never open the panel.
 export const roleGranted = (answer: unknown): boolean => answer === true;
 
+// A failed public-settings request must not turn every visitor into an admin-only login.
+// Admin-only mode is enabled only by an explicit admin entry or a confirmed maintenance flag.
+export function isAdminOnlyEntry(input: { explicitAdmin: boolean; maintenanceEnabled: unknown }): boolean {
+  return input.explicitAdmin || input.maintenanceEnabled === true;
+}
+
 // What the admin layout may render. The panel ("allowed") needs a signed-in
 // session and a well-formed role answer that belongs to that same account.
 export function adminGate(input: { auth: AuthStatus; userId: string | null; status: unknown; error: unknown }): AdminGate {
