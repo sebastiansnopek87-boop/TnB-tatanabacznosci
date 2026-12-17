@@ -135,3 +135,24 @@ Nie zmieniono produkcyjnej bazy, danych, Storage, sekretów, CORS ani hostingu; 
 - Nadal niepotwierdzone: staging/produkcja na CyberFolks (LiteSpeed), uwierzytelnione E2E user/admin na dedykowanych kontach oraz zgodność produkcyjnego Supabase z kodem `main`.
 - Starsze opisy blokera `tnb-brand` 404 i wcześniejszych liczników migracji są historyczne; przed działaniem operacyjnym należy korzystać z najnowszej roadmapy i aktualnego CI.
 - CI publikuje artefakt `dist/`, ale nie ma w repo kroku deployu na CyberFolks. Produkcja nie została zmieniona.
+
+
+## Korekta stanu na 2026-12-17 — nadrzędna wobec wpisów historycznych
+
+Źródło: aktualny stan repozytorium `main` po PR #141, commit `69582c827bfdb478b36824b38771647f2952dbd2`.
+
+- CI run `49905876482` dla scalonego stanu `main` zakończył się sukcesem: wszystkie 30 zadań, w tym build SPA, testy, kontrola typów i wszystkie 29 zadań typów Edge Functions.
+- React SPA jest uruchamiane przez `src/main.tsx` (`createRoot`) i `src/router.tsx`; build jest statycznym `dist/`. W `src/` nie ma już plików `*.functions.ts` / `*.server.ts` ani middleware auth TanStack Start. `@tanstack/react-start` nie występuje w manifeście ani lockfile.
+- Drzewo zawiera 61 tras React, 28 adapterów w `src/lib/api/` i 29 katalogów Edge Functions. Adaptery i trasy wymagają dalszego porównania zachowania 1:1; sama liczba plików nie potwierdza pełnej paryteczności.
+- Testy E2E gościa nie zastępują testów zalogowanego użytkownika i administratora. Brak kompletu dedykowanych sekretów `TNB_E2E_*` oznacza SKIP/BLOCKED dla chronionych przepływów, a nie PASS.
+- Poprawka wspólnego sprawdzania ról dla 16 Edge Functions znajduje się w repozytorium, ale nie została wdrożona. Produkcyjne działanie panelu administratora i pozostałych chronionych akcji pozostaje niepotwierdzone do czasu kontrolowanego testu wdrożonej wersji.
+- CI publikuje artefakt statyczny, ale nie wykonuje deployu na CyberFolks. Brak potwierdzonego stagingu i testów LiteSpeed/.htaccess oznacza, że hosting nadal jest bramą przed przełączeniem ruchu.
+- Migracje, RLS, Storage, dane, sekrety, SMTP, Edge Functions i hosting produkcyjny nie były zmieniane w ramach tej aktualizacji.
+- Płatności pozostają odroczone do końca migracji i osobnej decyzji właściciela.
+
+### Następny zakres prac w repozytorium
+
+1. Dokończyć porównanie tras i adapterów: walidacje wejścia/wyjścia, błędy, role, retry oraz skutki uboczne względem Edge Functions i pozostałych historycznych kontraktów.
+2. Uzupełniać brakujące testy kontraktowe tam, gdzie obecne testy nie sprawdzają rzeczywistego zachowania adaptera.
+3. Naprawiać potwierdzone różnice w większych, spójnych pakietach; nie tworzyć zmian wyłącznie dla zwiększenia liczby commitów.
+4. Zachować rozdział: zmiany repozytorium i CI można realizować w PR; wdrożenia, dane i konfiguracja środowisk wymagają odrębnej zgody.
