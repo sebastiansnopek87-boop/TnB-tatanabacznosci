@@ -164,3 +164,35 @@ Osobny katalog `drizzle/migrations/` zawiera 65 historycznych plików. Nie usuwa
 W tym etapie wykonano wyłącznie odczyty GitHub i Supabase. Nie wykonano DDL/DML, deployu Edge Functions, migracji produkcyjnych, zmian RLS/Storage, sekretów, SMTP, Cron ani konfiguracji płatności. Nie tworzono kont testowych. Nie używano Lovable.
 
 **Najważniejszy wniosek:** React SPA ma rozbudowaną i uruchamialną strukturę, ale gotowość produkcyjna zależy teraz od uzgodnienia kodu backendu z wersją live. Dalsze funkcjonalności należy wstrzymać tam, gdzie kontrakt backendowy nie jest potwierdzony.
+
+
+## 10. Porównanie plików Edge live ↔ repo — snapshot 2026-12-17
+
+W tej rundzie porównano bezpośrednio pliki funkcji pobrane z Supabase oraz entrypointy i adaptery z main. To porównanie obejmuje cztery krytyczne funkcje biblioteki, zamówień i administracji; nie jest jeszcze pełnym diffem wszystkich 29 funkcji.
+
+| Funkcja | Live | Repo | Wynik |
+|---|---:|---|---|
+| tnb-library-admin | v2; index.ts 22 801 B, watermark-logo.ts 300 474 B, deno.json | index.ts 21 705 B + moduły polityk uploadu/watermarku, pipeline PDF, wspólny dostęp do plików i role | ROZJAZD POTWIERDZONY — live entrypoint importuje wyłącznie SDK, CORS, Zod, pdf-lib i logo. Repo importuje dodatkowo upload-policy.ts, watermark-policy.ts, watermark-pdf.ts, library-file-access.ts, pdf-processing-pipeline.ts, role-check.ts. Akcje adaptera SPA odpowiadają nazwom akcji entrypointu, ale nie oznacza to zgodności implementacji i ochrony zasobów. |
+| tnb-library-delivery | v1; index.ts 16 692 B, registry.ts, render.ts, deno.json | index.ts 17 739 B + delivery-policy.ts, token.ts, wspólne SMTP, dostęp do plików i role | ROZJAZD POTWIERDZONY — live nie importuje polityki dostawy, tokenów, wspólnego dostępu do plików ani kontroli ról. Adapter SPA wywołuje requestFreeMaterial, redeemFreeMaterial, adminListLibraryRequests, adminEraseLibraryRequest; nazwy akcji istnieją w obu entrypointach, lecz implementacje nie są równoważne. |
+| tnb-admin | v3; entrypoint 39 097 B + SMTP | repo entrypoint 24 416 B + SMTP, control-center-read.ts, role-check.ts, warsaw-date-range.ts | ROZJAZD POTWIERDZONY — live nie importuje trzech modułów obecnych w repo. Wersje live i repo różnią się rozmiarem oraz zestawem implementacji. Adapter SPA akcji admina jest zgodny nazwami z głównymi akcjami entrypointu; nie potwierdza to parytetu autoryzacji i zakresów dat. |
+| tnb-orders | v2; entrypoint 44 467 B oraz providers, registry/render, idempotency, outbox, cron-auth, SMTP | repo entrypoint 44 525 B + providers, registry/render, idempotency, outbox, cron-auth, SMTP, library-order-access.ts, library-file-access.ts, refund-access-policy.ts, role-check.ts | ROZJAZD POTWIERDZONY — live ma podstawowe moduły checkout/outbox, ale nie importuje czterech dodatkowych modułów bezpieczeństwa i dostępu obecnych w repo. Nie wolno uznać live za równoważne repo. |
+
+### 10.1 Kontrakty adapterów
+
+Odczytane adaptery React SPA wywołują następujące akcje:
+
+- library.ts → tnb-library-admin: adminListLibrary, adminGetLibraryItem, adminSaveLibraryItem, adminSetLibraryStatus, adminCreateLibraryUpload, adminFinalizeLibraryUpload, adminRetryWatermark, adminLibraryFileUrl, adminRemoveLibraryFile, getLibraryFileUrl, adminLibraryCoverUrl.
+- library-delivery.ts → tnb-library-delivery: requestFreeMaterial, redeemFreeMaterial, adminListLibraryRequests, adminEraseLibraryRequest.
+- orders.ts → tnb-orders: getCheckoutOptions, createLibraryOrder, getPurchasedMaterial, recoverAccess, listMyPurchases, adminListOrders, adminSalesSummary, adminGetOrder, adminResendDelivery, adminSetOrderStatus.
+- admin.ts → tnb-admin: getDashboard, listMessages, setMessageStatus, listSubscribers, getEmailSettings, updateEmailSettings, listNotificationLog, listCommunity, moderateCommunity, listReports, resolveReport, listAdminEvents, controlCenterSearch, controlCenterHistory.
+
+Nazwy akcji w adapterach i entrypointach zostały sprawdzone. Nie jest to jeszcze test runtime ani pełna walidacja payloadów, tabel, RPC, RLS i zachowania side-effectów.
+
+### 10.2 Wnioski i następny pakiet prac
+
+1. Nie wykonywać deployu żadnej z czterech funkcji na podstawie samego porównania importów. Najpierw porównać całe drzewa zależności i testy, zwłaszcza ścieżki dostępu do materiałów, signed URL, upload, watermark, role i refund.
+2. Priorytetem jest biblioteka: tnb-library-admin i tnb-library-delivery, bo rozjazd obejmuje dostęp do plików i logikę dostarczania materiałów.
+3. Następnie uzgodnić tnb-admin (role, centrum kontroli, zakresy dat) oraz tnb-orders (dostęp do zakupionych materiałów i polityka zwrotów).
+4. tnb-orders live zawiera idempotency/outbox/cron-auth, więc te elementy są obecne w live; rozjazd dotyczy dodatkowych modułów polityk i kontroli dostępu. Nie należy opisywać całej funkcji jako starej.
+5. W tej rundzie nie zmieniano danych, schematu, RLS, Storage, sekretów, harmonogramów, Edge Functions live ani płatności.
+6. Nadal obowiązuje blokada pełnego potwierdzenia React SPA 1:1: pozostałe 25 Edge Functions, pełne zależności, schematy, policies, Storage objects i ścieżki E2E wymagają kolejnych porównań.
