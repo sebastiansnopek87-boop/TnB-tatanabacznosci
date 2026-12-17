@@ -4,6 +4,7 @@ import { smtpConfig, verifySmtp } from "../_shared/smtp.ts";
 import { z } from "zod";
 import { controlCenterSearch, controlCenterHistory } from "./_shared/control-center-read.ts";
 import { roleCheck } from "../_shared/role-check.ts";
+import { warsawDayRange } from "./_shared/warsaw-date-range.ts";
 
 const CORS = new Headers({
   ...sdkCorsHeaders,
@@ -374,8 +375,8 @@ async function resolveReport(db: Db, input: { id: string }, actor: string) {
 
 async function listAdminEvents(db: Db, input: z.infer<typeof eventFilter>) {
   let query = db.from("admin_events").select(EVENT_COLS, { count: "exact" }).order("created_at", { ascending: false });
-  if (input.from) query = query.gte("created_at", input.from + "T00:00:00+02:00");
-  if (input.to) query = query.lte("created_at", input.to + "T23:59:59.999+02:00");
+  if (input.from) query = query.gte("created_at", warsawDayRange(input.from).start);
+  if (input.to) query = query.lte("created_at", warsawDayRange(input.to).end);
   if (input.category) query = query.like("type", input.category + "\\_%");
   if (input.actor) query = query.eq("actor", input.actor);
   if (input.result) query = query.eq("result", input.result);
