@@ -466,3 +466,15 @@ Szczegóły, źródła danych i kroki wdrożenia: `docs/operations/prelaunch-sig
 - [ ] CyberFolks/LiteSpeed: staging i deep-link/cache/callback testy na docelowym serwerze przed produkcją.
 - [ ] CI dla dokumentacyjnego commita 81ea23c031e598e4d1d43587ed257d73d391d597 nadal trwało w chwili audytu; sprawdzić wynik przed kolejnym scaleniem lub zmianą.
 - Granice: read-only audyt Git i aktualizacja dokumentacji; bez zmian produkcyjnego Supabase/Storage, deployu, danych, sekretów i hostingu.
+
+
+## Realizacja migracji React SPA — 2026-12-18
+
+- [x] Audyt gotowości produkcyjnej React SPA: `docs/audits/2026-12-18-react-spa-production-readiness-audit.md` (PR #147). Werdykt NO-GO do czasu zamknięcia Storage, zgodności Edge Functions, Auth/E2E, hostingu, płatności i testów staging.
+- [x] `tnb-library-delivery`: wdrożono wersję v2 z `main` do docelowego Supabase `pmdfiipontreuclfumdh`. Wdrożenie zawiera politykę trybu dostawy, haszowanie tokenów, TTL, ochronę antybotową, wspólny dostęp do plików i kontrolę ról. Zachowano `verify_jwt=false` zgodnie z istniejącą konfiguracją; publiczne akcje mają własne mechanizmy walidacji/tokenów, a akcje admina weryfikują sesję i rolę.
+- [x] Przed wdrożeniem potwierdzono zielone CI dla commit `752fc8d04be0d4eaabaf45635496f449acfa0f79`: testy biblioteki i typowanie wszystkich 29 Edge Functions zakończone sukcesem.
+- [x] Po wdrożeniu odczytano wersję live v2 i komplet wdrożonych plików. Ustawienie `email_settings.delivery_mode` nadal ma wartość `test`; nie aktywowano rzeczywistej wysyłki.
+- [ ] Wywołanie runtime/E2E `tnb-library-delivery` na odizolowanych danych testowych — dostępny konektor nie udostępnia wywołania Edge Function; nie oznaczać jako zweryfikowane.
+- [ ] `tnb-library-admin` — przed wdrożeniem wymagane testy uploadu, PDF watermark, ponowienia i Storage na danych testowych.
+- [ ] Storage: odzyskanie i przeniesienie oryginalnych binariów; ostatni odczyt nadal wykazuje tylko 4 obiekty w bucketcie `media`.
+- [ ] Hosting CyberFolks/LiteSpeed, staging, autodeploy, testy Auth/role, płatności sandbox i finalny cutover pozostają otwarte.
