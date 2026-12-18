@@ -24,13 +24,53 @@ function useIsAdmin() {
   });
 }
 
+function SettingsPending() {
+  return (
+    <main
+      className="flex min-h-screen items-center justify-center bg-background px-6 text-center"
+      role="status"
+      aria-live="polite"
+      aria-busy="true"
+    >
+      <p className="text-sm text-muted-foreground">Sprawdzamy dostępność strony…</p>
+    </main>
+  );
+}
+
+function SettingsUnavailable() {
+  return (
+    <main className="flex min-h-screen items-center justify-center bg-background px-6 text-center">
+      <div className="max-w-md space-y-3">
+        <h1 className="text-xl font-semibold text-foreground">Nie można teraz otworzyć strony</h1>
+        <p className="text-sm text-muted-foreground">
+          Nie udało się potwierdzić ustawień dostępności. Odśwież stronę, aby spróbować ponownie.
+        </p>
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+          className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
+        >
+          Odśwież stronę
+        </button>
+      </div>
+    </main>
+  );
+}
+
 export function MaintenanceGate({ children }: { children: ReactNode }) {
   const path = useRouterState({ select: (r) => r.location.pathname });
-  const { data: s } = usePlatformSettings();
+  const settings = usePlatformSettings();
+  const s = settings.data;
   const exempt = EXEMPT.some((r) => r.test(path));
   const { data: isAdmin } = useIsAdmin();
 
-  if (!s || exempt) return <>{children}</>;
+  if (exempt) return <>{children}</>;
+
+  // Fail closed: never render the public homepage before the prelaunch flag is known.
+  // This prevents the homepage flashing while the public settings request is in flight.
+  if (settings.isPending) return <SettingsPending />;
+  if (settings.isError || !s) return <SettingsUnavailable />;
+
   if (s.maintenance_enabled && !isAdmin) {
     return <PrelaunchPage message={s.maintenance_message} platformName={s.platform_name} />;
   }
