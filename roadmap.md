@@ -1,5 +1,8 @@
 # Roadmap
 
+- [ ] Przedpremiera — usunięcie błysku strony głównej (2026-12-18): przyczyna w `MaintenanceGate` — `!s` przepuszczało stronę przed odczytem ustawień. Gałąź `fix/prelaunch-no-home-flash`, PR #149: bramka fail-closed, ekran oczekiwania podczas odczytu i ekran błędu zamiast strony głównej; trasy admin/auth/prawne/API pozostają wyłączone. Dodano regresję i podłączono ją do `vitest.unit.config.ts`. Produkcyjne `maintenance_enabled=true`. CI nie zwróciło jeszcze runów, PR nie jest scalony ani wdrożony. Po merge sprawdzić produkcyjny hosting. Pełne podanie przedpremiery w pierwszym HTML wymaga osobnego rozwiązania na poziomie hostingu/edge — obecna SPA odczytuje flagę po starcie Reacta.
+
+
 - [x] Diagnostyka globalnej blokady logowania (2026-12-16): znaleziono błąd `adminOnly = ... || settingsError` w `src/routes/auth.tsx`. Awaria pobrania publicznych ustawień wymuszała kontrolę roli admin na każdym logowaniu i wylogowywała zwykłe konta. Poprawka w `fix/auth-public-settings-fail-open-login`: tryb admin-only wynika wyłącznie z jawnego wejścia admin lub potwierdzonego `maintenance_enabled === true`; dodano testy regresji. Nie zmieniono Auth/Supabase/sekretów ani nie wykonano deployu. Weryfikacja CI po PR.
 
 - [x] Ustawienia platformy — dodano test kontraktu React SPA ↔ `tnb-platform` dla wszystkich 6 akcji, sesji Bearer, błędów 403/pustej odpowiedzi, publicznych odczytów i allowlisty danych. Test włączony do CI; bez zmian w backendzie i bazie.

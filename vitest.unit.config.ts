@@ -5,6 +5,7 @@ export default defineConfig({
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   test: {
     include: [
+      "src/components/tnb/MaintenanceGate.test.tsx",
       "src/config/modules.test.ts",
       "src/lib/avatar-rules.test.ts",
       "src/lib/avatar-api-contract.test.ts",
