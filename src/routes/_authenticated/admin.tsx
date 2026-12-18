@@ -47,7 +47,6 @@ const GROUPS: Array<{ title: string; items: NavItem[] }> = [
   { title: "Komunikacja i sprzedaż", items: [
     { to: "/admin/wiadomosci", label: "Wiadomości kontaktowe" },
     { to: "/admin/subskrybenci", label: "Zapisy na otwarcie / Newsletter" },
-    { to: "/admin/ustawienia-email", label: "Powiadomienia" },
     { to: "/admin/szablony", label: "Szablony wiadomości" },
     { to: "/admin/zdarzenia", label: "Zdarzenia i reguły" },
     { to: "/admin/powiadomienia", label: "Historia wysyłek" },
@@ -55,6 +54,7 @@ const GROUPS: Array<{ title: string; items: NavItem[] }> = [
   ] },
   { title: "System i konfiguracja", items: [
     { to: "/admin/ustawienia", label: "Ustawienia platformy" },
+    { to: "/admin/ustawienia-email", label: "Poczta SMTP" },
     { to: "/admin/bezpieczenstwo", label: "Bezpieczeństwo" },
     { to: "/admin/dziennik", label: "Dziennik zdarzeń" },
     { to: "/admin/platnosci", label: "Operatorzy płatności" },
