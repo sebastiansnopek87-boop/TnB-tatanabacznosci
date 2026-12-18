@@ -469,3 +469,12 @@ Szczegóły, źródła danych i kroki wdrożenia: `docs/operations/prelaunch-sig
 - [ ] CyberFolks/LiteSpeed: staging i deep-link/cache/callback testy na docelowym serwerze przed produkcją.
 - [ ] CI dla dokumentacyjnego commita 81ea23c031e598e4d1d43587ed257d73d391d597 nadal trwało w chwili audytu; sprawdzić wynik przed kolejnym scaleniem lub zmianą.
 - Granice: read-only audyt Git i aktualizacja dokumentacji; bez zmian produkcyjnego Supabase/Storage, deployu, danych, sekretów i hostingu.
+
+
+## Aktualizacja 2026-12-18 — poprawka bramki przedpremierowej
+
+- [x] PR #149 scalony do `main` jako commit `0cd9d214db1b60110728b82e8f02ea02fb8db55a`; CI PR #149 Build PASS (run `50303236714`), w tym build Bun, testy jednostkowe, typecheck, testy przeglądarkowe SPA i kontrole 29 Edge Functions.
+- [x] CodeMindAI zsynchronizował `main` do SHA `0cd9d214db1b60110728b82e8f02ea02fb8db55a` (4 pliki: 1 dodany, 3 zmienione).
+- [ ] Produkcja nadal NIE wdrożona: autodeploy `build` ma błąd `CYBERFOLKS_SOURCE_FILE_MISSING: package-lock.json`; repo używa `bun.lock`. Nie dodawać sztucznego `package-lock.json`. Konieczne dopasowanie buildera do Bun albo udokumentowany przepływ publikacji gotowego `dist`.
+- [ ] Niepotwierdzony first-byte prelaunch: `MaintenanceGate` blokuje render strony głównej podczas pobierania ustawień React, ale statyczny `index.html` i reguły `.htaccess` nie odczytują flagi z Supabase. Pełne serwowanie przedpremiery przed uruchomieniem JS wymaga hostingu/edge z bezpiecznym odczytem stanu albo kontrolowanego statycznego wariantu. Nie wdrażać bez weryfikacji hostingu i ścieżek admin/auth.
+- [ ] Nie wyłączać `maintenance_enabled`; po naprawie publikacji wykonać cold-load na produkcji i potwierdzić brak błysku strony głównej.
