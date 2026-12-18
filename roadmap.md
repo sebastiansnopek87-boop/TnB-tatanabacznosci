@@ -482,3 +482,17 @@ Szczegóły, źródła danych i kroki wdrożenia: `docs/operations/prelaunch-sig
 
 - [ ] Ponowna kontrola 2026-12-18, po scaleniu #149: CI dla aktualizacji roadmapy zakończone sukcesem (Build run `50304906163`). CodeMindAI ponownie próbował wdrożyć SHA `0cd9d214db1b60110728b82e8f02ea02fb8db55a` (18.12, 13:28) i ponownie zakończył błędem `CYBERFOLKS_SOURCE_FILE_MISSING: package-lock.json`; `files_total=0`, `files_done=0`. Cel FTP ma `target_verified=false`, więc nie zmieniono trybu źródła ani ścieżki publikacji i nie ponawiano deployu. Nie ma potwierdzonego dostępu do katalogu hostingu ani możliwości bezpiecznego przełączenia build → dist.
 - [ ] Test produkcyjnego cold-load pozostaje zablokowany: publiczny adres nie jest dostępny w narzędziu przeglądarkowym w tej sesji; brak potwierdzenia aktualnej zawartości serwera po merge.
+
+
+## Audyt operacyjny produkcji — 2026-12-18 (read-only)
+
+- [x] Build CI dla `c05790ee30fa389398a306837c8d9a17879d8a0f` zakończony sukcesem: run `50310699833` / #1206; wszystkie joby, w tym build SPA, testy płatności/outbox, kontrole typów 29 Edge Functions i testy Deno — PASS.
+- [x] Supabase ACTIVE_HEALTHY; 29 funkcji Edge aktywnych. Nie wdrażano nowych wersji funkcji.
+- [x] Harmonogramy pg_cron aktywne: konsultacje co 15 min, Instagram co 30 min, dostawy biblioteki co 1 min. Ostatnie wykonania 18.12 zwracają HTTP 200; endpoint outbox raportuje claimed=0, sent=0, simulated=0, skipped=0, needsReview=0. Cron działa, ale nie ma oczekujących wpisów w outbox.
+- [x] Dane zamówień: jeden rekord live, paid, `delivery_status=not_sent`, `is_test=false` (z 02.10). Dwa pozostałe zamówienia testowe. Outbox biblioteki pusty. Nie uruchamiano ponownej dostawy ani nie zmieniano statusu zamówienia.
+- [x] Powiadomienia e-mail: `email_settings.delivery_mode=test`, provider `lovable`; historia zawiera wyłącznie symulacje w trybie test oraz stare wpisy skipped z powodu `sender_domain_not_configured`. Kod `tnb-notifications` ma jawnie odłączone wysyłanie SMTP i wymusza `mode=test`. Brak podstaw do przełączenia live bez prawidłowej domeny nadawcy, konfiguracji dostawcy i testu kontrolowanego.
+- [x] Reguły `notification_rules` nie mają rekordów; część zdarzeń używa ustawień legacy. Włączone są powiadomienia kontaktowe, newsletterowe wyłączone. Nie zmieniano preferencji użytkowników.
+- [ ] Pilne operacyjne: wyjaśnić pojedyncze opłacone zamówienie live bez dostawy. Wymaga ręcznej weryfikacji płatności, pozycji i uprawnienia odbiorcy przed ewentualnym ponowieniem dostawy; nie wykonywać automatycznego retry.
+- [ ] Pilne operacyjne: skonfigurować i zweryfikować nadawcę SMTP/provider (domena, DNS, dozwolony port Supabase Edge, sekrety) oraz dopiero potem przygotować kontrolowany test live. Nie przełączać `delivery_mode` samą zmianą bazy.
+- [ ] Hosting nadal blokuje publikację: `target_verified=false`; CodeMindAI builder oczekuje `package-lock.json`, a repo używa Bun. Ostatnia próba deployu nie wysłała plików. Nie zmieniano ścieżki FTP, trybu źródła, flagi maintenance ani nie wykonywano deployu.
+- Granice: tylko odczyt danych produkcyjnych i dokumentacja; bez zmiany statusów zamówień, wysyłek e-mail, płatności, sekretów, maintenance i wdrożeń.
