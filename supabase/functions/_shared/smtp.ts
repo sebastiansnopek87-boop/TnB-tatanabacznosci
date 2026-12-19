@@ -18,7 +18,8 @@ export type SmtpConfig = {
 };
 
 let runtimeConfig: SmtpConfig | null = null;
-export function setSmtpRuntimeConfig(config: SmtpConfig | null) { runtimeConfig = config; }
+let runtimeSender = "";
+export function setSmtpRuntimeConfig(config: SmtpConfig | null, sender = "") { runtimeConfig = config; runtimeSender = sender.toLowerCase(); }
 
 function env(name: string): string {
   return (Deno.env.get(name) ?? "").trim();
@@ -87,7 +88,7 @@ export async function sendSmtpMail(message: SmtpMessage): Promise<{ messageId: s
     user: env("SMTP_USERNAME") || env("SMTP_USER"),
     password: Deno.env.get("SMTP_PASSWORD") ?? Deno.env.get("SMTP_PASS") ?? "",
   };
-  const configuredSender = (runtimeConfig ? Deno.env.get("SMTP_FROM") ?? "" : env("SMTP_FROM")).toLowerCase();
+  const configuredSender = (runtimeConfig ? runtimeSender : env("SMTP_FROM")).toLowerCase();
   const messageSender = (message.from.match(/<([^>]+)>/)?.[1] ?? message.from).trim().toLowerCase();
   if (messageSender !== configuredSender) throw new Error("smtp_sender_mismatch");
   const result = await transport(config).sendMail({
