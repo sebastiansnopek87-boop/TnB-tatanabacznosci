@@ -246,7 +246,7 @@ async function retry(db: Db, id: string): Promise<DispatchResult> {
     return { status: "simulated", id };
   }
   try {
-    const from = `${settings?.sender_name ?? "Tata Na Baczności"} <${settings?.sender_local_part ?? "kontakt"}@${settings?.sender_domain ?? "tatanabacznosci.pl"}>`;
+    const from = `${settings?.sender_name ?? "Tata Na Baczności"} <${smtpSender()}>`;
     const sent = await sendSmtpMail({ to: row.recipient, from, replyTo: settings?.reply_to ?? null, subject: rendered.subject, html: rendered.html, text: rendered.text });
     await db.from("email_notification_log").update({ status: "sent", reason: null, attempts: (row.attempts ?? 0) + 1, mode: "live", provider_message_id: sent.messageId, updated_at: new Date().toISOString() }).eq("id", id);
     return { status: "sent", id };
