@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { getNotificationOverview, runDuplicateCheck, sendTestMessage, updateDeliveryConfig } from "@/lib/api/notifications";
+import { configureSmtp, getNotificationOverview, runDuplicateCheck, sendTestMessage, updateDeliveryConfig } from "@/lib/api/notifications";
 
 export const Route = createFileRoute("/_authenticated/admin/ustawienia-email")({ component: EmailSettings });
 
@@ -96,69 +96,75 @@ function Toggle({ id, label, checked, onChange }: { id: string; label: string; c
 function ProviderSection() {
   const overview = getNotificationOverview;
   const saveCfg = updateDeliveryConfig;
+  const saveSmtp = configureSmtp;
   const test = sendTestMessage;
   const dup = runDuplicateCheck;
   const qc = useQueryClient();
   const { data } = useQuery({ queryKey: ["admin-notif-overview"], queryFn: () => overview() });
   const [replyTo, setReplyTo] = useState<string | null>(null);
   const [to, setTo] = useState("");
+  const [host, setHost] = useState("");
+  const [port, setPort] = useState("465");
+  const [secure, setSecure] = useState(true);
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [from, setFrom] = useState("");
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!data) return;
+    setHost(data.smtp.host); setPort(String(data.smtp.port)); setSecure(data.smtp.secure);
+    setUsername(data.smtp.username); setFrom(data.smtp.from);
+  }, [data?.smtp.host, data?.smtp.port, data?.smtp.secure, data?.smtp.username, data?.smtp.from]);
   if (!data) return null;
   const rt = replyTo ?? data.settings.reply_to ?? "";
   const live = data.settings.delivery_mode === "live";
-
   async function act(fn: () => Promise<string>) {
     setBusy(true);
     try { toast.success(await fn()); qc.invalidateQueries({ queryKey: ["admin-notif-overview"] }); qc.invalidateQueries({ queryKey: ["admin-log"] }); }
     catch (e) { toast.error(errMsg(e)); } finally { setBusy(false); }
   }
-
   return (
     <section className="space-y-4 border border-gold/50 p-4 text-sm" aria-label="Dostawca poczty">
-      <h2 className="font-display text-xl uppercase">Dostawca poczty</h2>
-      <dl className="grid gap-2 sm:grid-cols-[12rem_1fr]">
-        <dt className="text-muted-foreground">Dostawca</dt><dd>{data.provider.name}</dd>
-        <dt className="text-muted-foreground">Adres nadawcy</dt><dd>{data.settings.sender_name} &lt;{data.settings.sender}&gt;</dd>
-        <dt className="text-muted-foreground">Status konfiguracji SMTP</dt>
-        <dd>{data.provider.connected ? <span className="text-gold">Zweryfikowana</span> : <span className="text-destructive">Oczekuje na weryfikację</span>}</dd>
-        <dt className="text-muted-foreground">Tryb wysyłki</dt>
-        <dd>{live ? "Rzeczywista wysyłka" : "Tryb testowy — wiadomości są przechwytywane i widoczne w Historii wysyłek jako „Symulacja”, nic nie trafia do odbiorców"}</dd>
-        <dt className="text-muted-foreground">Konfiguracja SMTP</dt><dd>Hasło i dane serwera są przechowywane wyłącznie w sekretach Supabase. Nie trafiają do przeglądarki.</dd>
+      <h2 className="font-display text-xl uppercase">Konfiguracja SMTP</h2>
+      <p className="text-muted-foreground">Dane serwera są zapisywane w Supabase Vault. Hasło nie jest odczytywane z powrotem do przeglądarki.</p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="space-y-1"><Label htmlFor="smtp-host">Serwer SMTP</Label><Input id="smtp-host" value={host} onChange={e => setHost(e.target.value)} placeholder="np. smtp.twojadomena.pl" autoComplete="off" /></div>
+        <div className="space-y-1"><Label htmlFor="smtp-port">Port</Label><Input id="smtp-port" type="number" min="1" max="65535" value={port} onChange={e => setPort(e.target.value)} /></div>
+        <div className="space-y-1"><Label htmlFor="smtp-user">Login SMTP</Label><Input id="smtp-user" value={username} onChange={e => setUsername(e.target.value)} autoComplete="username" /></div>
+        <div className="space-y-1"><Label htmlFor="smtp-pass">Hasło SMTP</Label><Input id="smtp-pass" type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="Puste pole zachowuje obecne hasło" autoComplete="new-password" /></div>
+        <div className="space-y-1 sm:col-span-2"><Label htmlFor="smtp-from">Adres nadawcy SMTP</Label><Input id="smtp-from" type="email" value={from} onChange={e => setFrom(e.target.value)} placeholder="kontakt@tatanabacznosci.pl" /></div>
+      </div>
+      <div className="flex items-center gap-3"><Switch id="smtp-secure" checked={secure} onCheckedChange={setSecure} /><Label htmlFor="smtp-secure">SSL/TLS</Label></div>
+      {data.canEdit && <Button type="button" disabled={busy || !host.trim() || !username.trim() || !from.trim() || !/^\\d+$/.test(port)} onClick={() => act(async () => {
+        await saveSmtp({ data: { host: host.trim(), port: Number(port), secure, username: username.trim(), password, from: from.trim() } });
+        setPassword("");
+        return "Konfiguracja SMTP zapisana w Vault, połączenie zweryfikowane.";
+      })}>{busy ? "Zapisywanie i sprawdzanie…" : "Zapisz i sprawdź połączenie"}</Button>}
+      <dl className="grid gap-2 border-t border-border/60 pt-3 sm:grid-cols-[12rem_1fr]">
+        <dt className="text-muted-foreground">Status SMTP</dt><dd>{data.provider.connected ? <span className="text-gold">Skonfigurowane</span> : <span className="text-destructive">Brak konfiguracji</span>}</dd>
+        <dt className="text-muted-foreground">Tryb wysyłki</dt><dd>{live ? "Rzeczywista wysyłka" : "Tryb testowy — wiadomości nie trafiają do odbiorców"}</dd>
       </dl>
-      {!data.provider.connected && (
-        <div className="border-l-2 border-gold pl-3 text-foreground/80">
-          <p className="font-semibold">Konfiguracja skrzynki Cyber_Folks:</p>
-          <ol className="mt-1 list-decimal space-y-1 pl-5">
-            <li>W Supabase → Edge Functions → Secrets ustaw SMTP_HOST na dokładny serwer pocztowy pokazany w panelu hostingu.</li>
-            <li>Ustaw SMTP_PORT=465 i SMTP_SECURE=true. Port 465 używa SSL/TLS; port 587 jest blokowany przez środowisko Supabase Edge Functions.</li>
-            <li>Ustaw SMTP_USERNAME jako pełny adres skrzynki oraz SMTP_PASSWORD jako jej hasło.</li>
-            <li>Ustaw SMTP_FROM na adres tej skrzynki. Nadawca w ustawieniach aplikacji musi być zgodny z kontem/domeną dopuszczoną przez hosting.</li>
-            <li>Po dodaniu sekretów wyślij wiadomość testową na adres kontrolny. Dopiero po potwierdzeniu dostarczenia włącz „Rzeczywistą wysyłkę”.</li>
-          </ol>
-          <p className="mt-1 text-xs text-muted-foreground">Nie wpisuj hasła SMTP w formularzu aplikacji ani w GitHub. Wartości sekretów nie są odczytywane ani wyświetlane w panelu.</p>
-        </div>
-      )}
       {data.canEdit && <>
         <div className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-2"><Label htmlFor="rt">Adres odpowiedzi (Reply-To)</Label><Input id="rt" type="email" value={rt} onChange={(e) => setReplyTo(e.target.value)} placeholder="kontakt@tatanabacznosci.pl" /></div>
+          <div className="space-y-2"><Label htmlFor="rt">Adres odpowiedzi (Reply-To)</Label><Input id="rt" type="email" value={rt} onChange={e => setReplyTo(e.target.value)} placeholder="kontakt@tatanabacznosci.pl" /></div>
           <div className="flex items-end gap-3"><Switch id="live" checked={live} disabled={!data.provider.connected || busy}
-            onCheckedChange={(v) => act(async () => { await saveCfg({ data: { reply_to: rt, delivery_mode: v ? "live" : "test" } }); return v ? "Włączono rzeczywistą wysyłkę." : "Włączono tryb testowy."; })} />
-            <Label htmlFor="live">Rzeczywista wysyłka{!data.provider.connected && " (niedostępna do czasu weryfikacji)"}</Label></div>
+            onCheckedChange={v => act(async () => { await saveCfg({ data: { reply_to: rt, delivery_mode: v ? "live" : "test" } }); return v ? "Włączono rzeczywistą wysyłkę." : "Włączono tryb testowy."; })} />
+            <Label htmlFor="live">Rzeczywista wysyłka{!data.provider.connected && " (najpierw zweryfikuj SMTP)"}</Label></div>
         </div>
-        <Button type="button" variant="outline" disabled={busy} onClick={() => act(async () => { await saveCfg({ data: { reply_to: rt, delivery_mode: data.settings.delivery_mode } }); return "Zapisano adres odpowiedzi."; })}>Zapisz konfigurację dostawcy</Button>
+        <Button type="button" variant="outline" disabled={busy} onClick={() => act(async () => { await saveCfg({ data: { reply_to: rt, delivery_mode: data.settings.delivery_mode } }); return "Zapisano adres odpowiedzi."; })}>Zapisz adres odpowiedzi</Button>
         <div className="space-y-2 border-t border-border/60 pt-4">
           <Label htmlFor="tt">Wiadomość testowa</Label>
-          <div className="flex gap-2"><Input id="tt" type="email" value={to} onChange={(e) => setTo(e.target.value)} placeholder="adres@example.com" />
+          <div className="flex gap-2"><Input id="tt" type="email" value={to} onChange={e => setTo(e.target.value)} placeholder="adres@example.com" />
             <Button type="button" variant="outline" disabled={busy || !to} onClick={() => act(async () => {
               const r = await test({ data: { key: "test_message", to } });
-              if (r.status === "simulated") return "Tryb testowy: wiadomość przechwycona (symulacja), nie została wysłana.";
+              if (r.status === "simulated") return "Tryb testowy: wiadomość przechwycona, nie została wysłana.";
               if (r.status === "sent") return "Wiadomość testowa wysłana.";
               throw new Error(`Nie wysłano: ${r.reason ?? r.status}`);
             })}>Wyślij test</Button>
             <Button type="button" variant="outline" disabled={busy} onClick={() => act(async () => {
               const r = await dup();
               if (r.second !== "duplicate") throw new Error(`Ochrona przed duplikatami nie zadziałała (druga próba: ${r.second}).`);
-              return "Ochrona przed duplikatami działa: druga wysyłka z tym samym kluczem została zablokowana.";
+              return "Ochrona przed duplikatami działa.";
             })}>Test duplikatów</Button></div>
         </div>
       </>}
