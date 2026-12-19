@@ -528,3 +528,10 @@ Szczegóły, źródła danych i kroki wdrożenia: `docs/operations/prelaunch-sig
 - [x] PR #148 nie jest już wymagany jako źródło zmian funkcji: wdrożona wersja v2 i zgodność jej plików zostały potwierdzone bezpośrednio w produkcji. Nie wykonano dodatkowego deployu.
 - [ ] Pozostaje test runtime/E2E na izolowanych danych: bezpłatny materiał, token/TTL, odmowa dostępu, uprawnienia admina i symulacja SMTP. Zgodność plików nie zastępuje testu zachowania.
 - [ ] Nie przełączać poczty z trybu test na live w ramach migracji.
+
+
+
+## Korekta stanu E2E i płatności — 2026-12-19
+
+- [x] Potwierdzono ponownie: CI dla aktualnego main nie może być uznane za authenticated E2E PASS, jeśli sekrety kont testowych są puste i scenariusze user/admin są oznaczone SKIP. Dedykowane konta i sekrety pozostają do skonfigurowania przez właściciela w ustawieniach GitHub Actions; nie używać danych logowania produkcyjnych.
+- [x] Zachowana decyzja właściciela: operator płatności LIVE pozostaje ostatnim etapem, po uruchomieniu i weryfikacji React SPA na produkcji. Do tego czasu bez produkcyjnych kluczy operatorów, webhooków LIVE, obciążeń i zwrotów.
