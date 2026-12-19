@@ -287,7 +287,7 @@ describe("backend role checks (source contract, not a deployed function)", () =>
   it("keeps superadmin-only operations behind the superadmin check, after the admin check", () => {
     expect(src("tnb-admin")).toContain('const needsSuperadmin = input.action === "updateEmailSettings";');
     expect(src("tnb-payments")).toContain('const superOnly = input.action === "updatePaymentProvider" || input.action === "setPaymentEnvironment";');
-    expect(src("tnb-notifications")).toContain('const superOnly = new Set(["saveTemplate", "resetTemplate", "setEventEnabled", "updateDeliveryConfig", "sendTestMessage", "runDuplicateCheck", "retryNotification"]);');
+    expect(src("tnb-notifications")).toContain('const superOnly = new Set(["configureSmtp", "saveTemplate", "resetTemplate", "setEventEnabled", "updateDeliveryConfig", "sendTestMessage", "runDuplicateCheck", "retryNotification"]);');
     expect(src("tnb-article-newsletter")).toMatch(/parsed\.action === "sendArticleNewsletter"\) \{\s*const actor = await requireAdmin\(s, req, true\);/);
     const platform = src("tnb-platform");
     for (const fn of ["updatePlatformSettings", "setVisualEffects", "setModuleVisibility"]) expect(platform).toMatch(new RegExp(`async function ${fn}\\([^)]*\\) \\{\\s*await requireSuperadmin\\(`));
