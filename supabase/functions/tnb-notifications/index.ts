@@ -257,6 +257,21 @@ async function retry(db: Db, id: string): Promise<DispatchResult> {
   }
 }
 
+async function loadSmtpRuntimeConfig(db: Db): Promise<void> {
+  const { data, error } = await db.rpc("tnb_smtp_get_config");
+  if (error || !data?.host || !data?.username || !data?.password || !data?.from) {
+    setSmtpRuntimeConfig(null);
+    return;
+  }
+  setSmtpRuntimeConfig({
+    host: String(data.host),
+    port: Number(data.port),
+    secure: data.secure === true || data.secure === "true",
+    user: String(data.username),
+    password: String(data.password),
+  }, String(data.from));
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
   if (req.method !== "POST") return json({ message: "Niedozwolona metoda." }, 405);
@@ -268,6 +283,7 @@ Deno.serve(async (req: Request) => {
     const input = parsed.data;
     const superOnly = new Set(["configureSmtp", "saveTemplate", "resetTemplate", "setEventEnabled", "updateDeliveryConfig", "sendTestMessage", "runDuplicateCheck", "retryNotification"]);
     const user = await requireRole(db, req, superOnly.has(input.action));
+    await loadSmtpRuntimeConfig(db);
     switch (input.action) {
       case "getNotificationOverview": return json(await overview(db, user.id));
       case "configureSmtp": {
