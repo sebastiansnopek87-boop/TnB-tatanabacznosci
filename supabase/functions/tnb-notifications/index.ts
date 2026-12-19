@@ -3,7 +3,7 @@ import { corsHeaders as sdkCorsHeaders } from "npm:@supabase/supabase-js@2.117.2
 import { z } from "zod";
 import { DEFAULT_TEMPLATES, EVENTS, EVENT_MAP, sampleVars } from "./registry.ts";
 import { render, maskSensitive, stripSensitive, type Vars } from "./render.ts";
-import { sendSmtpMail, smtpConfig, verifySmtp } from "../_shared/smtp.ts";
+import { sendSmtpMail, smtpConfig, verifySmtp, setSmtpRuntimeConfig, type SmtpConfig } from "../_shared/smtp.ts";
 import { roleCheck } from "../_shared/role-check.ts";
 
 const CORS = new Headers({
@@ -123,7 +123,7 @@ const actions = z.discriminatedUnion("action", [
   z.object({ action: z.literal("saveTemplate"), data: tplSchema }),
   z.object({ action: z.literal("resetTemplate"), data: z.object({ key: z.string().max(64) }) }),
   z.object({ action: z.literal("setEventEnabled"), data: z.object({ key: z.string().max(64), enabled: z.boolean() }) }),
-  z.object({ action: z.literal("updateDeliveryConfig"), data: z.object({
+  z.object({ action: z.literal("configureSmtp"), data: z.object({ host: z.string().trim().min(1).max(255), port: z.number().int().min(1).max(65535), secure: z.boolean(), username: z.string().trim().min(1).max(255), password: z.string().max(1024), from: z.string().trim().email().max(255) }) }),\n  z.object({ action: z.literal("updateDeliveryConfig"), data: z.object({
     reply_to: z.union([z.string().trim().email("Podaj poprawny adres odpowiedzi").max(255), z.literal("")]).transform((v) => v || null),
     delivery_mode: z.enum(["test", "live"]),
   }) }),
@@ -263,10 +263,10 @@ Deno.serve(async (req: Request) => {
     const parsed = actions.safeParse(body);
     if (!parsed.success) return json({ message: "Nieprawidłowe żądanie." }, 400);
     const input = parsed.data;
-    const superOnly = new Set(["saveTemplate", "resetTemplate", "setEventEnabled", "updateDeliveryConfig", "sendTestMessage", "runDuplicateCheck", "retryNotification"]);
+    const superOnly = new Set(["configureSmtp", "saveTemplate", "resetTemplate", "setEventEnabled", "updateDeliveryConfig", "sendTestMessage", "runDuplicateCheck", "retryNotification"]);
     const user = await requireRole(db, req, superOnly.has(input.action));
     switch (input.action) {
-      case "getNotificationOverview": return json(await overview(db, user.id));
+      case "getNotificationOverview": return json(await overview(db, user.id));\n      case "configureSmtp": {\n        if (input.data.port === 25 || input.data.port === 587) throw new HttpError(400, "Port 25 i 587 są blokowane przez Supabase Edge Functions. Użyj portu 465 SSL/TLS.");\n        const { data: previous } = await db.rpc("tnb_smtp_get_config");\n        const password = input.data.password || previous?.password || "";\n        if (!password) throw new HttpError(400, "Wpisz hasło SMTP.");\n        const config: SmtpConfig = { host: input.data.host, port: input.data.port, secure: input.data.secure, user: input.data.username, password };\n        const { error: saveError } = await db.rpc("tnb_smtp_set_config", { p_config: { host: config.host, port: config.port, secure: config.secure, username: config.user, password: config.password, from: input.data.from } });\n        if (saveError) throw new HttpError(500, "Nie udało się bezpiecznie zapisać ustawień SMTP.");\n        setSmtpRuntimeConfig(config);\n        try { await verifySmtp(); } catch { throw new HttpError(409, "Dane zapisano w Vault, ale połączenie SMTP nie przeszło weryfikacji. Sprawdź host, port, SSL/TLS, login i hasło."); }\n        await logEvent(db, { type: "settings_update", actor: user.id, objectKind: "settings", objectId: "smtp_credentials" });\n        return json({ ok: true, verified: true });\n      }
       case "getTemplate": {
         const template = await loadTemplate(db, input.data.key);
         if (!template) throw new HttpError(404, "Nie ma takiego szablonu.");
