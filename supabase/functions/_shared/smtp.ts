@@ -81,7 +81,7 @@ export async function verifySmtp(): Promise<void> {
 export async function sendSmtpMail(message: SmtpMessage): Promise<{ messageId: string | null }> {
   const state = smtpConfig();
   if (!state.configured) throw new Error(state.reason ?? "smtp_not_configured");
-  const config: SmtpConfig = {
+  const config: SmtpConfig = runtimeConfig ?? {
     host: state.host!,
     port: state.port!,
     secure: state.secure,
