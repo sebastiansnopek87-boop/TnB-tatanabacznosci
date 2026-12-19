@@ -17,11 +17,15 @@ export type SmtpConfig = {
   password: string;
 };
 
-let runtimeConfig: SmtpConfig | null = null;\nexport function setSmtpRuntimeConfig(config: SmtpConfig | null) { runtimeConfig = config; }\n\nfunction env(name: string): string {
+let runtimeConfig: SmtpConfig | null = null;
+export function setSmtpRuntimeConfig(config: SmtpConfig | null) { runtimeConfig = config; }
+
+function env(name: string): string {
   return (Deno.env.get(name) ?? "").trim();
 }
 
 export function smtpConfig(): { configured: boolean; host: string | null; port: number | null; secure: boolean; reason: string | null } {
+  if (runtimeConfig) return { configured: true, host: runtimeConfig.host, port: runtimeConfig.port, secure: runtimeConfig.secure, reason: null };
   const host = env("SMTP_HOST") || env("SMTP_HOSTNAME");
   const portRaw = env("SMTP_PORT");
   const port = portRaw ? Number(portRaw) : 0;
@@ -65,7 +69,11 @@ function transport(config: SmtpConfig) {
 export async function verifySmtp(): Promise<void> {
   const state = smtpConfig();
   if (!state.configured) throw new Error(state.reason ?? "smtp_not_configured");
-  const config: SmtpConfig = runtimeConfig ?? {\n    host: state.host!, port: state.port!, secure: state.secure,\n    user: env("SMTP_USERNAME") || env("SMTP_USER"),\n    password: Deno.env.get("SMTP_PASSWORD") ?? Deno.env.get("SMTP_PASS") ?? "",\n  };
+  const config: SmtpConfig = runtimeConfig ?? {
+    host: state.host!, port: state.port!, secure: state.secure,
+    user: env("SMTP_USERNAME") || env("SMTP_USER"),
+    password: Deno.env.get("SMTP_PASSWORD") ?? Deno.env.get("SMTP_PASS") ?? "",
+  };
   await transport(config).verify();
 }
 
