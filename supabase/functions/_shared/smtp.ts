@@ -65,13 +65,7 @@ function transport(config: SmtpConfig) {
 export async function verifySmtp(): Promise<void> {
   const state = smtpConfig();
   if (!state.configured) throw new Error(state.reason ?? "smtp_not_configured");
-  const config: SmtpConfig = {
-    host: state.host!,
-    port: state.port!,
-    secure: state.secure,
-    user: env("SMTP_USERNAME") || env("SMTP_USER"),
-    password: Deno.env.get("SMTP_PASSWORD") ?? Deno.env.get("SMTP_PASS") ?? "",
-  };
+  const config: SmtpConfig = runtimeConfig ?? {\n    host: state.host!, port: state.port!, secure: state.secure,\n    user: env("SMTP_USERNAME") || env("SMTP_USER"),\n    password: Deno.env.get("SMTP_PASSWORD") ?? Deno.env.get("SMTP_PASS") ?? "",\n  };
   await transport(config).verify();
 }
 
@@ -85,7 +79,7 @@ export async function sendSmtpMail(message: SmtpMessage): Promise<{ messageId: s
     user: env("SMTP_USERNAME") || env("SMTP_USER"),
     password: Deno.env.get("SMTP_PASSWORD") ?? Deno.env.get("SMTP_PASS") ?? "",
   };
-  const configuredSender = env("SMTP_FROM").toLowerCase();
+  const configuredSender = (runtimeConfig ? Deno.env.get("SMTP_FROM") ?? "" : env("SMTP_FROM")).toLowerCase();
   const messageSender = (message.from.match(/<([^>]+)>/)?.[1] ?? message.from).trim().toLowerCase();
   if (messageSender !== configuredSender) throw new Error("smtp_sender_mismatch");
   const result = await transport(config).sendMail({
