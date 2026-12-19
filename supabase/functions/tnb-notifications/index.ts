@@ -3,7 +3,7 @@ import { corsHeaders as sdkCorsHeaders } from "npm:@supabase/supabase-js@2.117.2
 import { z } from "zod";
 import { DEFAULT_TEMPLATES, EVENTS, EVENT_MAP, sampleVars } from "./registry.ts";
 import { render, maskSensitive, stripSensitive, type Vars } from "./render.ts";
-import { sendSmtpMail, smtpConfig, verifySmtp, setSmtpRuntimeConfig, type SmtpConfig } from "../_shared/smtp.ts";
+import { sendSmtpMail, smtpConfig, smtpSender, verifySmtp, setSmtpRuntimeConfig, type SmtpConfig } from "../_shared/smtp.ts";
 import { roleCheck } from "../_shared/role-check.ts";
 
 const CORS = new Headers({
@@ -179,7 +179,7 @@ async function dispatch(db: Db, input: { event: string; to?: string | null; vars
       return { status: "simulated", id };
     }
     try {
-      const from = `${settings?.sender_name ?? "Tata Na Baczności"} <${settings?.sender_local_part ?? "kontakt"}@${settings?.sender_domain ?? "tatanabacznosci.pl"}>`;
+      const from = `${settings?.sender_name ?? "Tata Na Baczności"} <${smtpSender()}>`;
       const sent = await sendSmtpMail({ to, from, replyTo: settings?.reply_to ?? null, subject: rendered.subject, html: rendered.html, text: rendered.text });
       await db.from("email_notification_log").update({
         status: "sent", reason: null, attempts: 1, mode: "live", provider_message_id: sent.messageId, updated_at: new Date().toISOString(),
@@ -206,7 +206,7 @@ async function overview(db: Db, userId: string) {
   const { data: smtpStored } = await db.rpc("tnb_smtp_get_config");
   return {
     canEdit: !!superResult.data,
-    smtp: { host: smtpStored?.host ?? "", port: Number(smtpStored?.port ?? 465), secure: smtpStored?.secure !== "false", username: smtpStored?.username ?? "", from: smtpStored?.from ?? "" },
+    smtp: { host: smtpStored?.host ?? "", port: Number(smtpStored?.port ?? 465), secure: smtpStored?.secure === true || smtpStored?.secure === "true", username: smtpStored?.username ?? "", from: smtpStored?.from ?? "" },
     provider: { name: "Cyber_Folks SMTP", connected: smtpConfig().configured, domainStatus: smtpConfig().configured ? "configured" : "pending" },
     settings: {
       sender: (settings?.sender_local_part ?? "kontakt") + "@" + (settings?.sender_domain ?? "—"),
