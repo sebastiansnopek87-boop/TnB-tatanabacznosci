@@ -135,7 +135,7 @@ function ProviderSection() {
         <div className="space-y-1 sm:col-span-2"><Label htmlFor="smtp-from">Adres nadawcy SMTP</Label><Input id="smtp-from" type="email" value={from} onChange={e => setFrom(e.target.value)} placeholder="kontakt@tatanabacznosci.pl" /></div>
       </div>
       <div className="flex items-center gap-3"><Switch id="smtp-secure" checked={secure} onCheckedChange={setSecure} /><Label htmlFor="smtp-secure">SSL/TLS</Label></div>
-      {data.canEdit && <Button type="button" disabled={busy || !host.trim() || !username.trim() || !from.trim() || !/^\\d+$/.test(port)} onClick={() => act(async () => {
+      {data.canEdit && <Button type="button" disabled={busy || !host.trim() || !username.trim() || !from.trim() || !/^\d+$/.test(port)} onClick={() => act(async () => {
         await saveSmtp({ data: { host: host.trim(), port: Number(port), secure, username: username.trim(), password, from: from.trim() } });
         setPassword("");
         return "Konfiguracja SMTP zapisana w Vault, połączenie zweryfikowane.";
