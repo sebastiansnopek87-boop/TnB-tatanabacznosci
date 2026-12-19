@@ -518,3 +518,13 @@ Szczegóły, źródła danych i kroki wdrożenia: `docs/operations/prelaunch-sig
 - [ ] Hosting: CodeMindAI GitHub sync jest aktywny i wskazuje SHA main; autodeploy pozostaje nieskuteczny, `target_verified=false`, ostatni deploy failed z `CYBERFOLKS_SOURCE_FILE_MISSING: package-lock.json`, `files_total=0`. Nie dodawać sztucznego npm lockfile ani nie uruchamiać deployu, dopóki nie zostanie zweryfikowany target i sposób budowania Bun.
 - [ ] Płatności pozostają ostatnim etapem zgodnie z decyzją właściciela; nie aktywować operatora LIVE ani nie wykonywać transakcji.
 - [ ] Nie usuwać starego projektu, danych, bucketów ani archiwalnych gałęzi przed zakończeniem eksportu, walidacji parytetu, backupu i testu odtworzenia.
+
+
+
+## Weryfikacja wdrożonej funkcji dostawy biblioteki — 2026-12-19
+
+- [x] Odczyt Supabase potwierdza `tnb-library-delivery` ACTIVE, version 2, `verify_jwt=false` (zgodnie z konfiguracją funkcji i wewnętrznymi kontrolami).
+- [x] Porównano byte-for-byte wszystkie 9 plików funkcji live z aktualnym `main`: `index.ts`, `registry.ts`, `render.ts`, `delivery-policy.ts`, `token.ts`, `deno.json`, `_shared/smtp.ts`, `_shared/library-file-access.ts`, `_shared/role-check.ts`. Wynik: 9/9 zgodnych.
+- [x] PR #148 nie jest już wymagany jako źródło zmian funkcji: wdrożona wersja v2 i zgodność jej plików zostały potwierdzone bezpośrednio w produkcji. Nie wykonano dodatkowego deployu.
+- [ ] Pozostaje test runtime/E2E na izolowanych danych: bezpłatny materiał, token/TTL, odmowa dostępu, uprawnienia admina i symulacja SMTP. Zgodność plików nie zastępuje testu zachowania.
+- [ ] Nie przełączać poczty z trybu test na live w ramach migracji.
