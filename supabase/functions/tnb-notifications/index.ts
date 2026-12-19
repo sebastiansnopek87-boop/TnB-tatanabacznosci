@@ -202,8 +202,10 @@ async function overview(db: Db, userId: string) {
   ]);
   const custom = new Map((templates ?? []).map((row: { key: string; updated_at: string }) => [row.key, row.updated_at]));
   const events = await Promise.all(EVENTS.map(async (event) => ({ ...event, enabled: await eventEnabled(db, event.key, settings), customized: custom.has(event.key) })));
+  const { data: smtpStored } = await db.rpc("tnb_smtp_get_config");
   return {
     canEdit: !!superResult.data,
+    smtp: { host: smtpStored?.host ?? "", port: Number(smtpStored?.port ?? 465), secure: smtpStored?.secure !== "false", username: smtpStored?.username ?? "", from: smtpStored?.from ?? "" },
     provider: { name: "Cyber_Folks SMTP", connected: smtpConfig().configured, domainStatus: smtpConfig().configured ? "configured" : "pending" },
     settings: {
       sender: (settings?.sender_local_part ?? "kontakt") + "@" + (settings?.sender_domain ?? "—"),
