@@ -52,7 +52,7 @@ export function resetTemplate({ data }: { data: { key: string } }): Promise<{ ok
 export function setEventEnabled({ data }: { data: { key: string; enabled: boolean } }): Promise<{ ok: true }> {
   return invokeNotifications("setEventEnabled", data);
 }
-export function updateDeliveryConfig({ data }: { data: { reply_to: string | null; delivery_mode: "test" | "live" } }): Promise<{ ok: true }> {
+export function configureSmtp({ data }: { data: { host: string; port: number; secure: boolean; username: string; password: string; from: string } }): Promise<{ ok: true; verified: true }> {\n  return invokeNotifications("configureSmtp", data);\n}\nexport function updateDeliveryConfig({ data }: { data: { reply_to: string | null; delivery_mode: "test" | "live" } }): Promise<{ ok: true }> {
   return invokeNotifications("updateDeliveryConfig", data);
 }
 export function sendTestMessage({ data }: { data: { key: string; to: string; vars?: Record<string, string> } }): Promise<DispatchResult> {
