@@ -9,7 +9,7 @@ export type SmtpMessage = {
   text: string;
 };
 
-type SmtpConfig = {
+export type SmtpConfig = {
   host: string;
   port: number;
   secure: boolean;
@@ -17,7 +17,7 @@ type SmtpConfig = {
   password: string;
 };
 
-function env(name: string): string {
+let runtimeConfig: SmtpConfig | null = null;\nexport function setSmtpRuntimeConfig(config: SmtpConfig | null) { runtimeConfig = config; }\n\nfunction env(name: string): string {
   return (Deno.env.get(name) ?? "").trim();
 }
 
