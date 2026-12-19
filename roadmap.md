@@ -498,3 +498,23 @@ Szczegóły, źródła danych i kroki wdrożenia: `docs/operations/prelaunch-sig
 - Granice: tylko odczyt danych produkcyjnych i dokumentacja; bez zmiany statusów zamówień, wysyłek e-mail, płatności, sekretów, maintenance i wdrożeń.
 
 - [x] Doprecyzowanie zamówienia wymagającego ręcznej obsługi: `TNB-2026-1010` to opłacone zamówienie `bank_transfer` na opublikowany materiał z dostawą `email_attachment`; zdarzenia: created → paid → access_granted → access_resent, `delivery_error=simulated`, bez `delivered_at`. Nie wysyłano ponownie pliku ani nie zmieniano uprawnień. Przed ręczną interwencją sprawdzić historię płatności bankowej i potwierdzić, czy klient otrzymał wcześniejszą wiadomość.
+
+
+
+## Kontynuacja zamykania migracji React SPA — 2026-12-19
+
+- [x] PR #147 scalony do main (squash: 9c866eb7e6fc09a6db327869a99a6a82f5084126): audyt gotowości produkcyjnej React SPA. Werdykt audytu: NO-GO do cutover z powodu Storage, zgodności Edge Functions, Auth/E2E i hostingu.
+- [x] PR #146 scalony do main (squash: 4ac006b0796c1b47d1ce6265fa89c9b890e36e17): potwierdzono źródło poprzednich danych jako osobny projekt Supabase `dgyeadkyuguuuruzkbmu` oraz manifesty assetów R2. Projekt nie jest widoczny na aktualnie autoryzowanej integracji Supabase; nie wykonano eksportu ani zapisu.
+- [x] Ponowny audyt GitHub: aktualny main jest React SPA; 61 tras React, brak plików TanStack Start runtime w `src/`, brak zależności `@tanstack/react-start`. Jedyny `editor.server.ts` jest częścią Edge Function.
+- [x] Ostatni odczyt CI main przed scaleniami: build dla SHA `8270313e2a4a9d0776e5bc52f9bc64bfe1ba2939` PASS (run 50338752420). Po scaleniu PR #146/#147 wymagany jest nowy push CI dla aktualnego main.
+- [ ] PR #148 ma konflikt (GitHub `mergeable_state=dirty`); nie scalać bez odświeżenia i ręcznego uzgodnienia zmian roadmapy. Jego aktualizacja dotyczy wdrożenia `tnb-library-delivery v2`, ale nie potwierdza testu runtime.
+- [ ] PR #135/#136 zawierają istotne korekty dotyczące pominiętych authenticated E2E i odroczenia operatora płatności, ale ich podstawa jest starsza niż obecny main; przenieść aktualne fakty do bieżącej dokumentacji, nie scalać starych gałęzi w ciemno.
+- [ ] PR #106 nie scalać w obecnej postaci: dodaje wygenerowany `package-lock.json` i zmiany CI z 11.12; trzeba rozwiązać builder CyberFolks w zgodzie z Bun i zweryfikować nowy lockfile na aktualnym main.
+- [ ] PR #103/#25/#17 są starszymi, nakładającymi się próbami strony przedpremierowej/listy zapisów; porównać z aktualnym modelem przedpremiery i zamknąć duplikaty dopiero po potwierdzeniu, że nie zawierają unikalnej funkcjonalności.
+- [ ] Źródło starego Supabase `dgyeadkyuguuuruzkbmu`: uzyskać autoryzowany dostęp read-only lub kompletny eksport. Aktualna integracja Supabase pokazuje wyłącznie projekt docelowy `pmdfiipontreuclfumdh`. Bez eksportu nie przenosić i nie kasować danych.
+- [ ] Storage: odzyskać oryginalne binaria ze starego Storage/R2; zweryfikować bucket, ścieżkę, MIME, rozmiar i SHA-256. Nie zastępować oryginałów generowanymi obrazami.
+- [ ] Edge Functions: wykonać pełne porównanie 29/29 katalogów i wdrażać wyłącznie pojedyncze, przetestowane różnice z planem rollbacku.
+- [ ] Auth/E2E: przygotować odrębne konta testowe i sekrety CI poza rozmową; potwierdzić, że scenariusze user/admin wykonują się, a nie są SKIP.
+- [ ] Hosting: CodeMindAI GitHub sync jest aktywny i wskazuje SHA main; autodeploy pozostaje nieskuteczny, `target_verified=false`, ostatni deploy failed z `CYBERFOLKS_SOURCE_FILE_MISSING: package-lock.json`, `files_total=0`. Nie dodawać sztucznego npm lockfile ani nie uruchamiać deployu, dopóki nie zostanie zweryfikowany target i sposób budowania Bun.
+- [ ] Płatności pozostają ostatnim etapem zgodnie z decyzją właściciela; nie aktywować operatora LIVE ani nie wykonywać transakcji.
+- [ ] Nie usuwać starego projektu, danych, bucketów ani archiwalnych gałęzi przed zakończeniem eksportu, walidacji parytetu, backupu i testu odtworzenia.
