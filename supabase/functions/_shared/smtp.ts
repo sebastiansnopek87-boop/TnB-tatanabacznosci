@@ -20,6 +20,7 @@ export type SmtpConfig = {
 let runtimeConfig: SmtpConfig | null = null;
 let runtimeSender = "";
 export function setSmtpRuntimeConfig(config: SmtpConfig | null, sender = "") { runtimeConfig = config; runtimeSender = sender.toLowerCase(); }
+export function smtpSender(): string { return (runtimeConfig ? runtimeSender : env("SMTP_FROM")).toLowerCase(); }
 
 function env(name: string): string {
   return (Deno.env.get(name) ?? "").trim();
