@@ -7,6 +7,7 @@ export type NotificationTemplate = { key: string; required: string[]; subject: s
 export type NotificationTemplateInput = { key: string; subject: string; html: string; text: string };
 export type NotificationOverview = {
   canEdit: boolean;
+  smtp: { host: string; port: number; secure: boolean; username: string; from: string };
   provider: { name: string; connected: boolean; domainStatus: "verified" | "pending" };
   settings: { sender: string; sender_name: string; reply_to: string | null; delivery_mode: "test" | "live"; recipient: string | null };
   events: Array<EventDef & { enabled: boolean; customized: boolean }>;
