@@ -9,7 +9,7 @@ export type SmtpMessage = {
   text: string;
 };
 
-type SmtpConfig = {
+export type SmtpConfig = {
   host: string;
   port: number;
   secure: boolean;
@@ -17,11 +17,17 @@ type SmtpConfig = {
   password: string;
 };
 
+let runtimeConfig: SmtpConfig | null = null;
+let runtimeSender = "";
+export function setSmtpRuntimeConfig(config: SmtpConfig | null, sender = "") { runtimeConfig = config; runtimeSender = sender.toLowerCase(); }
+export function smtpSender(): string { return (runtimeConfig ? runtimeSender : env("SMTP_FROM")).toLowerCase(); }
+
 function env(name: string): string {
   return (Deno.env.get(name) ?? "").trim();
 }
 
 export function smtpConfig(): { configured: boolean; host: string | null; port: number | null; secure: boolean; reason: string | null } {
+  if (runtimeConfig) return { configured: true, host: runtimeConfig.host, port: runtimeConfig.port, secure: runtimeConfig.secure, reason: null };
   const host = env("SMTP_HOST") || env("SMTP_HOSTNAME");
   const portRaw = env("SMTP_PORT");
   const port = portRaw ? Number(portRaw) : 0;
@@ -65,10 +71,8 @@ function transport(config: SmtpConfig) {
 export async function verifySmtp(): Promise<void> {
   const state = smtpConfig();
   if (!state.configured) throw new Error(state.reason ?? "smtp_not_configured");
-  const config: SmtpConfig = {
-    host: state.host!,
-    port: state.port!,
-    secure: state.secure,
+  const config: SmtpConfig = runtimeConfig ?? {
+    host: state.host!, port: state.port!, secure: state.secure,
     user: env("SMTP_USERNAME") || env("SMTP_USER"),
     password: Deno.env.get("SMTP_PASSWORD") ?? Deno.env.get("SMTP_PASS") ?? "",
   };
@@ -78,14 +82,14 @@ export async function verifySmtp(): Promise<void> {
 export async function sendSmtpMail(message: SmtpMessage): Promise<{ messageId: string | null }> {
   const state = smtpConfig();
   if (!state.configured) throw new Error(state.reason ?? "smtp_not_configured");
-  const config: SmtpConfig = {
+  const config: SmtpConfig = runtimeConfig ?? {
     host: state.host!,
     port: state.port!,
     secure: state.secure,
     user: env("SMTP_USERNAME") || env("SMTP_USER"),
     password: Deno.env.get("SMTP_PASSWORD") ?? Deno.env.get("SMTP_PASS") ?? "",
   };
-  const configuredSender = env("SMTP_FROM").toLowerCase();
+  const configuredSender = (runtimeConfig ? runtimeSender : env("SMTP_FROM")).toLowerCase();
   const messageSender = (message.from.match(/<([^>]+)>/)?.[1] ?? message.from).trim().toLowerCase();
   if (messageSender !== configuredSender) throw new Error("smtp_sender_mismatch");
   const result = await transport(config).sendMail({
