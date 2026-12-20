@@ -584,3 +584,13 @@ Szczegóły, źródła danych i kroki wdrożenia: `docs/operations/prelaunch-sig
 - [x] Preflight potwierdził Node.js `v22.24.0` i brak Bun (`BUN_MISSING`) w izolowanym workerze. Action nie wykonuje SSH ani publikacji.
 - [ ] Nie ma dostępnej Native Action instalującej/uruchamiającej Bun ani weryfikującej target CyberFolks. App-core runner health/release endpoints zwracają `admin_required` w obecnym kontekście.
 - [ ] Wymaga rozwiązania na poziomie środowiska runnera i dostępu administracyjnego do konfiguracji targetu. Nie zmieniać lockfile ani nie tworzyć `server.js` zastępczego.
+
+
+### Ujednolicenie środowisk i produkcji — kontynuacja 2026-12-20 22:10 UTC
+
+- [x] Potwierdzono, że CodeMindAI jest zsynchronizowany z GitHub `main`, commit `930e3e67ddb66d1eb462a563b45efd239fd8478b`.
+- [x] Otworzono podgląd CodeMindAI. Jest uruchamiany przez środowisko Vite/esbuild-wasm; sam podgląd nie stanowi publikacji na CyberFolks ani potwierdzenia wersji produkcyjnej.
+- [x] Potwierdzono ponownie, że autodeploy CyberFolks ma `target_verified=false`, tryb `build`, a ostatnia próba nie wysłała żadnych plików (`files_total=0`) z błędem braku `package-lock.json`.
+- [ ] Podgląd aplikacji przez izolowany browser został zablokowany polityką projektu (`browser_requires_unrestricted_project_policy`); nie uzyskano z niego obrazu działającej aplikacji.
+- [ ] Produkcja `tatanabacznosci.pl` nie została jeszcze porównana pod kątem HTML/assetów z podglądem CodeMindAI. Nie można zatem wskazać konkretnego hasha starego frontendu produkcji.
+- [ ] Następny etap wykonawczy: odblokować i zweryfikować target CyberFolks oraz dostarczyć statyczny build `dist` z aktualnego `main`; następnie sprawdzić domenę główną, zasoby i fallback tras SPA. Nie zmieniać Supabase ani nie przywracać `package-lock.json`.
