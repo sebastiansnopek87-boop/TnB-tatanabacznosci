@@ -563,6 +563,16 @@ Szczegóły, źródła danych i kroki wdrożenia: `docs/operations/prelaunch-sig
 
 - [x] PR #151 przeszedł wszystkie 30 zadań CI (run #1231, conclusion: success) i został scalony do `main` metodą squash; commit: `351e99698987936246a59a86f72e2f2ca5331b67`.
 - [x] Funkcja Supabase `tnb-notifications` wdrożona z plików aktualnego `main`; aktywna wersja 2, `verify_jwt=true`. Potwierdzono odczytem produkcyjnym: `configureSmtp`, pobieranie konfiguracji przez `tnb_smtp_get_config`, użycie nadawcy z Vault oraz obecność współdzielonych modułów SMTP i kontroli ról.
-- [ ] Workflow CI dla zdarzenia push po merge commita `351e99698987936246a59a86f72e2f2ca5331b67` był w trakcie wykonywania przy ostatnim odczycie; sprawdzić wynik końcowy.
+- [x] Workflow CI dla commita dokumentacji `212f08513633e8ccff3487ae55e68624e996d7db` zakończył się sukcesem (run #50626507289): build, edge-payment-helper-tests i wszystkie 29 kontroli typów Edge Functions PASS.
 - [ ] Runtime SMTP nadal wymaga wprowadzenia prawidłowych danych przez superadministratora i testu połączenia. Nie wykonano wysyłki testowej ani rzeczywistej.
 - [ ] Autodeploy React SPA nadal zablokowany: `target_verified=false`, błąd źródła CyberFolks `package-lock.json` przy repo opartym na `bun.lock`. Nie deklarować wdrożenia strony na podstawie samego merge.
+
+
+## Ponowna kontrola buildu i autodeploy — 2026-12-20
+
+- [x] Potwierdzono w GitHub: `package-lock.json` nie istnieje na `main`, `bun.lock` istnieje; nie odtwarzać npm lockfile.
+- [x] CI dla aktualnego commita `212f08513633e8ccff3487ae55e68624e996d7db` zakończone sukcesem: build, edge-payment-helper-tests i 29/29 kontroli typów Edge Functions.
+- [x] CodeMindAI GitHub sync wskazuje ten sam SHA jako zsynchronizowany; audyt manifestu źródeł na CyberFolks ma status `ok`.
+- [ ] Autodeploy nadal nie działa: ostatnia próba 2026-12-20 12:57 UTC zakończyła się `CYBERFOLKS_SOURCE_FILE_MISSING: package-lock.json`, `files_total=0`. Ustawienie `source_mode=build` nadal uruchamia builder npm. `target_verified=false` blokuje zmianę trybu dostawy przez dostępne API ustawień; nie zmieniać ustawień z pominięciem walidacji targetu.
+- [ ] Wymagana operacja: zweryfikować/odblokować istniejący target CyberFolks w panelu połączenia, następnie przełączyć dostawę na gotowy katalog `dist` (tryb `dir`, źródło `dist`) albo na jawne ścieżki artefaktu i wykonać deploy. Nie przywracać `package-lock.json`.
+- [ ] Po publikacji sprawdzić HTTP/HTTPS, index.html, assety JS/CSS, fallback SPA dla głębokich tras i zgodność wdrożonego SHA/manifestu. Do tego czasu React SPA nie jest potwierdzone na produkcji.
