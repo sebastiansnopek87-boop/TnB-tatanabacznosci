@@ -552,7 +552,17 @@ Szczegóły, źródła danych i kroki wdrożenia: `docs/operations/prelaunch-sig
 - [x] PR #151: formularz superadmina i zapis konfiguracji SMTP w Supabase Vault; migracja `tnb_smtp_vault_management` jest zastosowana w projekcie docelowym.
 - [x] Poprawiono obsługę wartości SSL/TLS zwracanej przez Vault oraz walidację portu w formularzu.
 - [x] Wysyłka i ponawianie powiadomień korzystają z adresu nadawcy przechowywanego razem z konfiguracją SMTP w Vault; usunięto rozjazd z historycznym `email_settings.sender_local_part/domain`.
-- [ ] PR #151 pozostaje otwarty. Ostatni odczyt GitHub nie zwracał runów ani statusów CI dla aktualnego HEAD `d5859c7bb817254ffab841b3015db662a88f10a4`; wcześniejszy run #1226 nadal nie udostępniał jobów. Nie scalać ani nie wdrażać funkcji bez rzeczywistego wyniku CI.
-- [ ] Po CI: scalić PR, wdrożyć wyłącznie `tnb-notifications` z zatwierdzonego źródła i porównać aktywną wersję Edge Function z repo. Nie wykonywać testowej ani rzeczywistej wysyłki bez uzgodnionego odbiorcy i potwierdzenia konfiguracji.
+- [x] PR #151 scalony metodą squash do `main` jako commit `351e99698987936246a59a86f72e2f2ca5331b67`; HEAD PR `7af4cf4b6486bd7528dcc80cfbc89f7a0392e6c0`. Wszystkie 30 zadań CI dla PR zakończyło się sukcesem.
+- [x] `tnb-notifications` wdrożono z `main` do Supabase `pmdfiipontreuclfumdh`: aktywna wersja 2, `verify_jwt=true`. Odczyt po wdrożeniu potwierdził obecność `configureSmtp`, RPC Vault `tnb_smtp_get_config`, obsługę `smtpSender` i plików współdzielonych SMTP/role-check.
+- [ ] Pozostaje runtime/E2E z autoryzowanym kontem superadmina i skonfigurowanym SMTP; bez zgody nie wysyłać wiadomości. Weryfikacja plików i aktywnej wersji nie potwierdza jeszcze połączenia z serwerem pocztowym.
 - [ ] Autodeploy React SPA nadal nie działa: target CyberFolks ma `target_verified=false`, a builder oczekuje `package-lock.json`, którego repo celowo nie zawiera (projekt używa `bun.lock`). Nie dodawać sztucznego lockfile; wymagane jest zweryfikowanie targetu i zgodnego z Bun sposobu publikacji.
 - [ ] Archiwum multimediów z 2026-12-19 pozostaje do bezpiecznego importu do Storage po porównaniu manifestu, bucketów, ścieżek i SHA-256. Nie nadpisano żadnego obiektu ani referencji.
+
+
+## Zamknięcie PR #151 i wdrożenie SMTP — 2026-12-20
+
+- [x] PR #151 przeszedł wszystkie 30 zadań CI (run #1231, conclusion: success) i został scalony do `main` metodą squash; commit: `351e99698987936246a59a86f72e2f2ca5331b67`.
+- [x] Funkcja Supabase `tnb-notifications` wdrożona z plików aktualnego `main`; aktywna wersja 2, `verify_jwt=true`. Potwierdzono odczytem produkcyjnym: `configureSmtp`, pobieranie konfiguracji przez `tnb_smtp_get_config`, użycie nadawcy z Vault oraz obecność współdzielonych modułów SMTP i kontroli ról.
+- [ ] Workflow CI dla zdarzenia push po merge commita `351e99698987936246a59a86f72e2f2ca5331b67` był w trakcie wykonywania przy ostatnim odczycie; sprawdzić wynik końcowy.
+- [ ] Runtime SMTP nadal wymaga wprowadzenia prawidłowych danych przez superadministratora i testu połączenia. Nie wykonano wysyłki testowej ani rzeczywistej.
+- [ ] Autodeploy React SPA nadal zablokowany: `target_verified=false`, błąd źródła CyberFolks `package-lock.json` przy repo opartym na `bun.lock`. Nie deklarować wdrożenia strony na podstawie samego merge.
