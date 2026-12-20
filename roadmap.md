@@ -576,3 +576,11 @@ Szczegóły, źródła danych i kroki wdrożenia: `docs/operations/prelaunch-sig
 - [ ] Autodeploy nadal nie działa: ostatnia próba 2026-12-20 12:57 UTC zakończyła się `CYBERFOLKS_SOURCE_FILE_MISSING: package-lock.json`, `files_total=0`. Ustawienie `source_mode=build` nadal uruchamia builder npm. `target_verified=false` blokuje zmianę trybu dostawy przez dostępne API ustawień; nie zmieniać ustawień z pominięciem walidacji targetu.
 - [ ] Wymagana operacja: zweryfikować/odblokować istniejący target CyberFolks w panelu połączenia, następnie przełączyć dostawę na gotowy katalog `dist` (tryb `dir`, źródło `dist`) albo na jawne ścieżki artefaktu i wykonać deploy. Nie przywracać `package-lock.json`.
 - [ ] Po publikacji sprawdzić HTTP/HTTPS, index.html, assety JS/CSS, fallback SPA dla głębokich tras i zgodność wdrożonego SHA/manifestu. Do tego czasu React SPA nie jest potwierdzone na produkcji.
+
+
+### Diagnostyka środowiska CodeMindAI — 2026-12-20 21:29 UTC
+
+- [x] Uruchomiono istniejącą, bezpieczną Native Action preflight (run `1bd1b5e1-b8d6-4bc6-950d-8ff9dc2ecdbf`): projekt `tnb-react-spa`, build `vite build`, obecny `bun.lock`, test i typecheck skonfigurowane.
+- [x] Preflight potwierdził Node.js `v22.24.0` i brak Bun (`BUN_MISSING`) w izolowanym workerze. Action nie wykonuje SSH ani publikacji.
+- [ ] Nie ma dostępnej Native Action instalującej/uruchamiającej Bun ani weryfikującej target CyberFolks. App-core runner health/release endpoints zwracają `admin_required` w obecnym kontekście.
+- [ ] Wymaga rozwiązania na poziomie środowiska runnera i dostępu administracyjnego do konfiguracji targetu. Nie zmieniać lockfile ani nie tworzyć `server.js` zastępczego.
