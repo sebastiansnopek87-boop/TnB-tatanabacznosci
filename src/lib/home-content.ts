@@ -1,11 +1,11 @@
-import hero from "@/assets/hero-opt.jpg";
+import hero from "@/assets/tnb-hero-ojciec-zolnierz.jpg";
 import banner from "@/assets/banner-opt.jpg";
-import cardHistoria from "@/assets/card-historia.jpg";
-import cardBiblioteka from "@/assets/card-biblioteka.jpg";
-import cardPodcast from "@/assets/card-podcast.jpg";
-import tileSpolecznosc from "@/assets/tile-spolecznosc.jpg";
-import tileSpotkania from "@/assets/tile-spotkania.jpg";
-import tileTworczosc from "@/assets/tile-tworczosc.jpg";
+import cardHistoria from "@/assets/tnb-historia-beret-orzel.jpg";
+import cardBiblioteka from "@/assets/tnb-biblioteka-ksiazki.jpg";
+import cardPodcast from "@/assets/tnb-podcast-mikrofon.jpg";
+import tileSpolecznosc from "@/assets/tnb-wspolnota-ojcow.jpg";
+import tileSpotkania from "@/assets/tnb-wsparcie-ojciec-dziecko.jpg";
+import tileTworczosc from "@/assets/tnb-kierunek-kompas-mapa.jpg";
 import { newSection, type HomeKind, type PageItem, type PageSection } from "./pages";
 import { CINEMATIC_ASSETS, newCinematicSection } from "./cinematic-content";
 import { HOME_CTA_DEFAULTS } from "./home-cta";
@@ -107,13 +107,13 @@ export function homeDefaultSections(): PageSection[] {
       { title: "Moje TNB", body: "Twój profil, postępy, zapisane treści", href: "/moje-tnb" },
     ] }),
     sec("home_pillars", "homepillars", {}, { items: [
-      { title: "Moja historia", body: "Od trudnych początków, przez 18 lat służby, po rodzinę, życie po mundurze i wszystko to, co nauczyło mnie pokory, odpowiedzialności i wdzięczności.", cta: "Poznaj moją drogę", href: "/moja-historia", image: "asset:card-historia", alt: "Portret mężczyzny w ciepłym świetle" },
+      { title: "Moja historia", body: "Od trudnych początków, przez 18 lat służby, po rodzinę, życie po mundurze i wszystko to, co nauczyło mnie pokory, odpowiedzialności i wdzięczności.", cta: "Poznaj moją drogę", href: "/moja-historia", image: "asset:card-historia", alt: "Wojskowy beret z polskim orłem" },
       { title: "Biblioteka TNB", body: "E-booki, zeszyty ćwiczeń, dokumenty, nagrania i materiały, które zostają na dłużej.", cta: "Przeglądaj materiały", href: "/biblioteka", image: "asset:card-biblioteka", alt: "Książki i kubek kawy w ciepłym świetle" },
       { title: "Głos TNB", body: "Rozmowy o życiu, wartościach, relacjach, wyzwaniach i powrotach. Prawdziwe historie, bez udawania.", cta: "Posłuchaj Głosu TNB", href: "/podcast", image: "asset:card-podcast", alt: "Mikrofon studyjny" },
     ] }),
     sec("home_tiles", "hometiles", {}, { items: [
       { title: "Rozmowy społeczności", body: "Miejsce, w którym możesz czytać, komentować, dzielić się doświadczeniami i być częścią czegoś większego.", href: "/spolecznosc", image: "asset:tile-spolecznosc", alt: "Ludzie przy ognisku" },
-      { title: "Spotkania 1:1", body: "Czas na rozmowę.\nCzas dla Ciebie.", href: "/spotkania/rozmowa-1-1", image: "asset:tile-spotkania", alt: "Rozświetlona chata wieczorem" },
+      { title: "Spotkania 1:1", body: "Czas na rozmowę.\nCzas dla Ciebie.", href: "/spotkania/rozmowa-1-1", image: "asset:tile-spotkania", alt: "Ojciec wspierający syna" },
       { title: "Moja twórczość", body: "Muzyka, wiersze, teksty.\nInny wymiar tych samych doświadczeń.", href: "/biblioteka", image: "asset:tile-tworczosc", alt: "Kompas i mapa" },
     ] }),
     sec("home_quote_newsletter", "homequote", {

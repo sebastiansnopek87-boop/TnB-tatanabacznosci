@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, Clock } from "lucide-react";
-import spotkaniaImg from "@/assets/tile-spotkania.jpg";
+import spotkaniaImg from "@/assets/tnb-wspolnota-ojcow.jpg";
 import { Button } from "@/components/ui/button";
 
 /** Planned target modules. Flip `active` to true once the route exists. */
