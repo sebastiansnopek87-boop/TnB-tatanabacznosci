@@ -73,7 +73,7 @@ export function QuoteNewsletter({ s, a = noA, imageSrc }: HomeBlockProps) {
           <h2 {...a("f:newsHeading")} className="text-[0.82rem] uppercase tracking-[0.16em] text-gold">{f("newsHeading")}</h2>
           <p {...a("f:newsBody")} className="mt-2 whitespace-pre-line text-[0.82rem] leading-[1.6] text-muted-foreground">{f("newsBody")}</p>
           <form onSubmit={handleSubmit} noValidate className="mt-4">
-            <div className="flex flex-wrap gap-3">
+            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
               <input
                 type="email"
                 value={email}
@@ -81,12 +81,12 @@ export function QuoteNewsletter({ s, a = noA, imageSrc }: HomeBlockProps) {
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="Twój e-mail"
                 aria-label="Twój e-mail"
-                className="min-w-[12rem] flex-1 border border-border bg-background/60 px-4 py-3 text-[0.85rem] text-foreground placeholder:text-muted-foreground focus:border-gold focus:outline-none"
+                className="w-full min-w-0 flex-1 border border-border bg-background/60 px-4 py-3 text-[0.85rem] text-foreground placeholder:text-muted-foreground focus:border-gold focus:outline-none sm:min-w-[12rem]"
               />
               <button
                 type="submit"
                 disabled={busy}
-                className="inline-flex items-center gap-6 bg-gold px-6 py-3 text-[0.72rem] uppercase tracking-[0.14em] text-primary-foreground transition-colors hover:bg-gold-bright disabled:opacity-60"
+                className="inline-flex w-full items-center justify-center gap-6 bg-gold px-6 py-3 text-[0.72rem] uppercase tracking-[0.14em] text-primary-foreground transition-colors hover:bg-gold-bright disabled:opacity-60 sm:w-auto"
               >
                 {busy ? "Zapisywanie…" : "Zapisz się"}
                 {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowRight className="h-4 w-4" strokeWidth={2} />}

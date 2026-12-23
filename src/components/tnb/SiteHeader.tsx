@@ -86,9 +86,9 @@ export function SiteHeader() {
   const solid = "bg-gold text-[0.72rem] uppercase tracking-[0.14em] text-primary-foreground transition-colors hover:bg-gold-bright";
 
   return (
-    <div className="h-[86px] shrink-0">
+    <div className="shrink-0" style={{ height: "calc(86px + env(safe-area-inset-top, 0px))" }}>
     <header className="fixed inset-x-0 top-0 z-40 bg-surface-deep/60 backdrop-blur-md">
-      <div className="flex h-[86px] items-center gap-2 px-3 sm:gap-6 sm:px-5 lg:px-10">
+      <div className="flex items-center gap-2 px-3 sm:gap-6 sm:px-5 lg:px-10" style={{ height: "calc(86px + env(safe-area-inset-top, 0px))", paddingTop: "env(safe-area-inset-top, 0px)", boxSizing: "border-box" }}>
         <Link to="/" aria-label="Tata Na Baczności — strona główna" className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3 lg:gap-4">
           <img
             src={imgSrc}
@@ -96,10 +96,10 @@ export function SiteHeader() {
             className={`${imgCls} max-h-[74px] max-w-[56px] sm:max-h-none sm:max-w-none lg:!mb-0`}
           />
           <span className="block min-w-0">
-            <span className="text-copper block break-words font-display text-sm font-bold uppercase leading-tight sm:text-[1.45rem]">
+            <span data-tnb-brand-name className="text-copper block min-w-0 break-words font-display text-[0.78rem] font-bold uppercase leading-tight min-[360px]:text-sm sm:text-[1.45rem]">
               {brand?.site_name || "Tata Na Baczności"}
             </span>
-            {slogan && <span data-brand-slogan className="mt-1 block max-w-[40ch] break-words text-[0.6rem] uppercase leading-tight text-gold/70 sm:text-xs">{slogan}</span>}
+            {slogan && <span data-brand-slogan data-tnb-brand-slogan className="mt-1 block max-w-[40ch] break-words text-[0.6rem] uppercase leading-tight text-gold/70 sm:text-xs">{slogan}</span>}
           </span>
         </Link>
 
@@ -184,7 +184,7 @@ export function SiteHeader() {
           </div>
         </dialog>, document.body
       )}
-      {searchOpen && <div id="tnb-header-search" className="max-h-[calc(100dvh-86px)] overflow-y-auto border-t border-border bg-surface-deep/95"><HeaderSearch onClose={() => setSearchOpen(false)} /></div>}
+      {searchOpen && <div id="tnb-header-search" className="overflow-y-auto border-t border-border bg-surface-deep/95" style={{ maxHeight: "calc(100dvh - 86px - env(safe-area-inset-top, 0px))" }}><HeaderSearch onClose={() => setSearchOpen(false)} /></div>}
     </header>
     </div>
   );

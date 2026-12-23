@@ -10,6 +10,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { MaintenanceGate } from "@/components/tnb/MaintenanceGate";
 import { VisualEffects } from "@/components/tnb/VisualEffects";
 import { ModuleGate } from "@/components/tnb/ModuleGate";
+import { ViewportSupportNotice } from "@/components/tnb/ViewportSupportNotice";
 import { brandSrc, useBrand } from "@/hooks/use-brand-settings";
 
 // Applies admin-set branding (favicon, share image, homepage SEO) to the document head.
@@ -142,6 +143,7 @@ function RootComponent() {
       {createPortal(<HeadContent />, document.head)}
       <BrandHead />
       <VisualEffects />
+      <ViewportSupportNotice />
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
       <MaintenanceGate><ModuleGate><Outlet /></ModuleGate></MaintenanceGate>
       <Toaster position="bottom-right" />
