@@ -263,3 +263,38 @@
   .fx-reveal { opacity: 1 !important; transform: none !important; transition: none !important; }
   .tnb-menu[open] { animation: none !important; }
 }
+
+
+/* Responsive foundations: use the CSS layout viewport, not device-pixel resolution. */
+html,
+body,
+#root {
+  width: 100%;
+  min-width: 0;
+}
+
+#root {
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+/* Safari on iOS: retain a viewport-height fallback on older versions. */
+.tnb-menu {
+  height: 100vh;
+  height: 100dvh;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+@supports (padding: max(0px)) {
+  .tnb-menu {
+    padding-left: max(0px, env(safe-area-inset-left));
+    padding-right: max(0px, env(safe-area-inset-right));
+  }
+}
+
+@media (max-width: 359px) {
+  [data-tnb-brand-slogan] {
+    display: none;
+  }
+}
