@@ -4,10 +4,12 @@ import { renderToString } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // Test doubles only: the article row is read from the database, episodes and meetings from their functions.
-const { invoke, articleRead } = vi.hoisted(() => ({ invoke: vi.fn(), articleRead: vi.fn() }));
+const { invoke, articleRead, eq, lte } = vi.hoisted(() => ({ invoke: vi.fn(), articleRead: vi.fn(), eq: vi.fn(), lte: vi.fn() }));
 vi.mock("@/integrations/supabase/client", () => {
   const chain: Record<string, unknown> = {};
-  for (const k of ["select", "eq", "order", "limit"]) chain[k] = () => chain;
+  for (const k of ["select", "order", "limit"]) chain[k] = () => chain;
+  chain["eq"] = (...args: unknown[]) => { eq(...args); return chain; };
+  chain["lte"] = (...args: unknown[]) => { lte(...args); return chain; };
   chain["maybeSingle"] = () => articleRead();
   chain["then"] = (ok: (v: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(ok);
   return {
@@ -120,8 +122,11 @@ describe.each(cases)("detail route: $name", (c) => {
 
 describe("detail route: article content", () => {
   it("renders the article when the read succeeds", async () => {
+    eq.mockClear(); lte.mockClear();
     cases[0]!.ok!();
     const html = (await open("/artykuly/pierwszy")).html();
+    expect(eq).toHaveBeenCalledWith("status", "published");
+    expect(lte).toHaveBeenCalledWith("published_at", "now");
     expect(html).toContain("Tekst testowy");
     expect(html).not.toContain("Nie udało się wczytać artykułu");
   });

@@ -1,4 +1,11 @@
 begin;
+set local role anon;
+select (select count(id) from public.article_comments where status in ('visible','hidden')) comments,
+       (select count(article_id) from public.article_polls) polls,
+       (select count(*) from public.article_stats((select id from public.articles limit 1))) stats;
+rollback;
+
+begin;
 do $$
 declare
   member uuid := gen_random_uuid();

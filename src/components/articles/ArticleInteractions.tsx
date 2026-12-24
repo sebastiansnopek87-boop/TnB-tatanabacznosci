@@ -118,7 +118,10 @@ export function ArticleInteractions({ a }: { a: Article }) {
         <div className="mt-8">
           {uid ? (
             <Button variant={mine.data?.saved ? "default" : "outline"} disabled={busy || !mine.data}
-              onClick={() => run(() => setSaved(a.id, uid, !mine.data?.saved), mine.data?.saved ? "Usunięto z kolekcji." : "Zapisano w „Moja kolekcja artykułów”.")}>
+              onClick={() => run(async () => {
+                await setSaved(a.id, uid, !mine.data?.saved);
+                await qc.invalidateQueries({ queryKey: ["my-saved-articles", uid] });
+              }, mine.data?.saved ? "Usunięto z kolekcji." : "Dodano do zapisanych artykułów w Moje TNB.")}>
               {mine.data?.saved ? <><BookmarkCheck className="mr-2 h-4 w-4" />Zapisano</> : <><Bookmark className="mr-2 h-4 w-4" />Zapisz artykuł</>}
             </Button>
           ) : auth.status !== "loading" && (

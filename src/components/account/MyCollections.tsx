@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { listMyPurchases } from "@/lib/api/orders";
 import { listMySaved, setSaved } from "@/lib/article-interactions";
@@ -23,12 +24,17 @@ export function MyPurchases() {
 }
 
 export function MyArticles({ uid }: { uid: string }) {
+  const qc = useQueryClient();
   const q = useQuery({ queryKey: ["my-saved-articles", uid], queryFn: () => listMySaved(uid) });
   const cats = useQuery(articleCategoriesQuery());
   const [busy, setBusy] = useState<string | null>(null);
   async function remove(id: string) {
     setBusy(id);
-    try { await setSaved(id, uid, false); await q.refetch(); } catch { /* list stays unchanged */ } finally { setBusy(null); }
+    try {
+      await setSaved(id, uid, false);
+      await Promise.all([q.refetch(), qc.invalidateQueries({ queryKey: ["article-mine", id, uid] })]);
+    } catch { toast.error("Nie udało się usunąć artykułu z kolekcji."); }
+    finally { setBusy(null); }
   }
   if (q.isLoading) return <p className="text-sm text-muted-foreground">Ładowanie…</p>;
   if (q.error) return <p className="text-sm text-destructive">Nie udało się wczytać kolekcji.</p>;

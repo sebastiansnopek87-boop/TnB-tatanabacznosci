@@ -100,9 +100,10 @@ export async function listMySaved(uid: string): Promise<SavedItem[]> {
   if (error) throw new Error("Nie udało się pobrać kolekcji.");
   const ids = (data ?? []).map((r) => r.article_id);
   // RLS returns only articles that are still public; the rest are shown as unavailable.
-  const { data: arts } = ids.length
+  const { data: arts, error: articlesError } = ids.length
     ? await supabase.from("articles").select("id, slug, title, excerpt, category, cover, cover_alt, author_name, reading_minutes, published_at, updated_at").eq("status", "published").lte("published_at", "now").in("id", ids)
-    : { data: [] as any[] };
+    : { data: [] as any[], error: null };
+  if (articlesError) throw new Error("Nie udało się pobrać zapisanych artykułów.");
   const map = new Map((arts ?? []).map((a: any) => [a.id, a as ArticleCard]));
   return (data ?? []).map((r) => ({ ...r, article: map.get(r.article_id) ?? null }));
 }
