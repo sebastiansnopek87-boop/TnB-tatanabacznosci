@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import { ArrowUpRight, Menu, Search, UserRound, X } from "lucide-react";
 import { createPortal } from "react-dom";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
@@ -77,10 +78,14 @@ export function SiteHeader() {
   const imgCls = brand?.header_size ? HEADER_SIZES[brand.header_size] ?? DEFAULT_HEADER : DEFAULT_HEADER;
   async function signOut() {
     setOpen(false);
+    const { error } = await supabase.auth.signOut();
+    if (error) {
+      toast.error("Nie udało się wylogować. Spróbuj ponownie.");
+      return;
+    }
     await qc.cancelQueries();
     qc.clear();
     await navigate({ to: "/", replace: true });
-    await supabase.auth.signOut();
   }
   const outline = "border border-gold/70 text-[0.72rem] uppercase tracking-[0.14em] transition-colors hover:bg-gold/10";
   const solid = "bg-gold text-[0.72rem] uppercase tracking-[0.14em] text-primary-foreground transition-colors hover:bg-gold-bright";

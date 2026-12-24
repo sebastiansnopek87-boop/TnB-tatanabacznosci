@@ -10,7 +10,7 @@ export const Route = createFileRoute("/_authenticated")({
     let user;
     try {
       const { data, error } = await supabase.auth.getUser();
-      if (error || !data.user) throw error ?? new Error("Unauthenticated");
+      if (error || !data.user?.email_confirmed_at) throw error ?? new Error("Unauthenticated");
       user = data.user;
     } catch {
       throw redirect({ to: "/auth", search: returnSearch(location.pathname), replace: true });

@@ -2,6 +2,8 @@ import type { ErrorComponentProps } from "@tanstack/react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Outlet, Link, createRootRouteWithContext, useRouter, useRouterState, HeadContent } from "@tanstack/react-router";
 import { useEffect } from "react";
+import { createAuthLifecycle } from "@/lib/auth-lifecycle";
+import { useAuth } from "@/hooks/use-auth";
 import { createPortal } from "react-dom";
 
 import { Toaster } from "../components/ui/sonner";
@@ -123,18 +125,31 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const router = useRouter();
+  const { user } = useAuth();
+  const path = useRouterState({ select: (s) => s.location.pathname });
   useEffect(() => {
-    const { data } = supabase.auth.onAuthStateChange((event) => {
-      // A recovery link may land on any page (e.g. the site root) — always finish it on the reset screen.
-      if (event === "PASSWORD_RECOVERY" && window.location.pathname !== "/reset-password") {
-        router.navigate({ to: "/reset-password", replace: true });
-        return;
-      }
-      if (event !== "SIGNED_IN" && event !== "SIGNED_OUT" && event !== "USER_UPDATED") return;
-      router.invalidate();
-      if (event !== "SIGNED_OUT") queryClient.invalidateQueries();
+    const lifecycle = createAuthLifecycle({
+      clear: () => {
+        queryClient.clear();
+        router.clearCache();
+      },
+      refresh: () => {
+        void router.invalidate();
+        void queryClient.invalidateQueries();
+      },
+      recover: () => {
+        if (window.location.pathname !== "/reset-password") {
+          void router.navigate({ to: "/reset-password", replace: true });
+        }
+      },
     });
-    return () => data.subscription.unsubscribe();
+    const { data } = supabase.auth.onAuthStateChange((event, session) => {
+      lifecycle.handle(event, session?.user.id ?? null);
+    });
+    return () => {
+      data.subscription.unsubscribe();
+      lifecycle.dispose();
+    };
   }, [router, queryClient]);
 
 
@@ -145,7 +160,7 @@ function RootComponent() {
       <VisualEffects />
       <ViewportSupportNotice />
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-      <MaintenanceGate><ModuleGate><Outlet /></ModuleGate></MaintenanceGate>
+      <MaintenanceGate><ModuleGate><Outlet key={path === "/auth" || path === "/reset-password" ? "auth-flow" : user?.id ?? "guest"} /></ModuleGate></MaintenanceGate>
       <Toaster position="bottom-right" />
     </QueryClientProvider>
   );
