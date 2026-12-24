@@ -1,3 +1,4 @@
+import { commentAccess } from "@/lib/api/article-comment-access";
 import { useState, type FormEvent, type ReactNode } from "react";
 import type { User } from "@supabase/supabase-js";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -53,18 +54,9 @@ export function ProfileCard({ user, onSaved }: { user: User; onSaved: (u: User) 
       return (data as Array<{ tnb_id: string; display_mode: "nick" | "full_name"; display_name: string | null }>)[0] ?? null;
     },
   });
-  const [modeMsg, setModeMsg] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
-  async function chooseMode(mode: "nick" | "full_name") {
-    setModeMsg(null);
-    const { data, error } = await supabase.rpc("set_my_display_mode", { _mode: mode });
-    qc.invalidateQueries({ queryKey: ["my-identity"] });
-    if (error) {
-      return setModeMsg({ tone: "error", text: error.message?.includes("display_name_missing")
-        ? (mode === "nick" ? "Uzupełnij poniżej nick i zapisz zmiany — bez niego nie można publikować w społeczności." : "Uzupełnij poniżej imię i nazwisko i zapisz zmiany — bez nich nie można publikować w społeczności.")
-        : "Nie udało się zapisać ustawienia." });
-    }
-    setModeMsg({ tone: "ok", text: `Będziesz widoczny jako „${data}”.` });
-  }
+  const access = useQuery(commentAccess(user.id));
+  const [choice, setChoice] = useState<"nick" | "full_name" | null>(null);
+  const mode = choice ?? ident.data?.display_mode ?? "nick";
   const registered = new Date(user.created_at).toLocaleDateString("pl-PL", { day: "numeric", month: "long", year: "numeric" });
 
   async function save(e: FormEvent) {
@@ -72,18 +64,27 @@ export function ProfileCard({ user, onSaved }: { user: User; onSaved: (u: User) 
     setMsg(null);
     const parsed = profileSchema.safeParse(p);
     if (!parsed.success) return setMsg({ tone: "error", text: parsed.error.issues[0]?.message ?? "Nieprawidłowe dane." });
+    if (!ident.data) return setMsg({ tone: "error", text: "Nie udało się odczytać podpisu. Odśwież stronę." });
+    if (mode === "full_name" && (!parsed.data.first_name || !parsed.data.last_name))
+      return setMsg({ tone: "error", text: "Podaj imię i nazwisko albo wybierz podpis nickiem." });
+    if (mode === "nick" && !parsed.data.nick && (choice || ident.data.display_name))
+      return setMsg({ tone: "error", text: "Podaj nick albo wybierz publiczny podpis imieniem i nazwiskiem." });
     setBusy(true);
     const { data, error } = await supabase.auth.updateUser({ data: parsed.data });
-    setBusy(false);
-    if (error || !data.user) return setMsg({ tone: "error", text: "Nie udało się zapisać zmian. Spróbuj ponownie." });
+    if (error || !data.user) {
+      setBusy(false);
+      return setMsg({ tone: "error", text: "Nie udało się zapisać zmian. Spróbuj ponownie." });
+    }
     onSaved(data.user);
     setP(readProfile(data.user));
-    // Keep community signatures in sync with the edited nick / name.
-    const mode = ident.data?.display_mode ?? "nick";
-    const { error: sErr } = await supabase.rpc("set_my_display_mode", { _mode: mode });
-    qc.invalidateQueries({ queryKey: ["my-identity"] });
-    if (sErr?.message?.includes("display_name_missing"))
-      return setMsg({ tone: "error", text: mode === "nick" ? "Zapisano, ale brakuje nicku — uzupełnij go albo wybierz podpis imieniem i nazwiskiem." : "Zapisano, ale brakuje imienia lub nazwiska — uzupełnij je albo wybierz podpis nickiem." });
+    const { error: sErr } = mode === "nick" && !parsed.data.nick ? { error: null } : await supabase.rpc("set_my_display_mode", { _mode: mode });
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: ["my-identity", user.id] }),
+      qc.invalidateQueries({ queryKey: commentAccess(user.id).queryKey }),
+      qc.invalidateQueries({ queryKey: ["article-comments"] }),
+    ]);
+    setBusy(false);
+    if (sErr) return setMsg({ tone: "error", text: "Dane zapisane, ale nie udało się zmienić podpisu. Spróbuj ponownie." });
     setMsg({ tone: "ok", text: "Zmiany zostały zapisane." });
   }
 
@@ -99,14 +100,19 @@ export function ProfileCard({ user, onSaved }: { user: User; onSaved: (u: User) 
         <legend className="px-1 text-sm font-medium text-foreground">Jak chcesz być widoczny w społeczności?</legend>
         <div className="flex flex-wrap gap-2">
           {([["nick", "Mój nick"], ["full_name", "Moje imię i nazwisko"]] as const).map(([v, l]) => (
-            <Button key={v} type="button" variant={ident.data?.display_mode === v ? "default" : "outline"} aria-pressed={ident.data?.display_mode === v} disabled={!ident.data} onClick={() => chooseMode(v)}>{l}</Button>
+            <Button key={v} type="button" variant={mode === v ? "default" : "outline"} aria-pressed={mode === v} disabled={!ident.data || busy} onClick={() => setChoice(v)}>{l}</Button>
           ))}
         </div>
-        {ident.data && !modeMsg && (ident.data.display_name
-          ? <p className="text-xs text-muted-foreground">Inni widzą Cię jako „{ident.data.display_name}”.</p>
-          : <AuthNotice tone="error">{ident.data.display_mode === "nick" ? "Nie masz jeszcze nicku — uzupełnij go poniżej, aby publikować w społeczności." : "Brakuje imienia lub nazwiska — uzupełnij je poniżej, aby publikować w społeczności."}</AuthNotice>)}
-        {modeMsg && <AuthNotice tone={modeMsg.tone}>{modeMsg.text}</AuthNotice>}
+        <p className="text-xs text-muted-foreground">Po zapisaniu wybrany podpis będzie publiczny także przy wcześniejszych wpisach i komentarzach.</p>
+        {ident.isError && <Button type="button" onClick={() => ident.refetch()}>Ponów pobieranie podpisu</Button>}
       </fieldset>
+      <div className="mb-5 text-sm" role="status">
+        <p>Do komentowania artykułów potrzebne są imię, nazwisko i zgoda administratora. Telefon jest opcjonalny.</p>
+        {access.data && <p>{access.data.approved ? "Administrator wyraził zgodę." : "Czekasz na zgodę administratora."}
+          {!access.data.profile_complete && " Uzupełnij imię i nazwisko."}
+          {!access.data.signed && " Wybierz podpis i zapisz zmiany."}</p>}
+        {access.isError && <Button onClick={() => access.refetch()}>Ponów sprawdzanie zgody</Button>}
+      </div>
       <form onSubmit={save} noValidate className="space-y-4">
         <Field id="nick" label="Nick"><Input id="nick" className={cls} value={p.nick} onChange={set("nick")} /></Field>
         <div className="grid gap-4 sm:grid-cols-2">

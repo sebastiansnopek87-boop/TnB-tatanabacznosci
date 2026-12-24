@@ -2921,6 +2921,14 @@ export type Database = {
           size: number
         }[]
       }
+      article_comment_access: {
+        Args: { target_id?: string }
+        Returns: { confirmed: boolean; profile_complete: boolean; signed: boolean; approved: boolean }[]
+      }
+      set_article_comment_approval: {
+        Args: { target_id: string; allow_comments: boolean }
+        Returns: undefined
+      }
       article_is_public: { Args: { _article: string }; Returns: boolean }
       article_poll_open: {
         Args: { _article: string; _opt: number }
