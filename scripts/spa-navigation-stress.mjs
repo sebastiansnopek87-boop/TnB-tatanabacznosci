@@ -17,7 +17,7 @@ try {
     const errors = [];
     page.on("pageerror", e => errors.push(e.name));
     page.on("request", r => {
-      if (r.isNavigationRequest() && r.resourceType() === "document") documents++;
+      if (r.isNavigationRequest() && r.resourceType() === "document" && r.frame() === page.mainFrame()) documents++;
       if (["xhr", "fetch"].includes(r.resourceType())) requests++;
     });
     const response = await page.goto(base, { waitUntil: "domcontentloaded", timeout: 30000 });
