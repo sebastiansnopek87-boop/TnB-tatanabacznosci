@@ -72,12 +72,17 @@ export async function setSaved(articleId: string, uid: string, saved: boolean) {
 }
 
 export async function listArticleComments(articleId: string, signedIn: boolean): Promise<ArticleComment[]> {
-  const cols = signedIn
-    ? "id, author_name, body, status, created_at, updated_at, author_id"
-    : "id, author_name, body, status, created_at, updated_at";
-  const { data, error } = await supabase.from("article_comments").select(cols).eq("article_id", articleId).in("status", ["visible", "hidden"]).order("created_at");
+  const table = supabase.from("article_comments");
+  if (signedIn) {
+    const { data, error } = await table.select("id, author_name, body, status, created_at, updated_at, author_id")
+      .eq("article_id", articleId).in("status", ["visible", "hidden"]).order("created_at");
+    if (error) throw new Error("Nie udało się pobrać komentarzy.");
+    return (data ?? []).map((c) => ({ ...c, author_id: c.author_id ?? "" }));
+  }
+  const { data, error } = await table.select("id, author_name, body, status, created_at, updated_at")
+    .eq("article_id", articleId).eq("status", "visible").order("created_at");
   if (error) throw new Error("Nie udało się pobrać komentarzy.");
-  return (data ?? []).map((c) => ({ ...c, author_id: "author_id" in c && typeof c.author_id === "string" ? c.author_id : "" }));
+  return (data ?? []).map((c) => ({ ...c, author_id: "" }));
 }
 
 export async function addComment(articleId: string, body: string) {
