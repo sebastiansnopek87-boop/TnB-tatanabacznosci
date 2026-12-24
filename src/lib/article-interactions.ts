@@ -12,7 +12,10 @@ export type Stats = { reactions: Record<string, number>; poll: Record<number, nu
 
 export function interactionError(e: any): string {
   const m = String(e?.message ?? "");
-  if (m.includes("display_name_missing")) return "Uzupełnij nick albo imię i nazwisko w „Moje TNB”, aby komentować.";
+  if (m.includes("display_name_missing")) return "Wybierz i zapisz podpis w ustawieniach konta.";
+  if (m.includes("comment_profile_required")) return "Uzupełnij imię i nazwisko w ustawieniach konta.";
+  if (m.includes("comment_approval_required")) return "Czekasz na zgodę administratora na komentowanie.";
+  if (m.includes("article_unavailable")) return "Artykuł nie jest już dostępny.";
   if (m.includes("email_unconfirmed")) return "Potwierdź adres e-mail swojego konta (link z wiadomości po rejestracji), aby komentować.";
   if (m.includes("comment_too_fast")) return "Odczekaj chwilę przed dodaniem kolejnego komentarza.";
   if (m.includes("comment_duplicate")) return "Ten komentarz został już dodany.";
@@ -33,7 +36,8 @@ export async function getStats(articleId: string): Promise<Stats> {
 }
 
 export async function getPoll(articleId: string): Promise<Poll | null> {
-  const { data } = await supabase.from("article_polls").select("question, options, active").eq("article_id", articleId).maybeSingle();
+  const { data, error } = await supabase.from("article_polls").select("question, options, active").eq("article_id", articleId).maybeSingle();
+  if (error) throw error;
   return data ? { question: data.question, options: (data.options as string[]) ?? [], active: data.active } : null;
 }
 
@@ -43,6 +47,7 @@ export async function myState(articleId: string, uid: string) {
     supabase.from("article_poll_votes").select("option_index").eq("article_id", articleId).eq("user_id", uid).maybeSingle(),
     supabase.from("article_saves").select("article_id").eq("article_id", articleId).eq("user_id", uid).maybeSingle(),
   ]);
+  if (r.error || v.error || s.error) throw r.error || v.error || s.error;
   return { reaction: (r.data?.type ?? null) as ReactionType | null, vote: v.data?.option_index ?? null, saved: !!s.data };
 }
 
@@ -96,7 +101,7 @@ export async function listMySaved(uid: string): Promise<SavedItem[]> {
   const ids = (data ?? []).map((r) => r.article_id);
   // RLS returns only articles that are still public; the rest are shown as unavailable.
   const { data: arts } = ids.length
-    ? await supabase.from("articles").select("id, slug, title, excerpt, category, cover, cover_alt, author_name, reading_minutes, published_at, updated_at").in("id", ids)
+    ? await supabase.from("articles").select("id, slug, title, excerpt, category, cover, cover_alt, author_name, reading_minutes, published_at, updated_at").eq("status", "published").lte("published_at", "now").in("id", ids)
     : { data: [] as any[] };
   const map = new Map((arts ?? []).map((a: any) => [a.id, a as ArticleCard]));
   return (data ?? []).map((r) => ({ ...r, article: map.get(r.article_id) ?? null }));
@@ -104,9 +109,9 @@ export async function listMySaved(uid: string): Promise<SavedItem[]> {
 
 export async function relatedArticles(id: string, category: string | null): Promise<ArticleCard[]> {
   const CARD = "id, slug, title, excerpt, category, cover, cover_alt, author_name, reading_minutes, published_at, updated_at";
-  const same = category ? (await supabase.from("articles").select(CARD).eq("category", category).neq("id", id).order("published_at", { ascending: false }).limit(3)).data ?? [] : [];
+  const same = category ? (await supabase.from("articles").select(CARD).eq("status", "published").lte("published_at", "now").eq("category", category).neq("id", id).order("published_at", { ascending: false }).limit(3)).data ?? [] : [];
   if (same.length >= 3) return same as ArticleCard[];
-  const rest = (await supabase.from("articles").select(CARD).neq("id", id).order("published_at", { ascending: false }).limit(6)).data ?? [];
+  const rest = (await supabase.from("articles").select(CARD).eq("status", "published").lte("published_at", "now").neq("id", id).order("published_at", { ascending: false }).limit(6)).data ?? [];
   const seen = new Set(same.map((a: any) => a.id));
   return [...same, ...rest.filter((a: any) => !seen.has(a.id))].slice(0, 3) as ArticleCard[];
 }

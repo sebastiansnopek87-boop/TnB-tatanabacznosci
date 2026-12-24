@@ -251,6 +251,7 @@ function Editor({ id, onClose }: { id: string | null; onClose: () => void }) {
         <Button variant={device === "phone" ? "default" : "outline"} onClick={() => setDevice("phone")}>Telefon</Button>
       </div>
       <div className={`border border-border/60 ${device === "phone" ? "mx-auto max-w-[390px] overflow-hidden" : ""}`}>
+        <p className="px-5 py-3 text-sm">W podglądzie reakcje, zapisy i komentarze są wyłączone. Sprawdzisz je po publikacji na stronie artykułu.</p>
         <ArticleView preview title={d.title || "(bez tytułu)"} excerpt={d.excerpt} category={catName} author={d.author_name} publishedAt={d.published_at}
           minutes={readingMinutes(d.excerpt, d.sections)} cover={d.cover ? urls[d.cover] : undefined} coverAlt={d.cover_alt} sections={d.sections} imageSrc={(f) => urls[f]} />
       </div>

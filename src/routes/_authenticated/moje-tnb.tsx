@@ -1,3 +1,4 @@
+import { commentAccess } from "@/lib/api/article-comment-access";
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { BookOpen, FolderOpen, CalendarDays, MessageCircle, Settings, ArrowUpRight, Shield } from 'lucide-react';
@@ -22,6 +23,7 @@ export const Route = createFileRoute('/_authenticated/moje-tnb')({
 });
 function MojeTnb() {
   const { user } = useAuth();
+  const comments = useQuery(commentAccess(user?.email_confirmed_at ? user.id : null));
   const admin = useQuery({ queryKey: ['admin-status', user?.id], queryFn: () => getAdminStatus(), enabled: !!user });
   const name = user ? accountName(user.user_metadata) : '';
   function jump(id: string) { const el = document.getElementById(id); if (!el) return; el.scrollIntoView({ behavior: 'instant', block: 'start' }); el.focus({ preventScroll: true }); }
@@ -32,6 +34,10 @@ function MojeTnb() {
       <Button asChild variant="ghost" className="px-0 text-muted-foreground"><Link to="/ustawienia-konta"><Settings className="size-4" />Ustawienia konta</Link></Button>
     </div>
     <p className="mt-4 max-w-2xl text-sm leading-relaxed text-muted-foreground">Dobrze, że jesteś. Twoje materiały, spotkania i zapisane treści znajdziesz tutaj</p>
+    {comments.data?.confirmed && <p className="mt-3 text-sm">
+      Konto aktywne. {comments.data.approved ? "Masz zgodę na komentowanie artykułów." : "Komentowanie artykułów wymaga zgody administratora."}
+      {(!comments.data.profile_complete || !comments.data.signed) && <> <Link to="/ustawienia-konta" className="text-gold underline">Uzupełnij dane i wybierz podpis</Link></>}
+    </p>}
     <nav aria-label="Szybkie akcje" className="mt-6 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
       <QuickAction icon={<BookOpen />} title="Odkrywaj treści" description="Biblioteka TNB" to="/biblioteka" />
       <QuickAction icon={<FolderOpen />} title="Moje materiały" description="Twoja kolekcja" onClick={() => jump('moje-materialy')} />

@@ -78,6 +78,7 @@ function AuthPage() {
           return;
         }
       }
+      if (landing.type === "signup" && data.user.email_confirmed_at) toast.success("E-mail potwierdzony. Twoje konto jest aktywne.");
       goAfter();
     });
     return () => { active = false; };
@@ -225,7 +226,7 @@ function AuthPage() {
   if (mode === "register-sent" && !adminOnly) {
     return (
       <AuthShell step="Rejestracja · krok 2 z 2" title="Potwierdź adres"
-        lead={<>Jeśli adres <span className="text-foreground">{email.trim()}</span> nie ma jeszcze konta, wysłaliśmy na niego link aktywacyjny. Kliknij go, aby aktywować konto.</>}>
+        lead={<>Jeśli adres <span className="text-foreground">{email.trim()}</span> nie ma jeszcze konta, wysłaliśmy na niego link aktywacyjny. Po kliknięciu linku konto będzie aktywne. Możesz wtedy reagować i zapisywać artykuły. Do komentowania potrzebne będą imię, nazwisko, podpis i zgoda administratora.</>}>
         <AuthNotice tone={msg?.tone ?? "ok"}>{msg?.text ?? "Sprawdź też folder Spam. Jeśli masz już konto, po prostu się zaloguj."}</AuthNotice>
         <div className="mt-6 flex flex-wrap gap-x-6 gap-y-3">
           {!resent && <button type="button" disabled={busy} onClick={resendActivation} className="text-sm text-gold underline-offset-4 hover:underline disabled:opacity-50">{busy ? "Wysyłanie…" : "Wyślij link ponownie"}</button>}

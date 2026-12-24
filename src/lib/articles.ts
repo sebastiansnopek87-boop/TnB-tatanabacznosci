@@ -42,13 +42,13 @@ export async function listArticleCategories(): Promise<ArticleCategory[]> {
 }
 
 export async function listArticles(): Promise<ArticleCard[]> {
-  const { data, error } = await supabase.from("articles").select(CARD).order("published_at", { ascending: false }).limit(300);
+  const { data, error } = await supabase.from("articles").select(CARD).eq("status", "published").lte("published_at", "now").order("published_at", { ascending: false }).limit(300);
   if (error) throw new Error("Nie udało się pobrać artykułów.");
   return data as ArticleCard[];
 }
 
 export async function getArticle(slug: string): Promise<Article | null> {
-  const { data, error } = await supabase.from("articles").select(`${CARD}, sections, seo_title, seo_description, reflection_question, discussion_question`).eq("slug", slug).maybeSingle();
+  const { data, error } = await supabase.from("articles").select(`${CARD}, sections, seo_title, seo_description, reflection_question, discussion_question`).eq("status", "published").lte("published_at", "now").eq("slug", slug).maybeSingle();
   if (error) throw new Error("Nie udało się pobrać artykułu.");
   const row = readDetail<Article>(data, "Usługa artykułów zwróciła nieprawidłową odpowiedź.");
   return row ? { ...row, excerpt: typeof row.excerpt === "string" ? row.excerpt : "", sections: normalizeSections(row.sections) } : null;
@@ -57,7 +57,7 @@ export async function getArticle(slug: string): Promise<Article | null> {
 /** Three articles for the home page; the criterion is an admin setting, never random. */
 export async function homeArticles(): Promise<ArticleCard[]> {
   const { data: st } = await supabase.from("article_settings").select("home_mode").eq("id", 1).maybeSingle();
-  let q = supabase.from("articles").select(CARD);
+  let q = supabase.from("articles").select(CARD).eq("status", "published").lte("published_at", "now");
   if (st?.home_mode === "featured") q = q.order("featured", { ascending: false }).order("home_order").order("published_at", { ascending: false });
   else q = q.order("published_at", { ascending: false });
   const { data, error } = await q.limit(3);

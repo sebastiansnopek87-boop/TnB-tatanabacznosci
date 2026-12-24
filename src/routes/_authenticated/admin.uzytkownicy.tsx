@@ -1,3 +1,4 @@
+import { commentAccess, setCommentApproval } from "@/lib/api/article-comment-access";
 import { adminRecordSearch } from "@/lib/admin-record-search";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -88,7 +89,7 @@ function UserDetail({ id }: { id: string }) {
   const rows: Array<[string, string]> = [
     ["TNB ID", u.tnb_id ?? "—"], ["E-mail", u.email ?? "—"], ["Imię i nazwisko", u.name ?? "—"], ["Nick", u.nick ?? "—"],
     ["Rejestracja", fmtDate(u.created_at)], ["Ostatnie logowanie", fmtDate(u.last_sign_in_at)],
-    ["E-mail potwierdzony", u.confirmed ? "Tak" : "Nie"], ["Status konta", u.banned ? "Zablokowane" : "Aktywne"],
+    ["E-mail potwierdzony", u.confirmed ? "Tak" : "Nie"], ["Status konta", u.banned ? "Zablokowane" : u.confirmed ? "Aktywne" : "Czeka na potwierdzenie e-maila"],
     ["Sposób logowania", u.providers.map((p) => (p === "email" ? "e-mail i hasło" : p === "google" ? "Google" : p === "apple" ? "Apple" : p)).join(", ") || "—"],
   ];
   return (
@@ -96,6 +97,7 @@ function UserDetail({ id }: { id: string }) {
       <dl className="grid grid-cols-[auto,1fr] gap-x-4 gap-y-1.5">
         {rows.map(([k, v]) => <Fragment key={k}><dt className="text-muted-foreground">{k}</dt><dd className="break-all">{v}</dd></Fragment>)}
       </dl>
+      <CommentApproval id={id} />
       <div>
         <h3 className="eyebrow text-gold">Role</h3>
         {!u.canManage && <p className="mt-2 text-xs text-muted-foreground">Role może zmieniać tylko superadministrator.</p>}
@@ -129,4 +131,31 @@ function UserDetail({ id }: { id: string }) {
       </AlertDialog>
     </div>
   );
+}
+
+function CommentApproval({ id }: { id: string }) {
+  const qc = useQueryClient();
+  const access = useQuery(commentAccess(id));
+  const change = useMutation({
+    mutationFn: (approve: boolean) => setCommentApproval(id, approve),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: commentAccess(id).queryKey });
+      toast.success("Zapisano decyzję o komentowaniu.");
+    },
+    onError: (error) => toast.error(error.message),
+  });
+  const a = access.data;
+  if (access.isError) return <Button onClick={() => access.refetch()}>Ponów sprawdzanie zgody</Button>;
+  if (!a) return <p>Sprawdzam dostęp do komentarzy…</p>;
+  return <section className="space-y-2">
+    <h3 className="eyebrow text-gold">Komentarze pod artykułami</h3>
+    <p>{a.approved ? "Zgoda udzielona." : "Brak zgody administratora."}
+      {!a.confirmed && " Konto musi być aktywne."}
+      {!a.profile_complete && " Brakuje imienia lub nazwiska."}
+      {!a.signed && " Brakuje podpisu."}</p>
+    <Button size="sm" variant="outline" disabled={change.isPending || (!a.confirmed && !a.approved)}
+      onClick={() => change.mutate(!a.approved)}>
+      {a.approved ? "Cofnij zgodę na komentowanie" : "Zatwierdź konto do komentowania"}
+    </Button>
+  </section>;
 }
