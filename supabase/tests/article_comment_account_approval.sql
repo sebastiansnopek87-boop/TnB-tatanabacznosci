@@ -6,7 +6,7 @@ select (select count(id) from public.article_comments where status in ('visible'
 rollback;
 
 begin;
-do $$
+do $
 declare
   member uuid := gen_random_uuid();
   administrator uuid := (select user_id from public.user_roles where role='admin' limit 1);
@@ -40,6 +40,8 @@ begin
   reset role;
   update auth.users set raw_user_meta_data='{"first_name":"Jan","last_name":"Testowy","nick":"Tester"}' where id=member;
   set local role authenticated;
+  perform public.set_my_display_mode('full_name');
+  if (select display_name from public.ensure_my_identity()) <> 'Jan Testowy' then raise exception 'Missing full name'; end if;
   perform public.set_my_display_mode('nick');
   begin
     insert into public.article_comments(article_id,body) values(article,'Test approval');
@@ -49,6 +51,21 @@ begin
   perform public.set_article_comment_approval(member,true);
   perform set_config('request.jwt.claim.sub',member::text,true);
   insert into public.article_comments(article_id,body) values(article,'Test approved') returning id into cid;
+  reset role;
+  perform set_config('request.jwt.claim.sub','',true);
+  set local role anon;
+  if not exists(select 1 from public.article_comments where id=cid and status='visible') then raise exception 'Guest read failed'; end if;
+  reset role;
+  perform set_config('request.jwt.claim.sub',administrator::text,true);
+  set local role authenticated;
+  update public.article_comments set status='hidden' where id=cid;
+  reset role;
+  perform set_config('request.jwt.claim.sub','',true);
+  set local role anon;
+  if exists(select 1 from public.article_comments where id=cid) then raise exception 'Hidden visible'; end if;
+  reset role;
+  perform set_config('request.jwt.claim.sub',member::text,true);
+  set local role authenticated;
   update public.article_comments set body='Test edit' where id=cid;
   if not exists(select 1 from public.article_comments where id=cid and body='Test edit' and author_name='Tester') then raise exception 'Edit failed'; end if;
   perform set_config('request.jwt.claim.sub',administrator::text,true);
@@ -62,6 +79,6 @@ begin
   delete from public.article_reactions where user_id=member;
   delete from public.article_saves where user_id=member;
   reset role;
-end $$;
+end $;
 select 'OK' as account_and_article_checks;
 rollback;
