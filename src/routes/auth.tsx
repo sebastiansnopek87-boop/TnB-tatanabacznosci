@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { AuthNotice, AuthShell, readAuthUrlParams } from "@/components/auth/AuthShell";
+import { useAuth } from "@/hooks/use-auth";
 import { usePlatformSettings } from "@/hooks/use-platform-settings";
 import { afterSignIn, isAdminOnlyEntry, roleGranted, safeReturn } from "@/lib/access";
 import { passwordLoginText, returnNotice, signInWithProvider, socialNotice, type Notice, type SocialProvider } from "@/lib/api/sign-in";
@@ -41,6 +42,8 @@ const emailSchema = z.string().trim().email();
 
 function AuthPage() {
   const navigate = useNavigate();
+  const auth = useAuth();
+  const redirected = useRef(false);
   const search = Route.useSearch();
   const { data: publicSettings, isLoading: settingsLoading } = usePlatformSettings();
   // Restrict the entry only when maintenance is positively confirmed or the admin route was requested.
@@ -56,9 +59,13 @@ function AuthPage() {
   const [landing] = useState(readAuthUrlParams);
   const [msg, setMsg] = useState<Msg>(() => returnNotice(landing));
   const [fieldErr, setFieldErr] = useState<{ email?: string; password?: string }>({});
-  if (typeof window !== "undefined" && search.powrot) sessionStorage.setItem(RETURN_KEY, search.powrot);
+  useEffect(() => {
+    if (search.powrot) sessionStorage.setItem(RETURN_KEY, search.powrot);
+  }, [search.powrot]);
   const goAfter = () => {
-    const r = typeof window !== "undefined" ? sessionStorage.getItem(RETURN_KEY) : null;
+    if (redirected.current) return;
+    redirected.current = true;
+    const r = search.powrot ?? sessionStorage.getItem(RETURN_KEY);
     if (r) sessionStorage.removeItem(RETURN_KEY);
     return navigate({ href: afterSignIn({ adminOnly, stored: r }), replace: true });
   };
@@ -68,7 +75,7 @@ function AuthPage() {
     if (settingsLoading && !search.admin) return;
     let active = true;
     supabase.auth.getUser().then(async ({ data }) => {
-      if (!active || !data.user) return;
+      if (!active || !data.user?.email_confirmed_at) return;
       if (adminOnly) {
         const { data: allowed, error } = await supabase.rpc("has_role", { _user_id: data.user.id, _role: "admin" });
         if (!active) return;
@@ -80,6 +87,8 @@ function AuthPage() {
       }
       if (landing.type === "signup" && data.user.email_confirmed_at) toast.success("E-mail potwierdzony. Twoje konto jest aktywne.");
       goAfter();
+    }).catch(() => {
+      if (active) setMsg({ tone: "error", text: "Nie udało się sprawdzić sesji. Spróbuj ponownie." });
     });
     return () => { active = false; };
   }, [navigate, adminOnly, settingsLoading, search.admin]);
@@ -93,17 +102,27 @@ function AuthPage() {
   // Landing from an e-mail link or a provider: the message is already set; the
   // one-time parameters leave the address bar.
   useEffect(() => {
+    if (auth.status === "loading") return;
     if (landing.errorCode) setMode("login");
-    if (landing.errorCode || landing.type) window.history.replaceState(null, "", window.location.pathname);
-  }, [landing]);
+    if (landing.errorCode || landing.type) {
+      // Wait until Supabase has consumed the callback. Keep TanStack history
+      // state and the return target rather than discarding the entire query.
+      const url = new URL(window.location.href);
+      for (const key of ["type", "error", "error_code", "error_description"]) url.searchParams.delete(key);
+      if (landing.type || landing.errorCode) url.hash = "";
+      window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+    }
+  }, [landing, auth.status]);
 
   const [resent, setResent] = useState(false);
   async function resendActivation() {
     if (!emailSchema.safeParse(email).success) return setFieldErr({ email: "Podaj poprawny adres e-mail, aby wysłać nowy link." });
     setBusy(true);
-    const { error } = await supabase.auth.resend({ type: "signup", email: email.trim(), options: { emailRedirectTo: `${window.location.origin}/auth` } });
+    const { error } = await supabase.auth.resend({ type: "signup", email: email.trim(), options: { emailRedirectTo: `${window.location.origin}/auth` } })
+      .catch(() => ({ error: { name: "AuthRetryableFetchError", status: 0, code: undefined } }));
     setBusy(false);
     if (error && (error.status === 429 || error.code === "over_email_send_rate_limit")) return setMsg({ tone: "error", text: "Wysłano zbyt wiele wiadomości. Odczekaj kilka minut i spróbuj ponownie." });
+    if (error && (error.status === 0 || (error.status ?? 0) >= 500)) return setMsg({ tone: "error", text: "Nie udało się połączyć z usługą pocztową. Spróbuj ponownie." });
     // Neutral message either way — does not reveal whether the address has an account.
     setResent(true);
     setMsg({ tone: "ok", text: "Jeśli konto dla tego adresu czeka na aktywację, wysłaliśmy nowy link. Sprawdź też folder Spam." });
@@ -151,7 +170,8 @@ function AuthPage() {
     if (password.length < 8) return setFieldErr({ password: "Hasło musi mieć co najmniej 8 znaków." });
     if (password !== password2) return setFieldErr({ password: "Hasła nie są identyczne." });
     setBusy(true); setMsg(null);
-    const { data, error } = await supabase.auth.signUp({ email: email.trim(), password, options: { emailRedirectTo: `${window.location.origin}/auth` } });
+    const { data, error } = await supabase.auth.signUp({ email: email.trim(), password, options: { emailRedirectTo: `${window.location.origin}/auth` } })
+      .catch(() => ({ data: null, error: { name: "AuthRetryableFetchError", status: 0, code: undefined, message: "network" } }));
     setBusy(false);
     if (error) {
       const text = /weak|pwned|leaked/i.test(error.message) || error.code === "weak_password"
@@ -161,7 +181,7 @@ function AuthPage() {
         : "Nie udało się założyć konta. Spróbuj ponownie.";
       return setMsg({ tone: "error", text });
     }
-    if (data.session) return goAfter();
+    if (data?.session) return goAfter();
     setMode("register-sent");
   }
 

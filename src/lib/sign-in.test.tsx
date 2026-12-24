@@ -207,11 +207,13 @@ describe("session guard after sign-in", () => {
   const open = (pathname: string) => beforeLoad({ location: { pathname } });
 
   it("a confirmed account passes", async () => {
-    getUser.mockResolvedValue({ data: { user: { id: "u1" } }, error: null });
-    expect(await open("/moje-tnb")).toEqual({ user: { id: "u1" } });
+    const user = { id: "u1", email_confirmed_at: "2026-12-24T00:00:00Z" };
+    getUser.mockResolvedValue({ data: { user }, error: null });
+    expect(await open("/moje-tnb")).toEqual({ user });
   });
 
   it.each([
+    ["unconfirmed account", () => getUser.mockResolvedValue({ data: { user: { id: "u1", email_confirmed_at: null } }, error: null })],
     ["no session", () => getUser.mockResolvedValue({ data: { user: null }, error: null })],
     ["a rejected session", () => getUser.mockResolvedValue({ data: { user: { id: "u1" } }, error: new Error("expired") })],
     ["an unreachable auth server", () => getUser.mockRejectedValue(new Error("network"))],

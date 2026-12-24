@@ -164,8 +164,9 @@ describe("session guard of protected routes (MOCK backend)", () => {
     return null;
   };
   it("lets a confirmed account through", async () => {
-    getUser.mockResolvedValue({ data: { user: { id: A } }, error: null });
-    expect(await guard("/moje-tnb")).toEqual({ user: { id: A } });
+    const user = { id: A, email_confirmed_at: "2026-12-24T00:00:00Z" };
+    getUser.mockResolvedValue({ data: { user }, error: null });
+    expect(await guard("/moje-tnb")).toEqual({ user });
   });
   it.each([
     ["no session", () => getUser.mockResolvedValue({ data: { user: null }, error: null })],

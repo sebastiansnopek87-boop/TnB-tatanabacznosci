@@ -268,6 +268,13 @@ jobs:
             exit 1
           fi
           PLAYWRIGHT_MODULE="$PLAYWRIGHT_DIR/node_modules/playwright/index.mjs" node scripts/spa-browser-smoke.mjs
+          PLAYWRIGHT_MODULE="$PLAYWRIGHT_DIR/node_modules/playwright/index.mjs" node scripts/spa-navigation-stress.mjs
+
+      - name: Read-only public production navigation
+        shell: bash
+        env:
+          TNB_E2E_BASE_URL: https://www.tatanabacznosci.pl
+        run: PLAYWRIGHT_MODULE="$PLAYWRIGHT_DIR/node_modules/playwright/index.mjs" node scripts/spa-navigation-stress.mjs
 
       - name: TypeScript validation
         run: bun run typecheck
