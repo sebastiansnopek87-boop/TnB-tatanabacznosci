@@ -1,19 +1,17 @@
 begin;
-set local role anon;
-select (select count(id) from public.article_comments where status in ('visible','hidden')) comments,
-       (select count(article_id) from public.article_polls) polls,
-       (select count(*) from public.article_stats((select id from public.articles limit 1))) stats;
-rollback;
-
-begin;
-do $
+select plan(1);
+do $$
 declare
   member uuid := gen_random_uuid();
-  administrator uuid := (select user_id from public.user_roles where role='admin' limit 1);
-  article uuid := (select id from public.articles where public.article_is_public(id) limit 1);
+  administrator uuid := gen_random_uuid();
+  article uuid := gen_random_uuid();
   cid uuid;
 begin
-  if administrator is null or article is null then raise exception 'Missing admin or published article'; end if;
+  insert into auth.users(id,email,email_confirmed_at)
+    values(administrator,administrator::text||'@example.invalid',now());
+  insert into public.user_roles(user_id,role) values(administrator,'admin');
+  insert into public.articles(id,title,slug,status,published_at)
+    values(article,'Test',article::text,'published',now());
   insert into auth.users(id, email,raw_user_meta_data)
     values(member,member::text||'@example.invalid','{}');
   perform set_config('request.jwt.claim.sub',member::text,true);
@@ -54,6 +52,8 @@ begin
   reset role;
   perform set_config('request.jwt.claim.sub','',true);
   set local role anon;
+  perform count(article_id) from public.article_polls;
+  perform count(*) from public.article_stats(article);
   if not exists(select 1 from public.article_comments where id=cid and status='visible') then raise exception 'Guest read failed'; end if;
   reset role;
   perform set_config('request.jwt.claim.sub',administrator::text,true);
@@ -79,6 +79,7 @@ begin
   delete from public.article_reactions where user_id=member;
   delete from public.article_saves where user_id=member;
   reset role;
-end $;
-select 'OK' as account_and_article_checks;
+end $$;
+select pass('Activation, interactions, approval, visibility and revocation');
+select * from finish();
 rollback;
