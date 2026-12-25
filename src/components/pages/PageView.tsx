@@ -72,7 +72,7 @@ function Section({ s, src, first, sel, imageSrc }: { s: PageSection; src?: strin
                 {s.heading && <h1 {...a("heading")} className="mt-4 font-display text-[2.8rem] font-semibold leading-[1.03] text-foreground sm:text-[4rem] lg:text-[4.9rem]"><RichText format={s.textFormats?.["heading"]} fallback={s.heading} inline /></h1>}
                 <span aria-hidden className="mt-5 block h-px w-20 bg-gold/70" />
               </div>
-              {src && <div className={`min-w-0 border border-gold/30 bg-card/30 p-2.5 sm:p-3 lg:row-start-1 lg:row-span-2 lg:self-center ${photoColumn}`}><Img a={a} s={s} src={src} eager className="aspect-[4/3] max-h-[650px] lg:aspect-[4/5]" /></div>}
+              {src && <div className={`min-w-0 border border-gold/30 bg-card/30 p-2.5 sm:p-3 lg:row-start-1 lg:row-span-2 lg:self-center ${photoColumn}`}><Img a={a} s={s} src={src} eager className="aspect-[4/5] max-h-[650px] object-[center_30%]" /></div>}
               <div className={`min-w-0 lg:row-start-2 lg:self-start ${textColumn}`}>
                 {s.body && <div className="max-w-xl"><Paragraphs text={s.body} a={a} format={s.textFormats?.["body"]} className="sm:text-[1.08rem]" /></div>}
                 <Buttons s={s} a={a} />
