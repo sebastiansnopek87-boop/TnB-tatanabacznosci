@@ -10,7 +10,8 @@ export const Route = createFileRoute("/artykuly/$slug")({
   loader: async ({ context, params }) => {
     const a = await context.queryClient.ensureQueryData(articleQuery(params.slug));
     if (!a) throw notFound();
-    return { title: a.seo_title || `${a.title} — Tata Na Baczności`, description: a.seo_description || a.excerpt.slice(0, 170) };
+    const image = a.cover ? articleImageUrl(a.id, a.cover, a.updated_at) : undefined;
+    return { image, title: a.seo_title || `${a.title} — Tata Na Baczności`, description: a.seo_description || a.excerpt.slice(0, 170) };
   },
   head: ({ loaderData }) => {
     if (!loaderData) return { meta: [{ title: "Artykuł niedostępny — Tata Na Baczności" }, { name: "robots", content: "noindex" }] };
@@ -21,6 +22,7 @@ export const Route = createFileRoute("/artykuly/$slug")({
         { property: "og:title", content: loaderData.title },
         { property: "og:description", content: loaderData.description },
         { property: "og:type", content: "article" },
+        ...(loaderData.image ? [{ property: "og:image", content: loaderData.image }, { name: "twitter:image", content: loaderData.image }] : []),
         { name: "twitter:card", content: "summary_large_image" },
       ],
     };
