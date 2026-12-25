@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
@@ -30,6 +30,25 @@ const WAITLIST_SEND: Record<WaitlistRow["launch_state"],string> = {waiting:"Ocze
 function PrelaunchSubscribers() {
   const [page,setPage] = useState(0);
   const size=50;
+  const client=useQueryClient();
+  const [publishing,setPublishing]=useState(false);
+  const [publishError,setPublishError]=useState("");
+  const release=useQuery({queryKey:["admin-prelaunch-release"],queryFn:async()=>{
+    const {data,error}=await (supabase as unknown as SupabaseClient).from("prelaunch_release").select("opened_at").eq("id",1).single();
+    if(error||!data) throw new Error("Nie udało się odczytać statusu premiery.");
+    return data.opened_at as string|null;
+  }});
+  async function publish(){
+    if(publishing||release.isError||release.isPending||release.data) return;
+    if(!window.confirm("Czy na pewno uruchomić oficjalną premierę? Strona stanie się dostępna, a system wyśle jednorazowe powiadomienia do osób z potwierdzoną zgodą. To nie jest tryb testowy.")) return;
+    setPublishing(true);setPublishError("");
+    try {
+      const {data,error}=await (supabase as unknown as SupabaseClient).rpc("tnb_publish_prelaunch",{p_confirm:true});
+      if(error||data!==true) throw new Error("Nie udało się uruchomić premiery.");
+      await Promise.all([release.refetch(),query.refetch(),client.invalidateQueries({queryKey:["platform-settings-public"]})]);
+    } catch {setPublishError("Nie udało się potwierdzić publikacji. Odśwież status przed ponowną próbą.");await release.refetch();}
+    finally {setPublishing(false);}
+  }
   const query=useQuery({queryKey:["admin-prelaunch-subs",page],queryFn:async()=>{
     // Column-based grants and role-checked RLS are enforced server-side. No tokens.
     const {data,error,count}=await (supabase as unknown as SupabaseClient).from("prelaunch_subscribers")
@@ -47,7 +66,11 @@ function PrelaunchSubscribers() {
   }
   return <section className="mt-6 border border-border p-4">
     <h2 className="font-display text-xl font-semibold">Lista oczekujących na premierę</h2>
-    <p className="mt-2 text-sm text-muted-foreground">Odrębne zgody na jednorazową wiadomość o otwarciu, niezależne od newslettera. Wysyłka rozpocznie się po wyłączeniu strony przedpremierowej.</p>
+    <p className="mt-2 text-sm text-muted-foreground">Odrębne zgody na jednorazową wiadomość o otwarciu, niezależne od newslettera. Wysyłka rozpocznie się wyłącznie po świadomym uruchomieniu oficjalnej premiery z tego panelu. Zwykła zmiana trybu konserwacji nie wysyła wiadomości.</p>
+    <div className="mt-4 border border-border p-3 space-y-2">
+      {release.isPending?<p>Sprawdzanie statusu premiery…</p>:release.isError?<p role="alert">Nie udało się sprawdzić statusu premiery.</p>:release.data?<p role="status">Oficjalna premiera: {fmtDate(release.data)}. Kolejka powiadomień jest uruchomiona.</p>:<><p>Oficjalna premiera jeszcze nie została uruchomiona.</p><Button type="button" disabled={publishing} onClick={publish}>{publishing?"Uruchamianie…":"Uruchom premierę i powiadom zapisanych"}</Button></>}
+      {publishError&&<p role="alert" className="text-destructive">{publishError}</p>}
+    </div>
     <div className="mt-3 flex flex-wrap items-center gap-3"><span>Zapisy: {query.data?.count??"—"}</span><Button variant="outline" type="button" onClick={()=>query.refetch()} disabled={query.isFetching}>Odśwież</Button><Button type="button" onClick={download} disabled={!query.data?.rows.length}>Eksportuj widoczne CSV</Button></div>
     {query.isLoading && <p className="mt-3">Ładowanie…</p>}
     {query.error && <p role="alert" className="mt-3 text-destructive">Nie udało się pobrać listy premierowej.</p>}

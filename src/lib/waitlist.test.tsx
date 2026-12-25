@@ -210,7 +210,10 @@ describe("separate launch-only consent and dispatch", () => {
     expect(migration).toContain("revoke all on public.prelaunch_subscribers from public, anon, authenticated");
     expect(migration).toContain("for update skip locked");
     expect(migration).toContain("and not maintenance_enabled");
-    expect(migration).toContain("old.maintenance_enabled and not new.maintenance_enabled");
+    const publication=read("../../supabase/migrations/20261225050329_explicit_prelaunch_publication.sql");
+    expect(publication).toContain("drop trigger if exists tnb_prelaunch_on_open");
+    expect(publication).toContain("p_confirm is distinct from true");
+    expect(publication).toContain("public.has_role(auth.uid(),\u0027admin\u0027::public.app_role)");
     expect(edge).toContain('if (data.source === "prelaunch") return subscribePrelaunch(db,req,data)');
     expect(edge).toContain('tnb_prelaunch_cron_authorized');
     expect(edge).toContain('prelaunch-open-');
