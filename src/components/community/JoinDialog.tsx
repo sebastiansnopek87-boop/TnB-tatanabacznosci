@@ -10,7 +10,7 @@ export function JoinDialog({ open, onOpenChange, message }: { open: boolean; onO
         <DialogHeader>
           <DialogTitle className="font-display text-2xl font-semibold uppercase">Dołącz do rozmowy</DialogTitle>
           <DialogDescription className="text-[0.95rem] leading-[1.75] text-foreground/80">
-            {message ?? "Aby publikować wpisy, komentować i zabierać głos w społeczności Tata Na Baczności, musisz posiadać konto i być zalogowany."}
+            {message ?? "Po zalogowaniu możesz czytać rozmowy członków. Aby pisać, potwierdź e-mail, uzupełnij profil i poczekaj na zgodę administratora."}
           </DialogDescription>
         </DialogHeader>
         <div className="mt-2 flex flex-wrap gap-3">

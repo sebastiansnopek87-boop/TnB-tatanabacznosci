@@ -35,7 +35,7 @@ function MojeTnb() {
     </div>
     <p className="mt-4 max-w-2xl text-sm leading-relaxed text-muted-foreground">Dobrze, że jesteś. Twoje materiały, spotkania i zapisane treści znajdziesz tutaj</p>
     {comments.data?.confirmed && <p className="mt-3 text-sm">
-      Konto aktywne. {comments.data.approved ? "Masz zgodę na komentowanie artykułów." : "Komentowanie artykułów wymaga zgody administratora."}
+      Konto aktywne. {comments.data.approved ? "Masz zgodę na komentowanie artykułów i publikowanie w społeczności." : "Komentowanie artykułów i publikowanie w społeczności wymaga zgody administratora."}
       {(!comments.data.profile_complete || !comments.data.signed) && <> <Link to="/ustawienia-konta" className="text-gold underline">Uzupełnij dane i wybierz podpis</Link></>}
     </p>}
     <nav aria-label="Szybkie akcje" className="mt-6 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">

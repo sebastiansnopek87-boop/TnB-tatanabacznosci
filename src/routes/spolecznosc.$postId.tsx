@@ -1,6 +1,7 @@
+import { useWriteAccess } from "@/components/community/WriteAccess";
 import { UserAvatar } from "@/components/account/UserAvatar";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { PageShell } from "@/components/tnb/PageShell";
@@ -30,8 +31,15 @@ function Thread() {
   const navigate = useNavigate();
   const { uid, ready } = useUid();
   const signedIn = !!uid;
+  const write = useWriteAccess(uid);
   const post = useQuery({ queryKey: ["community-post", postId, uid], queryFn: () => getPost(postId, signedIn), enabled: ready });
-  const comments = useQuery({ queryKey: ["community-comments", postId, uid], queryFn: () => listComments(postId, signedIn), enabled: ready && !!post.data });
+  const comments = useInfiniteQuery({
+    queryKey: ["community-comments", postId, uid],
+    queryFn: ({ pageParam }) => listComments(postId, signedIn, pageParam),
+    initialPageParam: 0,
+    enabled: ready && !!post.data,
+    getNextPageParam: (last, pages) => last.length === 30 ? pages.length : undefined,
+  });
   const [body, setBody] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -56,7 +64,7 @@ function Thread() {
           {(!ready || post.isLoading) && <p className="text-sm text-muted-foreground">Wczytywanie…</p>}
           {post.error && <p role="alert" className="text-sm text-destructive">{(post.error as Error).message}</p>}
           {ready && !post.isLoading && !post.error && !p && <p className="text-sm text-muted-foreground">{signedIn ? "Ten post nie istnieje lub został usunięty." : "Ten wpis nie istnieje albo jest dostępny tylko dla zalogowanych członków społeczności."}</p>}
-          {p && <PostCard key={`${p.updated_at}-${p.visibility}-${p.reactions}-${p.reacted}-${p.comments}`} post={p} uid={uid} full onChanged={refresh}
+          {p && <PostCard canEdit={write.allowed} key={`${p.id}-${p.updated_at}-${p.visibility}-${p.reactions}-${p.reacted}-${p.comments}`} post={p} uid={uid} full onChanged={refresh}
             onDeleted={() => navigate({ to: "/spolecznosc", replace: true })} />}
         </div>
 
@@ -66,16 +74,17 @@ function Thread() {
             <div className="mt-5 space-y-4">
               {comments.isLoading && <p className="text-sm text-muted-foreground">Wczytywanie komentarzy…</p>}
               {comments.error && <p role="alert" className="text-sm text-destructive">{(comments.error as Error).message}</p>}
-              {comments.data?.length === 0 && <p className="text-sm text-muted-foreground">Brak komentarzy. Bądź pierwszy.</p>}
-              {comments.data?.map((c) => <CommentItem key={`${c.id}-${c.updated_at}`} c={c} uid={uid} onChanged={refresh} />)}
+              {comments.data?.pages[0]?.length === 0 && <p className="text-sm text-muted-foreground">Brak komentarzy. Bądź pierwszy.</p>}
+              {comments.data?.pages.flat().map((c) => <CommentItem canEdit={write.allowed} key={`${c.id}-${c.updated_at}`} c={c} uid={uid} onChanged={refresh} />)}
             </div>
+            {comments.hasNextPage && <Button className="mt-4" variant="outline" disabled={comments.isFetching} onClick={() => void comments.fetchNextPage()}>Pokaż starsze komentarze</Button>}
             {!signedIn ? (
               <div className="mt-6 space-y-3">
                 <label htmlFor="guest-comment" className="eyebrow text-gold">Twój komentarz</label>
                 <GuestField id="guest-comment" placeholder="Zaloguj się, aby dodać komentarz…" onOpen={() => setJoin(true)} />
                 <JoinDialog open={join} onOpenChange={setJoin} />
               </div>
-            ) : p.status === "published" ? (
+            ) : p.status === "published" ? !write.allowed ? write.notice : (
               <form onSubmit={submit} className="mt-6 space-y-3">
                 <label htmlFor="new-comment" className="eyebrow text-gold">Twój komentarz</label>
                 <Textarea id="new-comment" rows={3} maxLength={COMMENT_MAX} value={body} onChange={(e) => setBody(e.target.value)} className="bg-background/60" />
@@ -90,7 +99,7 @@ function Thread() {
   );
 }
 
-function CommentItem({ c, uid, onChanged }: { c: Comment; uid: string | null; onChanged: () => void }) {
+function CommentItem({ c, uid, onChanged, canEdit }: { canEdit: boolean; c: Comment; uid: string | null; onChanged: () => void }) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(c.body);
   const [busy, setBusy] = useState(false);
@@ -106,7 +115,7 @@ function CommentItem({ c, uid, onChanged }: { c: Comment; uid: string | null; on
       <div className="min-w-0 flex-1">
         <p className="text-sm"><span className="font-medium text-foreground">{c.author_name}</span>
           <span className="ml-2 text-xs text-muted-foreground">{fmtWhen(c.created_at)}{c.updated_at !== c.created_at && " · edytowano"}</span></p>
-        {editing ? (
+        {editing && canEdit ? (
           <div className="mt-2 space-y-2">
             <Textarea rows={3} maxLength={COMMENT_MAX} value={text} onChange={(e) => setText(e.target.value)} aria-label="Treść komentarza" />
             <div className="flex gap-2">
@@ -115,9 +124,9 @@ function CommentItem({ c, uid, onChanged }: { c: Comment; uid: string | null; on
             </div>
           </div>
         ) : <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground/90">{c.body}</p>}
-        {!!uid && uid === c.author_id && !editing && (
+        {!!uid && uid === c.author_id && (!editing || !canEdit) && (
           <div className="mt-1 flex gap-1">
-            <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>Edytuj</Button>
+            {canEdit && <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>Edytuj</Button>}
             <ConfirmDelete label="komentarz" onConfirm={() => run(() => deleteComment(c.id), "Komentarz został usunięty.")} />
           </div>
         )}
