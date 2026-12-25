@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { ArrowRight, CheckCircle2, Loader2, Mail } from "lucide-react";
 import logo from "@/assets/logo-384.webp";
 import { useBrand, brandSrc } from "@/hooks/use-brand-settings";
-import { NEWSLETTER_CONSENT_TEXT, joinWaitlist } from "@/lib/api/newsletter";
+import { PRELAUNCH_CONSENT_TEXT, joinWaitlist } from "@/lib/api/newsletter";
 
 export function PrelaunchPage({ message, platformName }: { message: string; platformName: string }) {
   const brand = useBrand();
@@ -80,7 +80,7 @@ export function PrelaunchPage({ message, platformName }: { message: string; plat
             </label>
             <label className="flex cursor-pointer items-start gap-3 text-xs leading-5 text-[#bdb4a6]">
               <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-1 accent-[#c49a61]" />
-              <span>{NEWSLETTER_CONSENT_TEXT} <Link to="/polityka-prywatnosci" className="text-[#c49a61] underline underline-offset-2">Polityka prywatności</Link>.</span>
+              <span>{PRELAUNCH_CONSENT_TEXT} <Link to="/polityka-prywatnosci" className="text-[#c49a61] underline underline-offset-2">Polityka prywatności</Link>.</span>
             </label>
             <button type="submit" disabled={busy} className="flex w-full items-center justify-between bg-[#b58a52] px-5 py-4 text-xs font-semibold uppercase tracking-[0.16em] text-[#171613] transition-colors hover:bg-[#d0a66e] disabled:cursor-wait disabled:opacity-60">
               {busy ? "Zapisywanie…" : "Dołącz do listy oczekujących"}
@@ -88,7 +88,7 @@ export function PrelaunchPage({ message, platformName }: { message: string; plat
             </button>
             {result && <p role={result.ok ? "status" : "alert"} className={result.ok ? "flex items-start gap-2 text-sm text-[#d6b47e]" : "text-sm text-red-300"}>{result.ok && <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />}{result.text}</p>}
           </form>
-          <p className="mt-6 text-[11px] leading-5 text-[#82796d]">Twój adres wykorzystamy zgodnie z udzieloną zgodą. W każdej chwili możesz z niej zrezygnować — <Link to="/newsletter/wypisz" className="underline underline-offset-2 hover:text-[#c49a61]">wypisz się</Link>.</p>
+          <p className="mt-6 text-[11px] leading-5 text-[#82796d]">Twój adres wykorzystamy do potwierdzenia zapisu i jednorazowego powiadomienia o premierze. Zgodę możesz wycofać linkiem w wiadomości. Zapis nie oznacza zgody na newsletter.</p>
         </section>
       </div>
       <Link to="/auth" search={{ admin: true }} className="absolute bottom-5 right-5 text-[10px] uppercase tracking-[0.16em] text-[#82796d] transition-colors hover:text-[#c49a61]">Logowanie</Link>

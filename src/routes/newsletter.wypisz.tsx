@@ -8,7 +8,7 @@ const TITLE = "Wypisz się z newslettera — Tata Na Baczności";
 const DESC = "Wycofaj zgodę na otrzymywanie newslettera Tata Na Baczności.";
 
 export const Route = createFileRoute("/newsletter/wypisz")({
-  validateSearch: z.object({ token: z.string().uuid().optional().catch(undefined) }),
+  validateSearch: z.object({ token: z.string().uuid().optional().catch(undefined), scope: z.literal("prelaunch").optional().catch(undefined) }),
   head: () => ({
     meta: [
       { title: TITLE },
@@ -24,18 +24,25 @@ export const Route = createFileRoute("/newsletter/wypisz")({
 });
 
 function Unsubscribe() {
-  const { token } = Route.useSearch();
+  const { token, scope } = Route.useSearch();
+  const prelaunch = scope === "prelaunch";
   const [email, setEmail] = useState("");
   const [hp, setHp] = useState("");
-  const [state, setState] = useState<"idle" | "busy" | "done" | "error">(token ? "busy" : "idle");
+  const [state, setState] = useState<"idle" | "busy" | "done" | "error">(token && !prelaunch ? "busy" : "idle");
   const [err, setErr] = useState("");
   const ran = useRef(false);
 
   useEffect(() => {
-    if (!token || ran.current) return;
+    if (!token || ran.current || prelaunch) return;
     ran.current = true;
     unsubscribeNewsletter({ data: { token } }).then(() => setState("done")).catch(() => setState("error"));
-  }, [token]);
+  }, [token, prelaunch]);
+
+  async function cancelPrelaunch() {
+    if (!token) return;
+    setState("busy");
+    try { await unsubscribeNewsletter({ data: { token, scope: "prelaunch" } }); setState("done"); } catch { setState("error"); }
+  }
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -47,12 +54,14 @@ function Unsubscribe() {
 
   return (
     <PageShell>
-      <PageHeading eyebrow="Newsletter" title="Wypisz się" intro="Możesz w każdej chwili wycofać zgodę na otrzymywanie newslettera." />
+      <PageHeading eyebrow={prelaunch ? "Premiera TNB" : "Newsletter"} title="Wypisz się" intro={prelaunch ? "Możesz zrezygnować z powiadomienia o premierze." : "Możesz w każdej chwili wycofać zgodę na otrzymywanie newslettera."} />
       <div className="max-w-xl px-5 py-14 lg:px-14">
         {state === "done" ? (
           <p role="status" className="border border-gold/60 bg-surface p-6 text-foreground">
-            Jeśli adres był zapisany, został wypisany z newslettera. Nie będziesz już otrzymywać od nas wiadomości.
+            {prelaunch ? "Jeśli adres był na liście premierowej, zgoda została wycofana. Nie zmieniliśmy ustawień newslettera." : "Jeśli adres był zapisany, został wypisany z newslettera. Nie będziesz już otrzymywać newslettera."}
           </p>
+        ) : prelaunch && state !== "busy" ? (
+          token ? <div className="space-y-4">{state === "error" && <p role="alert">Nie udało się wycofać zgody. Spróbuj ponownie.</p>}<button type="button" onClick={cancelPrelaunch} className="bg-gold px-6 py-3 text-primary-foreground">Zrezygnuj z powiadomienia o premierze</button></div> : <p role="alert">Otwórz pełny link z wiadomości potwierdzającej.</p>
         ) : token && state === "busy" ? (
           <p className="text-muted-foreground">Wypisywanie…</p>
         ) : (

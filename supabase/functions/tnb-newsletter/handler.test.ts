@@ -14,6 +14,7 @@ const state = {
   failInsert: null as null | "error" | "conflict", failLookup: false, updateTouchesNothing: false,
   // What a parallel request stores between our lookup and our insert.
   racing: null as Row | null,
+  prelaunchResult: "pending" as "pending" | "send" | "closed" | "rate_limit",
 };
 
 Deno.env.set("SUPABASE_URL", BASE);
@@ -48,6 +49,7 @@ function matching(query: URLSearchParams): Row[] {
 const pgError = (status: number, code: string, message: string) => ({ status, body: { code, message, details: null, hint: null } });
 
 function answer(call: Call, wantsObject: boolean): { status?: number; body?: unknown; headers?: Record<string, string> } {
+  if (call.table === "rpc/tnb_prelaunch_subscribe") return { body: { result: state.prelaunchResult, id: crypto.randomUUID(), confirm_token: crypto.randomUUID(), unsubscribe_token: crypto.randomUUID() } };
   if (call.table === "email_settings") return { body: [{ newsletter_double_opt_in: false, delivery_mode: "test", newsletter_notifications_enabled: false }] };
   if (call.table === "platform_settings") return { body: [{ platform_name: "TNB" }] };
   if (call.table !== "newsletter_subscribers") return { body: [] };
@@ -94,7 +96,7 @@ await import("./index.ts");
 (Deno as unknown as { serve: unknown }).serve = serve;
 
 function reset(rows: Partial<Row>[] = []) {
-  Object.assign(state, { calls: [], recent: 0, failInsert: null, failLookup: false, updateTouchesNothing: false, racing: null });
+  Object.assign(state, { calls: [], recent: 0, failInsert: null, failLookup: false, updateTouchesNothing: false, racing: null, prelaunchResult: "pending" });
   state.rows = rows.map((r) => ({ id: crypto.randomUUID(), status: "active", source: "homepage", subscribe_count: 1, email: "", ...r }) as Row);
 }
 async function post(payload: unknown, method = "POST") {
@@ -105,11 +107,11 @@ async function post(payload: unknown, method = "POST") {
   return { status: response.status, body: await response.json().catch(() => null) as Record<string, unknown> | null };
 }
 const signup = (data: Record<string, unknown> = {}) =>
-  post({ action: "subscribe", data: { first_name: "Jan", email: "jan@example.pl", consent: true, website: "", elapsedMs: 4000, source: "prelaunch", ...data } });
+  post({ action: "subscribe", data: { first_name: "Jan", email: "jan@example.pl", consent: true, website: "", elapsedMs: 4000, source: "homepage", ...data } });
 const writes = () => state.calls.filter((c) => c.table === "newsletter_subscribers" && ["POST", "PATCH", "DELETE"].includes(c.method));
 const row = (email: string) => state.rows.find((r) => r.email === email);
 
-Deno.test("a pre-launch sign-up is stored once, with a normalised address, its source and the consent record", async () => {
+Deno.test("a homepage newsletter sign-up is stored once, with a normalised address, source and consent", async () => {
   reset();
   const res = await signup({ email: "  Jan.Kowalski@Example.PL " });
   assertEquals(res.status, 200);
@@ -117,7 +119,7 @@ Deno.test("a pre-launch sign-up is stored once, with a normalised address, its s
   assertEquals(state.rows.length, 1);
   const saved = row("jan.kowalski@example.pl");
   assert(saved, "the address is stored trimmed and in lower case");
-  assertEquals(saved.source, "prelaunch");
+  assertEquals(saved.source, "homepage");
   assertEquals(saved.status, "active");
   assertEquals(saved.first_name, "Jan");
   assertEquals(saved.opt_in_method, "single");
@@ -187,7 +189,7 @@ Deno.test("a failed save is an error with a reason, never a success answer", asy
 
 Deno.test("two simultaneous sign-ups of one address end as one row and an honest answer", async () => {
   reset();
-  state.racing = { id: crypto.randomUUID(), email: "jan@example.pl", status: "active", source: "prelaunch", subscribe_count: 1 };
+  state.racing = { id: crypto.randomUUID(), email: "jan@example.pl", status: "active", source: "homepage", subscribe_count: 1 };
   const res = await signup();
   assertEquals(res.body, { status: "already" });
   assertEquals(state.rows.length, 1);
@@ -231,4 +233,39 @@ Deno.test("a sign-up sends no e-mail and leaves no mail log entry while notifica
     assert(!JSON.stringify(res.body).includes("jan@example.pl"));
   }
   assertEquals((await post(null, "GET")).status, 405);
+});
+
+
+Deno.test("prelaunch uses separate RPC and never modifies a newsletter subscriber",async()=>{
+  reset([{email:"jan.kowalski@example.pl",status:"active"}]);
+  const res=await signup({source:"prelaunch",email:"  Jan.Kowalski@Example.PL "});
+  assertEquals(res.body,{status:"pending"});
+  const call=state.calls.find(c=>c.table==="rpc/tnb_prelaunch_subscribe");
+  assert(call);
+  assertEquals(call.body?.p_email,"jan.kowalski@example.pl");
+  assertEquals(call.body?.p_first_name,"Jan");
+  assert(typeof call.body?.p_ip_hash==="string" && call.body.p_ip_hash!== "203.0.113.7");
+  assertEquals(writes().length,0);
+  assertEquals(state.rows.length,1);
+});
+Deno.test("prelaunch request remains unconfirmed and reports mail failure if SMTP is off",async()=>{
+  reset();state.prelaunchResult="send";
+  const res=await signup({source:"prelaunch"});
+  assertEquals(res.status,400);
+  assert(String(res.body?.message).includes("SMTP"));
+  assertEquals(writes().length,0);
+  assert(state.calls.some(c=>c.table==="rpc/tnb_prelaunch_subscribe"));
+});
+Deno.test("prelaunch refuses closed list, abuse and missing name",async()=>{
+  reset();state.prelaunchResult="closed";
+  assertEquals((await signup({source:"prelaunch"})).status,400);
+  reset();state.prelaunchResult="rate_limit";
+  assert(String((await signup({source:"prelaunch"})).body?.message).includes("Zbyt wiele"));
+  reset();assertEquals((await signup({source:"prelaunch",first_name:""})).status,400);
+  assertEquals(state.calls.length,0);
+});
+Deno.test("anonymous calls cannot process the launch queue",async()=>{
+  reset();
+  assertEquals((await post({action:"processPrelaunch"})).status,401);
+  assertEquals(state.calls.length,0);
 });
