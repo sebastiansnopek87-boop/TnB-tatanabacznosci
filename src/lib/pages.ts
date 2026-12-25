@@ -132,8 +132,14 @@ export function normalizePublicPage(raw: unknown): PublicPage | null {
 const aboutPageId = "bf449c3d-b94d-4eb5-8676-de05f7a6f00f";
 const aboutImages = new Set(["otnb-hero-v2.webp", "otnb-why-v2.webp", "otnb-closing-v2.webp"]);
 
-export const bundledPageImageUrl = (pageId: string, file: string): string | undefined =>
-  pageId === aboutPageId && aboutImages.has(file) ? "/otnb/" + file : undefined;
+const storyPageId = "819e26a8-a942-485f-9cd2-41c9a2ae96d4";
+const storyImages = new Set(["mh-portrait-v2.webp", "mh-service-v2.webp", "mh-family-v2.webp", "mh-writing-v2.webp"]);
+
+export const bundledPageImageUrl = (pageId: string, file: string): string | undefined => {
+  if (pageId === aboutPageId && aboutImages.has(file)) return "/otnb/" + file;
+  if (pageId === storyPageId && storyImages.has(file)) return "/moja-historia-media/" + file;
+  return undefined;
+};
 
 export const pageImageUrl = (pageId: string, file: string) => {
   const local = bundledPageImageUrl(pageId, file);

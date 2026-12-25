@@ -66,6 +66,14 @@ export function Inspector({ s, el, busy, imageUrl, onPatch, onSelectEl, onUpload
           {Object.entries(SECTION_KINDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </select>
       </F>
+      {(s.kind === "hero" || s.kind === "values") && (
+        <F label="Układ sekcji">
+          <select className={sel} value={s.display === "featured" ? "featured" : "full"} onChange={(e) => onPatch({ display: e.target.value as ImageDisplay })}>
+            <option value="full">{s.kind === "hero" ? "Standardowy" : "Siatka kart"}</option>
+            <option value="featured">{s.kind === "hero" ? "Portret twórcy" : "Oś czasu"}</option>
+          </select>
+        </F>
+      )}
       {s.kind !== "quote" && text("eyebrow", "Nadtytuł")}
       {s.kind !== "quote" && text("heading", "Nagłówek")}
       {text("body", s.kind === "quote" ? "Treść cytatu" : "Tekst", 6)}
