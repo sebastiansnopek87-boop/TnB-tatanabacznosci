@@ -1,3 +1,4 @@
+import { Activities } from "@/components/community/Activities";
 import { Social } from "@/components/community/Social";
 import { DiscussionLists } from "@/components/community/DiscussionTools";
 import { useWriteAccess } from "@/components/community/WriteAccess";
@@ -144,6 +145,7 @@ function Community() {
         )}
 
         {uid && <Social key={"profile"+uid} uid={uid} show={g=>{setFilter(g);setSector(g??"ogolne");setAuthor(g?null:"::followed");setTab("all");document.getElementById("feed")?.scrollIntoView();}}/>}
+        {uid && <Activities key={"activities"+uid} uid={uid} discuss={topic=>{if(write.allowed)setBody(old=>old||topic+"\n");(document.getElementById("new-post")??document.getElementById("write-access"))?.focus();}}/>}
         {uid && <DiscussionLists key={uid} uid={uid} />}
         <div id="feed" className="mt-12 flex scroll-mt-6 flex-wrap items-end justify-between gap-3 border-b border-border/60 pb-3">
           <div>

@@ -53,6 +53,10 @@ try {
   await user.getByText("Zapisano zmiany.",{exact:true}).first().waitFor();
   await user.getByText("Dołącz do grupy",{exact:true}).click();
   await user.getByText("Opuść grupę",{exact:true}).waitFor();
+  await user.getByText("Wyzwania i wydarzenia",{exact:true}).click();
+  await user.getByText("Rozpocznij wyzwanie",{exact:true}).click();
+  await user.getByText("Zadanie wykonane",{exact:true}).click();
+  await user.getByText("Wykonano 1 z 30",{exact:true}).waitFor();
   await user.locator("#new-post").fill("Test rozmowy QA");
   await user.getByRole("button",{name:"Opublikuj",exact:true}).click();
   await user.locator("article").getByText("Test rozmowy QA",{exact:true}).first().waitFor();

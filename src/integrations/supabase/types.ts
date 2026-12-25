@@ -2971,6 +2971,7 @@ export type Database = {
         }[]
       }
       brand_settings_are_public: { Args: { _value: Json }; Returns: boolean }
+      social_activity: { Args: { op: string; args: Json }; Returns: Json }
       social_profile: { Args: { op: string; args: Json }; Returns: Json }
       community_alerts: {
         Args: never
