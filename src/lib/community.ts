@@ -81,9 +81,17 @@ export async function getPost(id: string, signedIn = true): Promise<Post | null>
 }
 
 export async function listComments(postId: string, signedIn = true, page = 0): Promise<Comment[]> {
-  const { data, error } = await supabase.from("community_comments").select("id, post_id, author_name, body, created_at, updated_at, parent:community_comments!community_reply_parent(author_name,body)" + (signedIn ? ", author_id" : "")).eq("post_id", postId).order("created_at", { ascending: false }).order("id", { ascending: false }).range(page * 30, page * 30 + 29);
+  const { data, error } = await supabase.from("community_comments").select("id, post_id, author_name, body, created_at, updated_at, reply_to" + (signedIn ? ", author_id" : "")).eq("post_id", postId).order("created_at", { ascending: false }).order("id", { ascending: false }).range(page * 30, page * 30 + 29);
   if (error) throw new Error("Nie udało się pobrać komentarzy.");
-  return ((data ?? []) as unknown as (Omit<Comment, "author_id"> & { author_id?: string })[]).map((c) => ({ author_id: "", ...c }));
+  const rows = (data ?? []) as unknown as (Omit<Comment, "author_id"> & { author_id?: string; reply_to: string | null })[];
+  const parents = new Map(rows.map(c => [c.id, { author_name:c.author_name, body:c.body }]));
+  const missing = [...new Set(rows.flatMap(c => c.reply_to && !parents.has(c.reply_to) ? [c.reply_to] : []))];
+  if (missing.length) {
+    const result = await supabase.from("community_comments").select("id, author_name, body").eq("post_id",postId).in("id",missing);
+    if(result.error) throw new Error("Nie udało się pobrać cytowanych komentarzy.");
+    for(const c of result.data) parents.set(c.id,c);
+  }
+  return rows.map(c=>({ ...c, author_id:c.author_id ?? "", parent:c.reply_to ? parents.get(c.reply_to) ?? null : null }));
 }
 
 export async function reportPost(postId: string, reason: string) {
