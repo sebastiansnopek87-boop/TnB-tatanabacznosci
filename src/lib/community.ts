@@ -27,7 +27,13 @@ const SELECT = "id, author_id, author_name, body, status, visibility, sector, cr
 
 // Anonymous visitors may only read these columns of public, published posts (RLS + column grants).
 const PUBLIC_SELECT = "id, author_name, body, status, visibility, sector, created_at, updated_at";
-const guestRow = (r: any): Post => ({ ...r, author_id: "", comments: 0, reactions: 0, reacted: false, guest: true });
+type BaseRow = Pick<Post, "id" | "author_name" | "body" | "status" | "created_at" | "updated_at"> & { sector: string; visibility: string };
+type JoinedRow = BaseRow & { author_id: string; community_comments: { count: number }[]; community_reactions: { count: number }[] };
+function classify(r: BaseRow) {
+  return { sector: (Object.prototype.hasOwnProperty.call(SECTORS, r.sector) ? r.sector : "ogolne") as Sector,
+    visibility: (r.visibility === "public" ? "public" : "community") as Visibility };
+}
+const guestRow = (r: BaseRow): Post => ({ ...r, ...classify(r), author_id: "", comments: 0, reactions: 0, reacted: false, guest: true });
 
 export function useUid() {
   const a = useAuth();
@@ -40,7 +46,7 @@ async function me() {
   return data.user.id;
 }
 
-async function decorate(rows: any[]): Promise<Post[]> {
+async function decorate(rows: JoinedRow[]): Promise<Post[]> {
   const uid = await me();
   const ids = rows.map((r) => r.id);
   const mine = ids.length
@@ -48,7 +54,7 @@ async function decorate(rows: any[]): Promise<Post[]> {
     : [];
   const set = new Set(mine.map((r) => r.post_id));
   return rows.map((r) => ({
-    id: r.id, author_id: r.author_id, author_name: r.author_name, body: r.body, status: r.status, visibility: r.visibility, sector: r.sector, guest: false,
+    id: r.id, author_id: r.author_id, author_name: r.author_name, body: r.body, status: r.status, ...classify(r), guest: false,
     created_at: r.created_at, updated_at: r.updated_at,
     comments: r.community_comments?.[0]?.count ?? 0, reactions: r.community_reactions?.[0]?.count ?? 0,
     reacted: set.has(r.id),
@@ -58,7 +64,7 @@ async function decorate(rows: any[]): Promise<Post[]> {
 export async function listPosts(page: number, onlyMine: boolean, signedIn = true, sort: Sort = "newest", sector: Sector | null = null, author: string | null = null): Promise<Post[]> {
   const { data, error } = await supabase.rpc("community_feed_filtered", { _sort: sort, _only_mine: signedIn && onlyMine, _offset: page * PAGE, _limit: PAGE, _sector: sector as string, _author: author as string });
   if (error) throw new Error("Nie udało się pobrać postów.");
-  return (data ?? []).map((r: any) => ({ ...r, author_id: r.author_id ?? "", comments: Number(r.comments), reactions: Number(r.reactions), guest: !signedIn }));
+  return (data ?? []).map((r) => ({ ...r, ...classify(r), author_id: r.author_id ?? "", comments: Number(r.comments), reactions: Number(r.reactions), guest: !signedIn }));
 }
 
 export async function getPost(id: string, signedIn = true): Promise<Post | null> {
@@ -77,7 +83,7 @@ export async function getPost(id: string, signedIn = true): Promise<Post | null>
 export async function listComments(postId: string, signedIn = true, page = 0): Promise<Comment[]> {
   const { data, error } = await supabase.from("community_comments").select("id, post_id, author_name, body, created_at, updated_at" + (signedIn ? ", author_id" : "")).eq("post_id", postId).order("created_at", { ascending: false }).order("id", { ascending: false }).range(page * 30, page * 30 + 29);
   if (error) throw new Error("Nie udało się pobrać komentarzy.");
-  return ((data ?? []) as any[]).map((c) => ({ author_id: "", ...c }));
+  return ((data ?? []) as unknown as (Omit<Comment, "author_id"> & { author_id?: string })[]).map((c) => ({ author_id: "", ...c }));
 }
 
 export async function reportPost(postId: string, reason: string) {
@@ -151,7 +157,7 @@ export const fmtWhen = (s: string) =>
 export async function sectorCounts(): Promise<Record<string, number>> {
   const { data, error } = await supabase.rpc("community_sector_counts");
   if (error) throw new Error("Nie udało się pobrać liczników.");
-  return Object.fromEntries((data ?? []).map((r: any) => [r.sector, Number(r.posts)]));
+  return Object.fromEntries((data ?? []).map((r) => [r.sector, Number(r.posts)]));
 }
 
 export type SearchHit = { kind: "post" | "user"; id: string | null; label: string; snippet: string; sector: string | null };
