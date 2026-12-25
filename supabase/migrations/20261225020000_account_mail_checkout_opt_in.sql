@@ -110,3 +110,77 @@ returns boolean language sql stable security definer set search_path = '' as $$
     )
   );
 $$;
+
+-- Support both current and legacy PostgREST JWT claims; service-role-only grants are retained.
+CREATE OR REPLACE FUNCTION public.tnb_smtp_get_config()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare result jsonb;
+begin
+  if coalesce(auth.role(), '') <> 'service_role' then
+    raise exception 'forbidden';
+  end if;
+  select jsonb_build_object(
+    'host', max(decrypted_secret) filter (where name = 'tnb_smtp_host'),
+    'port', max(decrypted_secret) filter (where name = 'tnb_smtp_port'),
+    'secure', max(decrypted_secret) filter (where name = 'tnb_smtp_secure'),
+    'username', max(decrypted_secret) filter (where name = 'tnb_smtp_username'),
+    'password', max(decrypted_secret) filter (where name = 'tnb_smtp_password'),
+    'from', max(decrypted_secret) filter (where name = 'tnb_smtp_from')
+  ) into result
+  from vault.decrypted_secrets
+  where name in ('tnb_smtp_host','tnb_smtp_port','tnb_smtp_secure','tnb_smtp_username','tnb_smtp_password','tnb_smtp_from');
+  return coalesce(result, '{}'::jsonb);
+end;
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.tnb_smtp_set_config(p_config jsonb)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  item record;
+  existing_id uuid;
+begin
+  if coalesce(auth.role(), '') <> 'service_role' then
+    raise exception 'forbidden';
+  end if;
+  if jsonb_typeof(p_config) <> 'object'
+     or nullif(trim(p_config->>'host'), '') is null
+     or nullif(trim(p_config->>'username'), '') is null
+     or nullif(p_config->>'password', '') is null
+     or nullif(trim(p_config->>'from'), '') is null
+     or coalesce((p_config->>'port')::integer, 0) not between 1 and 65535
+     or jsonb_typeof(p_config->'secure') <> 'boolean' then
+    raise exception 'invalid_smtp_config';
+  end if;
+  if (p_config->>'port')::integer in (25, 587) then
+    raise exception 'smtp_port_blocked_on_edge';
+  end if;
+  for item in
+    select * from (values
+      ('tnb_smtp_host', trim(p_config->>'host')),
+      ('tnb_smtp_port', (p_config->>'port')),
+      ('tnb_smtp_secure', (p_config->>'secure')),
+      ('tnb_smtp_username', trim(p_config->>'username')),
+      ('tnb_smtp_password', p_config->>'password'),
+      ('tnb_smtp_from', lower(trim(p_config->>'from')))
+    ) as v(secret_name, secret_value)
+  loop
+    select s.id into existing_id from vault.secrets s where s.name = item.secret_name limit 1;
+    if existing_id is null then
+      perform vault.create_secret(item.secret_value, item.secret_name, 'TNB SMTP configuration', null);
+    else
+      perform vault.update_secret(existing_id, item.secret_value, item.secret_name, 'TNB SMTP configuration', null);
+    end if;
+    existing_id := null;
+  end loop;
+end;
+$function$
+;
