@@ -1,3 +1,4 @@
+import { useWriteAccess } from "@/components/community/WriteAccess";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent } from "react";
@@ -30,13 +31,14 @@ const VALUES = [
   { t: "Czym jest", d: "Miejscem wymiany doświadczeń, rozmowy i wzajemnego wsparcia. Nie zamkniętym klubem, nie korporacyjnym portalem i nie miejscem, w którym jedna osoba poucza pozostałych." },
   { t: "Co nas łączy", d: "Szacunek, szczerość i odpowiedzialność. Mówimy o ojcostwie takim, jakie jest — z sukcesami, wątpliwościami i codziennością." },
   { t: "Dla kogo", d: "Dla ojców i tych, którzy się nimi stają — niezależnie od wieku dzieci i etapu życia. Każdy głos jest tu równie ważny." },
-  { t: "Jak uczestniczyć", d: "Czytaj wpisy, komentuj, publikuj własne przemyślenia i reaguj na słowa innych. Wystarczy bezpłatne konto TNB." },
+  { t: "Jak uczestniczyć", d: "Czytaj wpisy, komentuj, publikuj własne przemyślenia i reaguj na słowa innych. Do pisania potrzebujesz pełnego profilu i zgody administratora." },
 ];
 
 function Community() {
   const qc = useQueryClient();
   const { uid, ready } = useUid();
   const signedIn = !!uid;
+  const write = useWriteAccess(uid);
   const [tab, setTab] = useState<"all" | "mine">("all");
   const [body, setBody] = useState("");
   const [vis, setVis] = useState<Visibility>("community");
@@ -50,7 +52,7 @@ function Community() {
   // "Rozpocznij rozmowę" on the home page links here with #new-post — focus the existing form.
   useEffect(() => {
     if (!ready || !signedIn || window.location.hash !== "#new-post") return;
-    const el = document.getElementById("new-post") as HTMLTextAreaElement | null;
+    const el = (document.getElementById("new-post") ?? document.getElementById("write-access")) as HTMLTextAreaElement | null;
     el?.scrollIntoView({ block: "center" }); el?.focus({ preventScroll: true });
   }, [ready, signedIn]);
   const feed = useInfiniteQuery({
@@ -93,17 +95,17 @@ function Community() {
           <CommunitySidebar signedIn={signedIn} sector={filter}
             onSector={(k) => { setFilter(k); setAuthor(null); document.getElementById("feed")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}
             onAuthor={(a) => { setAuthor(a); setFilter(null); setTab("all"); document.getElementById("feed")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}
-            onNewThread={() => { const el = document.getElementById("new-post"); el?.scrollIntoView({ behavior: "smooth", block: "center" }); (el as HTMLTextAreaElement | null)?.focus({ preventScroll: true }); }} />
+            onNewThread={() => { const el = (document.getElementById("new-post") ?? document.getElementById("write-access")); el?.scrollIntoView({ behavior: "smooth", block: "center" }); (el as HTMLTextAreaElement | null)?.focus({ preventScroll: true }); }} />
         </div>
       <div className="min-w-0 max-w-3xl">
         {ready && (
           <section aria-labelledby="welcome" className="relative border border-gold/30 bg-card/60 px-6 py-10 text-center sm:px-10 sm:py-12">
             <span aria-hidden className="absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-gold/70 to-transparent" />
             <h2 id="welcome" className="font-display text-3xl font-semibold uppercase tracking-[0.04em] text-foreground sm:text-4xl">
-              {signedIn ? "Zacznij własną rozmowę." : "Rozmowy czekają na Ciebie."}
+              {signedIn && write.allowed ? "Zacznij własną rozmowę." : "Rozmowy czekają na Ciebie."}
             </h2>
             <p className="mx-auto mt-3 max-w-md text-[0.95rem] leading-[1.75] text-foreground/80">
-              {signedIn ? "Podziel się doświadczeniem, zadaj pytanie albo wesprzyj innego ojca dobrym słowem." : "Zaloguj się, aby publikować, komentować i reagować."}
+              {signedIn && !write.allowed ? null : signedIn ? "Podziel się doświadczeniem, zadaj pytanie albo wesprzyj innego ojca dobrym słowem." : "Zaloguj się, aby zobaczyć rozmowy dostępne dla członków."}
             </p>
             {!signedIn ? (<>
               <div className="mt-7 text-left">
@@ -115,7 +117,7 @@ function Community() {
                 <Button asChild className="min-w-40 uppercase tracking-[0.15em]"><Link to="/auth" search={{ tryb: "rejestracja" }}>Dołącz do nas</Link></Button>
               </div>
               <JoinDialog open={join} onOpenChange={setJoin} />
-            </>) : (
+            </>) : !write.allowed ? write.notice : (
               <form onSubmit={submit} className="mt-7 text-left">
                 <label htmlFor="new-post" className="eyebrow text-gold">Nowy post</label>
                 <Textarea id="new-post" value={body} onChange={(e) => setBody(e.target.value)} rows={4} maxLength={POST_MAX}
@@ -172,7 +174,7 @@ function Community() {
               {!signedIn ? "Nie ma jeszcze publicznych wpisów. Dołącz, aby czytać rozmowy społeczności." : tab === "all" ? "Nie ma jeszcze żadnych postów. Napisz pierwszy." : "Nie opublikowałeś jeszcze żadnego posta."}
             </p>
           )}
-          {posts.map((p) => <PostCard key={`${p.id}-${p.updated_at}-${p.visibility}-${p.sector}-${p.reactions}-${p.reacted}-${p.comments}`} post={p} uid={uid} onChanged={refresh} />)}
+          {posts.map((p) => <PostCard canEdit={write.allowed} key={`${p.id}-${p.updated_at}-${p.visibility}-${p.sector}-${p.reactions}-${p.reacted}-${p.comments}`} post={p} uid={uid} onChanged={refresh} />)}
           {!feed.hasNextPage && posts.length > 0 && <p className="pt-2 text-center text-xs uppercase tracking-[0.2em] text-muted-foreground">To już wszystkie wpisy</p>}
           {feed.hasNextPage && (
             <Button variant="outline" className="w-full" disabled={feed.isFetchingNextPage} onClick={() => feed.fetchNextPage()}>

@@ -1,0 +1,45 @@
+begin;
+select plan(1);
+do $test$
+declare u uuid:=gen_random_uuid(); p uuid:=gen_random_uuid(); c uuid:=gen_random_uuid();
+begin
+ begin
+ insert into auth.users(id,raw_user_meta_data) values(u,'{"nick":"QA"}');
+ perform set_config('request.jwt.claim.sub',u::text,true);
+ begin insert into public.community_posts(id,body) values(p,'QA');
+ raise exception 'unexpected success'; exception when raise_exception then if sqlerrm<>'email_unconfirmed' then raise; end if; end;
+ update auth.users set email_confirmed_at=now() where id=u;
+ begin insert into public.community_posts(id,body) values(p,'QA');
+ raise exception 'unexpected success'; exception when raise_exception then if sqlerrm<>'comment_profile_required' then raise; end if; end;
+ update auth.users set raw_user_meta_data='{"nick":"QA","first_name":"Test","last_name":"Test"}' where id=u;
+ begin insert into public.community_posts(id,body) values(p,'QA');
+ raise exception 'unexpected success'; exception when raise_exception then if sqlerrm<>'comment_approval_required' then raise; end if; end;
+ insert into public.article_comment_approvals(user_id) values(u);
+ set local role authenticated;
+ insert into public.community_posts(id,body) values(p,'QA');
+ insert into public.community_comments(id,post_id,body) values(c,p,'Test');
+ update public.community_comments set body='Test edit' where id=c;
+ if not found then raise exception 'edit failed'; end if;
+ begin insert into public.community_comments(post_id,body) values(p,'Test 2');
+ raise exception 'unexpected success'; exception when raise_exception then if sqlerrm<>'community_too_fast' then raise; end if; end;
+ reset role;
+ update public.community_write_windows set last_write=now()-interval '1 minute' where user_id=u;
+ begin insert into public.community_comments(post_id,body) values(p,'Test edit');
+ raise exception 'unexpected success'; exception when raise_exception then if sqlerrm<>'community_duplicate' then raise; end if; end;
+ delete from public.article_comment_approvals where user_id=u;
+ set local role authenticated;
+ begin update public.community_comments set body='Test revoked' where id=c;
+ raise exception 'unexpected success'; exception when raise_exception then if sqlerrm<>'comment_approval_required' then raise; end if; end;
+ begin insert into public.community_comments(post_id,body) values(p,'Test revoked');
+ raise exception 'unexpected success'; exception when raise_exception then if sqlerrm<>'comment_approval_required' then raise; end if; end;
+ delete from public.community_posts where id=p;
+ if not found then raise exception 'delete failed'; end if;
+ reset role;
+ raise exception 'rollback_fixture' using errcode='ZX001';
+ exception when sqlstate 'ZX001' then null;
+ end;
+ if exists(select from auth.users where id=u) then raise exception 'fixture survived'; end if;
+end $test$;
+select pass('Community writing requires activation, profile and approval, rejects spam and respects revocation');
+select * from finish();
+rollback;

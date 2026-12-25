@@ -74,8 +74,8 @@ export async function getPost(id: string, signedIn = true): Promise<Post | null>
   return data ? (await decorate([data]))[0] ?? null : null;
 }
 
-export async function listComments(postId: string, signedIn = true): Promise<Comment[]> {
-  const { data, error } = await supabase.from("community_comments").select("id, post_id, author_name, body, created_at, updated_at" + (signedIn ? ", author_id" : "")).eq("post_id", postId).order("created_at");
+export async function listComments(postId: string, signedIn = true, page = 0): Promise<Comment[]> {
+  const { data, error } = await supabase.from("community_comments").select("id, post_id, author_name, body, created_at, updated_at" + (signedIn ? ", author_id" : "")).eq("post_id", postId).order("created_at", { ascending: false }).order("id", { ascending: false }).range(page * 30, page * 30 + 29);
   if (error) throw new Error("Nie udało się pobrać komentarzy.");
   return ((data ?? []) as any[]).map((c) => ({ author_id: "", ...c }));
 }
@@ -97,6 +97,15 @@ function check(body: string, max: number) {
 
 // Author signature missing for the chosen display mode (set in Moje TNB).
 function signatureError(e: { message?: string }) {
+  const messages: Record<string, string> = {
+    community_duplicate: "Ta treść została już opublikowana w ciągu ostatniej godziny.",
+    community_too_fast: "Odczekaj 20 sekund między publikacjami. Limit wynosi 30 wpisów lub 30 komentarzy na godzinę.",
+    community_closed: "Ta dyskusja jest zamknięta.",
+    email_unconfirmed: "Sprawdź aktywację konta i potwierdzenie adresu e-mail.",
+    comment_profile_required: "Uzupełnij imię i nazwisko w Moje TNB.",
+    comment_approval_required: "Publikowanie wymaga zgody administratora.",
+  };
+  if (e.message && Object.prototype.hasOwnProperty.call(messages, e.message)) return messages[e.message];
   return e.message?.includes("display_name_missing")
     ? "Uzupełnij w „Moje TNB” nick lub imię i nazwisko — zgodnie z wybranym sposobem podpisu — aby publikować."
     : null;
@@ -104,7 +113,8 @@ function signatureError(e: { message?: string }) {
 
 // Returns an error if RLS silently matched no row (e.g. someone else's content).
 function one(res: { error: unknown; data: unknown[] | null }, fail: string) {
-  if (res.error || !res.data?.length) throw new Error(fail);
+  if (res.error) throw new Error(signatureError(res.error as { message?: string }) ?? fail);
+  if (!res.data?.length) throw new Error(fail);
 }
 
 export async function createPost(body: string, visibility: Visibility = "community", sector: Sector = "ogolne") {

@@ -83,8 +83,8 @@ export function ConfirmDelete({ label, onConfirm }: { label: string; onConfirm: 
   );
 }
 
-export function PostCard({ post, uid, full, onChanged, onDeleted }: {
-  post: Post; uid: string | null; full?: boolean; onChanged: () => void; onDeleted?: () => void;
+export function PostCard({ canEdit, post, uid, full, onChanged, onDeleted }: {
+  canEdit?: boolean; post: Post; uid: string | null; full?: boolean; onChanged: () => void; onDeleted?: () => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(post.body);
@@ -129,7 +129,7 @@ export function PostCard({ post, uid, full, onChanged, onDeleted }: {
         </div>
       </header>
 
-      {editing ? (
+      {editing && canEdit ? (
         <div className="mt-4 space-y-3">
           <Textarea value={text} onChange={(e) => setText(e.target.value)} rows={5} maxLength={POST_MAX} aria-label="Treść posta" />
           <div className="flex flex-col gap-2 sm:flex-row"><SectorSelect value={sector} onChange={setSector} /><VisibilitySelect value={vis} onChange={setVis} /></div>
@@ -158,9 +158,9 @@ export function PostCard({ post, uid, full, onChanged, onDeleted }: {
         )}
         {!post.guest && !own && post.status === "published" && <ReportButton postId={post.id} />}
         {long && <Link to="/spolecznosc/$postId" params={{ postId: post.id }} className="text-sm text-gold hover:underline">Czytaj dalej</Link>}
-        {own && !editing && (
+        {own && (!editing || !canEdit) && (
           <span className="ml-auto flex gap-1">
-            <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>Edytuj</Button>
+            {canEdit && <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>Edytuj</Button>}
             <ConfirmDelete label="post" onConfirm={() => run(() => deletePost(post.id), "Post został usunięty.", onDeleted)} />
           </span>
         )}

@@ -148,14 +148,14 @@ function CommentApproval({ id }: { id: string }) {
   if (access.isError) return <Button onClick={() => access.refetch()}>Ponów sprawdzanie zgody</Button>;
   if (!a) return <p>Sprawdzam dostęp do komentarzy…</p>;
   return <section className="space-y-2">
-    <h3 className="eyebrow text-gold">Komentarze pod artykułami</h3>
+    <h3 className="eyebrow text-gold">Komentarze pod artykułami oraz wpisy i komentarze w społeczności</h3>
     <p>{a.approved ? "Zgoda udzielona." : "Brak zgody administratora."}
       {!a.confirmed && " Konto musi być aktywne."}
       {!a.profile_complete && " Brakuje imienia lub nazwiska."}
       {!a.signed && " Brakuje podpisu."}</p>
     <Button size="sm" variant="outline" disabled={change.isPending || (!a.confirmed && !a.approved)}
       onClick={() => change.mutate(!a.approved)}>
-      {a.approved ? "Cofnij zgodę na komentowanie" : "Zatwierdź konto do komentowania"}
+      {a.approved ? "Cofnij zgodę na publikowanie" : "Zatwierdź konto do publikowania"}
     </Button>
   </section>;
 }
