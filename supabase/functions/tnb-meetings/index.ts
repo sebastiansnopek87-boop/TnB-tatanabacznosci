@@ -1,3 +1,4 @@
+import { sendSmtpMail, smtpConfig, smtpSender, loadSmtpFromVault } from "../_shared/smtp.ts";
 import { createClient } from "@supabase/supabase-js";
 import { corsHeaders } from "npm:@supabase/supabase-js@2.117.2/cors";
 import { z } from "zod";
@@ -126,9 +127,11 @@ async function dispatch(s: Db,input:{event:string;to?:string|null;vars:Vars;idem
   try {
     const event=EVENT_MAP[input.event]; if(!event) return {status:"failed" as const,reason:"unknown_event"};
     const {settings,platform}=await notificationContext(s);
+    await loadSmtpFromVault(() => s.rpc("tnb_smtp_get_config"));
+    const mode=settings?.delivery_mode==="live" && smtpConfig().configured ? "live" : "test";
     const base={kind:input.event,related_id:input.relatedId ?? null,template_key:input.event,idempotency_key:input.idempotencyKey};
     const put=async(row:Record<string,unknown>)=>{
-      const {data,error}=await s.from("email_notification_log").insert({...base,mode:"test",...row}).select("id").single();
+      const {data,error}=await s.from("email_notification_log").insert({...base,mode,...row}).select("id").single();
       if(error){if(error.code==="23505")return null;throw error;} return data.id as string;
     };
     const enabled=event.integration==="integrated" && (await s.from("notification_rules").select("enabled").eq("event_key",input.event).maybeSingle()).data?.enabled!==false;
@@ -142,9 +145,19 @@ async function dispatch(s: Db,input:{event:string;to?:string|null;vars:Vars;idem
     if(!r.ok){const id=await put({status:"failed",reason:"missing_variables:"+r.missing.join(","),recipient,payload:stripSensitive(input.vars),retryable:true});return id?{status:"failed" as const,id,reason:"missing_variables"}:{status:"duplicate" as const};}
     const id=await put({status:"sending",recipient,payload:stripSensitive(input.vars),retryable:!r.usesSensitive});
     if(!id)return {status:"duplicate" as const};
-    const safe=render(tpl,maskSensitive(vars),tpl.required);
-    await s.from("email_notification_log").update({status:"simulated",reason:null,attempts:1,mode:"test",updated_at:new Date().toISOString(),rendered_subject:safe.ok?safe.subject:null,rendered_html:safe.ok?safe.html:null,rendered_text:safe.ok?safe.text:null}).eq("id",id);
-    return {status:"simulated" as const,id};
+    if(mode==="test"){
+      const safe=render(tpl,maskSensitive(vars),tpl.required);
+      await s.from("email_notification_log").update({status:"simulated",reason:null,attempts:1,mode:"test",updated_at:new Date().toISOString(),rendered_subject:safe.ok?safe.subject:null,rendered_html:safe.ok?safe.html:null,rendered_text:safe.ok?safe.text:null}).eq("id",id);
+      return {status:"simulated" as const,id};
+    }
+    try {
+      const sent=await sendSmtpMail({to:recipient,from:(settings?.sender_name??"Tata Na Baczności")+" <"+smtpSender()+">",replyTo:settings?.reply_to??null,subject:r.subject,html:r.html,text:r.text});
+      await s.from("email_notification_log").update({status:"sent",reason:null,attempts:1,mode:"live",provider_message_id:sent.messageId,updated_at:new Date().toISOString()}).eq("id",id);
+      return {status:"sent" as const,id};
+    } catch {
+      await s.from("email_notification_log").update({status:"failed",reason:"smtp_delivery_failed",attempts:1,mode:"live",updated_at:new Date().toISOString()}).eq("id",id);
+      return {status:"failed" as const,id,reason:"smtp_delivery_failed"};
+    }
   } catch(e){console.error("meeting notification failed",e instanceof Error?e.message:e);return {status:"failed" as const,reason:"internal_error"};}
 }
 const origin=()=> (Deno.env.get("PUBLIC_SITE_URL") || "https://tatanabacznosci.pl").replace(/\/+$/,"");

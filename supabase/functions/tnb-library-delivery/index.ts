@@ -3,7 +3,7 @@ import { corsHeaders } from "npm:@supabase/supabase-js@2.117.2/cors";
 import { z } from "zod";
 import { EVENT_MAP, DEFAULT_TEMPLATES } from "./registry.ts";
 import { render, maskSensitive, stripSensitive, type Vars } from "./render.ts";
-import { sendSmtpMail, smtpConfig } from "../_shared/smtp.ts";
+import { sendSmtpMail, smtpConfig, smtpSender, loadSmtpFromVault } from "../_shared/smtp.ts";
 import { FREE_MATERIAL_TTL_HOURS, isBotSubmission, isFreeMaterialTokenExpired, resolveFreeMaterialMode } from "./delivery-policy.ts";
 import { createFreeMaterialToken, hashFreeMaterialToken } from "./token.ts";
 import { resolveLibraryFilePath } from "../_shared/library-file-access.ts";
@@ -70,6 +70,7 @@ async function dispatchFreeMaterial(s: Db, input: { to: string; firstName: strin
   const [{ settings, platform }, { data: rule }] = await Promise.all([
     notificationContext(s), s.from("notification_rules").select("enabled").eq("event_key", key).maybeSingle()
   ]);
+  await loadSmtpFromVault(() => s.rpc("tnb_smtp_get_config"));
   const smtp = smtpConfig();
   const mode = settings?.delivery_mode === "live" && smtp.configured ? "live" : "test";
   const base = { kind: key, related_id: input.id, template_key: key, idempotency_key: "library-free-" + input.id };
@@ -110,7 +111,7 @@ async function dispatchFreeMaterial(s: Db, input: { to: string; firstName: strin
     return { status: "simulated" as const, id };
   }
   try {
-    const from = `${settings?.sender_name ?? "Tata Na Baczności"} <${settings?.sender_local_part ?? "kontakt"}@${settings?.sender_domain ?? "tatanabacznosci.pl"}>`;
+    const from = `${settings?.sender_name ?? "Tata Na Baczności"} <${smtpSender()}>`;
     const sent = await sendSmtpMail({ to: input.to, from, replyTo: settings?.reply_to ?? null, subject: rendered.subject, html: rendered.html, text: rendered.text });
     await s.from("email_notification_log").update({ status: "sent", reason: null, attempts: 1, mode: "live", provider_message_id: sent.messageId, updated_at: new Date().toISOString() }).eq("id", id);
     return { status: "sent" as const, id };

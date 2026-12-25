@@ -3,7 +3,7 @@ import { corsHeaders } from "npm:@supabase/supabase-js@2.117.2/cors";
 import { z } from "zod";
 import { EVENT_MAP, DEFAULT_TEMPLATES } from "./registry.ts";
 import { render, maskSensitive, stripSensitive, type Vars } from "./render.ts";
-import { sendSmtpMail, smtpConfig } from "../_shared/smtp.ts";
+import { sendSmtpMail, smtpConfig, smtpSender, loadSmtpFromVault } from "../_shared/smtp.ts";
 import { roleCheck } from "../_shared/role-check.ts";
 
 const CORS = new Headers({ ...corsHeaders, "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "POST, OPTIONS", "Access-Control-Allow-Headers": "authorization, apikey, x-client-info, content-type, x-supabase-api-version", "Access-Control-Max-Age": "86400", "X-Content-Type-Options": "nosniff" });
@@ -127,6 +127,7 @@ async function dispatch(s: Db, input: { event: string; to?: string | null; vars:
     const event = EVENT_MAP[input.event];
     if (!event) return { status: "failed" as const, reason: "unknown_event" };
     const { settings, platform } = await notificationContext(s);
+    await loadSmtpFromVault(() => s.rpc("tnb_smtp_get_config"));
     const smtp = smtpConfig();
     const mode = settings?.delivery_mode === "live" && smtp.configured ? "live" : "test";
     const base = { kind: input.event, related_id: input.relatedId ?? null, template_key: input.event, idempotency_key: input.idempotencyKey };
@@ -163,7 +164,7 @@ async function dispatch(s: Db, input: { event: string; to?: string | null; vars:
       return { status: "simulated" as const, id };
     }
     try {
-      const from = `${settings?.sender_name ?? "Tata Na Baczności"} <${settings?.sender_local_part ?? "kontakt"}@${settings?.sender_domain ?? "tatanabacznosci.pl"}>`;
+      const from = `${settings?.sender_name ?? "Tata Na Baczności"} <${smtpSender()}>`;
       const sent = await sendSmtpMail({ to: recipient, from, replyTo: settings?.reply_to ?? null, subject: r.subject, html: r.html, text: r.text });
       await s.from("email_notification_log").update({ status: "sent", reason: null, attempts: 1, mode: "live", provider_message_id: sent.messageId, updated_at: new Date().toISOString() }).eq("id", id);
       return { status: "sent" as const, id };

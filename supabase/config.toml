@@ -86,3 +86,25 @@ verify_jwt = false
 
 [functions.tnb-voice]
 verify_jwt = false
+
+# Local Auth templates. Hosted template content is configured separately in Supabase Dashboard.
+
+[auth.email.template.confirmation]
+subject = "Potwierdź swój adres e-mail"
+content_path = "./supabase/templates/confirmation.html"
+
+[auth.email.template.invite]
+subject = "Załóż hasło do konta TNB"
+content_path = "./supabase/templates/invite.html"
+
+[auth.email.template.recovery]
+subject = "Ustaw nowe hasło do TNB"
+content_path = "./supabase/templates/recovery.html"
+
+[auth.email.template.magic_link]
+subject = "Twój link do logowania w TNB"
+content_path = "./supabase/templates/magic_link.html"
+
+[auth.email.template.email_change]
+subject = "Potwierdź zmianę adresu e-mail w TNB"
+content_path = "./supabase/templates/email_change.html"

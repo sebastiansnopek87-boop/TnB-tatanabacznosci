@@ -7,6 +7,7 @@ export type SmtpMessage = {
   subject: string;
   html: string;
   text: string;
+  unsubscribeUrl?: string;
 };
 
 export type SmtpConfig = {
@@ -20,6 +21,17 @@ export type SmtpConfig = {
 let runtimeConfig: SmtpConfig | null = null;
 let runtimeSender = "";
 export function setSmtpRuntimeConfig(config: SmtpConfig | null, sender = "") { runtimeConfig = config; runtimeSender = sender.toLowerCase(); }
+export async function loadSmtpFromVault(fetchConfig: () => PromiseLike<{ data: unknown; error: unknown }>): Promise<void> {
+  const { data, error } = await fetchConfig();
+  if (error || !data || typeof data !== "object") { setSmtpRuntimeConfig(null); return; }
+  const row = data as Record<string, unknown>, port = Number(row.port);
+  if (typeof row.host !== "string" || !row.host || typeof row.username !== "string" || !row.username ||
+      typeof row.password !== "string" || !row.password || typeof row.from !== "string" ||
+      !Number.isInteger(port) || port < 1 || port > 65535 || port === 25 || port === 587) {
+    setSmtpRuntimeConfig(null); return;
+  }
+  setSmtpRuntimeConfig({ host: row.host, port, secure: row.secure === true || row.secure === "true", user: row.username, password: row.password }, row.from);
+}
 export function smtpSender(): string { return (runtimeConfig ? runtimeSender : env("SMTP_FROM")).toLowerCase(); }
 
 function env(name: string): string {
@@ -92,6 +104,7 @@ export async function sendSmtpMail(message: SmtpMessage): Promise<{ messageId: s
   const configuredSender = (runtimeConfig ? runtimeSender : env("SMTP_FROM")).toLowerCase();
   const messageSender = (message.from.match(/<([^>]+)>/)?.[1] ?? message.from).trim().toLowerCase();
   if (messageSender !== configuredSender) throw new Error("smtp_sender_mismatch");
+  if (message.unsubscribeUrl && !/^https:\/\/pmdfiipontreuclfumdh\.supabase\.co\/functions\/v1\/tnb-newsletter\?one_click=[0-9a-f-]{36}$/i.test(message.unsubscribeUrl)) throw new Error("invalid_unsubscribe_url");
   const result = await transport(config).sendMail({
     from: message.from,
     to: message.to,
@@ -99,6 +112,7 @@ export async function sendSmtpMail(message: SmtpMessage): Promise<{ messageId: s
     subject: message.subject,
     html: message.html,
     text: message.text,
+    ...(message.unsubscribeUrl ? { headers: { "List-Unsubscribe": "<" + message.unsubscribeUrl + ">", "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } } : {}),
   });
   return { messageId: typeof result.messageId === "string" ? result.messageId : null };
 }

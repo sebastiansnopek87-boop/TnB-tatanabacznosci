@@ -1,9 +1,10 @@
+import { newsletterOneClickUrl } from "../_shared/email-layout.ts";
 import { createClient } from "@supabase/supabase-js";
 import { corsHeaders } from "npm:@supabase/supabase-js@2.117.2/cors";
 import { z } from "zod";
 import { EVENT_MAP, DEFAULT_TEMPLATES } from "./registry.ts";
 import { render, maskSensitive, stripSensitive, type Vars } from "./render.ts";
-import { sendSmtpMail, smtpConfig } from "../_shared/smtp.ts";
+import { sendSmtpMail, smtpConfig, smtpSender, loadSmtpFromVault } from "../_shared/smtp.ts";
 import { roleCheck } from "../_shared/role-check.ts";
 
 const CORS = new Headers({ ...corsHeaders, "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "POST, OPTIONS", "Access-Control-Allow-Headers": "authorization, apikey, x-client-info, content-type, x-supabase-api-version", "Access-Control-Max-Age": "86400", "X-Content-Type-Options": "nosniff" });
@@ -198,8 +199,8 @@ async function dispatchNewsletter(s: Db, input: { to: string | null; vars: Vars;
     return { status: "simulated" as const, id };
   }
   try {
-    const from = `${settings?.sender_name ?? "Tata Na Baczności"} <${settings?.sender_local_part ?? "kontakt"}@${settings?.sender_domain ?? "tatanabacznosci.pl"}>`;
-    const sent = await sendSmtpMail({ to, from, replyTo: settings?.reply_to ?? null, subject: rendered.subject, html: rendered.html, text: rendered.text });
+    const from = `${settings?.sender_name ?? "Tata Na Baczności"} <${smtpSender()}>`;
+    const sent = await sendSmtpMail({ to, from, replyTo: settings?.reply_to ?? null, subject: rendered.subject, html: rendered.html, text: rendered.text, unsubscribeUrl: newsletterOneClickUrl(input.vars.link_wypisu) });
     await s.from("email_notification_log").update({ status: "sent", reason: null, attempts: 1, mode: "live", provider_message_id: sent.messageId, updated_at: new Date().toISOString() }).eq("id", id);
     return { status: "sent" as const, id };
   } catch (error) {
@@ -219,6 +220,7 @@ async function handle(s: Db, req: Request, raw: unknown) {
   const parsed = RequestSchema.parse(raw);
   if (parsed.action === "sendArticleNewsletter") {
     const actor = await requireAdmin(s, req, true);
+    await loadSmtpFromVault(() => s.rpc("tnb_smtp_get_config"));
     const { data: mailSettings } = await s.from("email_settings").select("delivery_mode").eq("id", 1).maybeSingle();
     const deliveryMode = mailSettings?.delivery_mode === "live" && smtpConfig().configured ? "live" : "test";
     const article = await getArticle(s, parsed.data.articleId);
@@ -276,7 +278,8 @@ async function handle(s: Db, req: Request, raw: unknown) {
       getArticle(s, id), getDraft(s, id), activeSubscriberCount(s), getOrigin(s, id)
     ]);
     const { data: mailSettings } = await s.from("email_settings").select("delivery_mode").eq("id", 1).maybeSingle();
-    const mode = mailSettings?.delivery_mode === "live" && smtpConfig().configured ? "live" as const : "test" as const;
+    await loadSmtpFromVault(() => s.rpc("tnb_smtp_get_config"));
+  const mode = mailSettings?.delivery_mode === "live" && smtpConfig().configured ? "live" as const : "test" as const;
     return { published: isLive(article), newsletter, activeSubscribers, mode, origin, testEmail: actor.email ?? null };
   }
   if (parsed.action === "prepareArticleNewsletter") {

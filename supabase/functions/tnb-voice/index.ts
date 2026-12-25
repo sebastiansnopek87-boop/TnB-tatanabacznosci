@@ -1,3 +1,4 @@
+import { sendSmtpMail, smtpConfig, smtpSender, loadSmtpFromVault } from "../_shared/smtp.ts";
 import { createClient } from "@supabase/supabase-js";
 import { corsHeaders } from "npm:@supabase/supabase-js@2.117.2/cors";
 import { z } from "zod";
@@ -95,10 +96,12 @@ async function notifyVoiceSubmission(s: Db, input: { id: string; name: string; e
     const eventKey = "voice_submission_admin", event = EVENT_MAP[eventKey], def = DEFAULT_TEMPLATES[eventKey];
     if (!event || !def) return;
     const { settings, platform } = await notificationContext(s);
+    await loadSmtpFromVault(() => s.rpc("tnb_smtp_get_config"));
+    const mode = settings?.delivery_mode === "live" && smtpConfig().configured ? "live" : "test";
     const to = event.recipient === "admin" ? settings?.notification_recipient : input.email;
     const base = { kind: eventKey, related_id: input.id, template_key: eventKey, idempotency_key: eventKey + "-" + input.id };
     const insert = async (row: Record<string, unknown>) => {
-      const { data, error } = await s.from("email_notification_log").insert({ ...base, mode: "test", ...row }).select("id").single();
+      const { data, error } = await s.from("email_notification_log").insert({ ...base, mode, ...row }).select("id").single();
       if (error) { if (error.code === "23505") return null; throw error; }
       return data.id as string;
     };
@@ -115,11 +118,21 @@ async function notifyVoiceSubmission(s: Db, input: { id: string; name: string; e
     if (!rendered.ok) { await insert({ status: "failed", reason: "missing_variables:" + rendered.missing.join(","), recipient: to, payload: stripSensitive(vars), retryable: true }); return; }
     const id = await insert({ status: "sending", recipient: to, payload: stripSensitive(vars), retryable: !rendered.usesSensitive });
     if (!id) return;
-    const safe = render(tpl, maskSensitive(vars), tpl.required);
-    await s.from("email_notification_log").update({
-      status: "simulated", reason: null, attempts: 1, mode: "test", updated_at: new Date().toISOString(),
-      rendered_subject: safe.ok ? safe.subject : null, rendered_html: safe.ok ? safe.html : null, rendered_text: safe.ok ? safe.text : null
-    }).eq("id", id);
+    if (mode === "test") {
+      const safe = render(tpl, maskSensitive(vars), tpl.required);
+      await s.from("email_notification_log").update({
+        status: "simulated", reason: null, attempts: 1, mode: "test", updated_at: new Date().toISOString(),
+        rendered_subject: safe.ok ? safe.subject : null, rendered_html: safe.ok ? safe.html : null, rendered_text: safe.ok ? safe.text : null,
+      }).eq("id", id);
+      return;
+    }
+    try {
+      const sent = await sendSmtpMail({ to: String(to), from: (settings?.sender_name ?? "Tata Na Baczności") + " <" + smtpSender() + ">", replyTo: settings?.reply_to ?? null, subject: rendered.subject, html: rendered.html, text: rendered.text });
+      await s.from("email_notification_log").update({status:"sent",reason:null,attempts:1,mode:"live",provider_message_id:sent.messageId,updated_at:new Date().toISOString()}).eq("id",id);
+    } catch (error) {
+      await s.from("email_notification_log").update({status:"failed",reason:"smtp_delivery_failed",attempts:1,mode:"live",updated_at:new Date().toISOString()}).eq("id",id);
+      console.error("voice SMTP delivery failed", error instanceof Error ? error.name : "error");
+    }
   } catch (error) { console.error("voice submission notification failed", error instanceof Error ? error.message : error); }
 }
 function instagramApp() {
