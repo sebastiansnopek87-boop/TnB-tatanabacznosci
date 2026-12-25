@@ -131,8 +131,8 @@ function one(res: { error: unknown; data: unknown[] | null }, fail: string) {
   if (!res.data?.length) throw new Error(fail);
 }
 
-export async function createPost(body: string, visibility: Visibility = "community", sector: Sector = "ogolne") {
-  const { error } = await supabase.from("community_posts").insert({ body: check(body, POST_MAX), visibility, sector });
+export async function createPost(body: string, visibility: Visibility = "community", sector: Sector = "ogolne", question = "") {
+  const { error } = await supabase.from("community_posts").insert({ body: check(body, POST_MAX), visibility, sector, poll_question: question.trim() || null });
   if (error) throw new Error(signatureError(error) ?? "Nie udało się opublikować posta.");
 }
 export async function updatePost(id: string, body: string, visibility: Visibility, sector: Sector) {

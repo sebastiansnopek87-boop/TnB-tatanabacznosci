@@ -58,3 +58,25 @@ export function ThreadActions({uid,id}:{uid:string;id:string}) {
     </Button>;
   })}</div>;
 }
+
+export function Poll({uid,id,allowed}:{uid:string;id:string;allowed:boolean}) {
+  const result=useQuery({queryKey:["community-poll",uid,id],queryFn:async()=>{
+    const {data,error}=await supabase.rpc("community_poll_result",{target:id}).maybeSingle();
+    if(error) throw error;
+    return data;
+  }});
+  const vote=useMutation({mutationFn:async(answer:boolean)=>{
+    const {error}=await supabase.from("community_votes").insert({post_id:id,answer});
+    if(error) throw error;
+  },onError:()=>toast.error("Głos nie został zapisany. Sprawdź uprawnienia lub odśwież rozmowę."),onSettled:async()=>{await result.refetch();}});
+  const poll=result.data;
+  if(result.isError) return <button onClick={()=>void result.refetch()}>Ponów sprawdzanie ankiety</button>;
+  if(!poll) return null;
+  return <section className="my-5 border-l-2 border-gold pl-4" aria-label="Ankieta">
+    <h2 className="text-xl break-words">{poll.question}</h2>
+    <p className="my-2 text-sm">Tak · {poll.yes_count}　Nie · {poll.no_count}</p>
+    {poll.mine!==null ? <p>Twój głos — {poll.mine?"Tak":"Nie"}</p> : allowed ?
+      <div className="flex gap-2">{[true,false].map(answer=><Button variant="outline" key={String(answer)} disabled={vote.isPending} onClick={()=>vote.mutate(answer)}>{answer?"Tak":"Nie"}</Button>)}</div>
+      : <p>Głosowanie wymaga uprawnień do publikacji.</p>}
+  </section>;
+}

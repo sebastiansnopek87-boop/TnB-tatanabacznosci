@@ -8,12 +8,16 @@ begin
  insert into public.article_comment_approvals(user_id) values(u),(v);
  perform set_config('request.jwt.claim.sub',u::text,true);
  set local role authenticated;
- insert into public.community_posts(id,body) values(p,'QA');
+ insert into public.community_posts(id,body,poll_question) values(p,'QA','QA?');
+ insert into public.community_votes(post_id,answer) values(p,true);
+ begin insert into public.community_votes(post_id,answer) values(p,false); raise exception 'double vote'; exception when unique_violation then null; end;
+ if not exists(select from public.community_poll_result(p) where yes_count=1 and mine) then raise exception 'poll failed'; end if;
  insert into public.community_comments(id,post_id,body) values(c,p,'Test');
  insert into public.community_marks(post_id,kind) values(p,'saved'),(p,'watch');
  if (select count(*) from public.community_marks where post_id=p)<>2 then raise exception 'missing marks'; end if;
  begin insert into public.community_marks(post_id,kind) values(p,'pin'); raise exception 'pin allowed'; exception when insufficient_privilege then null; end;
  perform set_config('request.jwt.claim.sub',v::text,true);
+ if exists(select from public.community_poll_result(p) where mine is not null) then raise exception 'other vote'; end if;
  if exists(select from public.community_marks where post_id=p) then raise exception 'privacy'; end if;
  insert into public.community_posts(id,body) values(q,'Other');
  begin insert into public.community_comments(post_id,body,reply_to) values(q,'wrong',c); raise exception 'cross thread'; exception when foreign_key_violation then null; end;

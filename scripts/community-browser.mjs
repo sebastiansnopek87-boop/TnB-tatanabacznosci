@@ -44,11 +44,15 @@ try {
   const approve = async allow => check(await manager.rpc("set_article_comment_approval",{target_id:member.id,allow_comments:allow}));
   await approve(true);
   await user.getByText("Sprawdź ponownie",{exact:true}).first().click();
+  await user.getByText("Dodaj ankietę Tak / Nie").click();
+  await user.getByLabel("Pytanie do ankiety").fill("Test ankiety?");
   await user.locator("#new-post").fill("Test rozmowy QA");
   await user.getByRole("button",{name:"Opublikuj",exact:true}).click();
   await user.locator("article").getByText("Test rozmowy QA",{exact:true}).first().waitFor();
   const post=check(await db.from("community_posts").select("id").eq("author_id",member.id).single());
   await user.goto(base+"/spolecznosc/"+post.id);
+  await user.getByRole("region",{name:"Ankieta"}).getByRole("button",{name:"Tak",exact:true}).click();
+  await user.getByText("Twój głos — Tak").waitFor();
   await user.locator("#new-comment").fill("Odpowiedź QA");
   await user.getByRole("button",{name:"Dodaj komentarz",exact:true}).click();
   await user.locator("p").filter({hasText:"Odpowiedź QA"}).waitFor();
@@ -56,6 +60,8 @@ try {
   await user.getByText("Usuń z zapisanych",{exact:true}).waitFor();
   await user.getByText("Obserwuj rozmowę",{exact:true}).click();
   await user.getByText("Przestań obserwować",{exact:true}).waitFor();
+  await user.getByText("@ Oznacz",{exact:true}).click();
+  assert.equal(await user.locator("#new-comment").inputValue(),"@MemberQA ");
   await user.getByText("Odpowiedz",{exact:true}).click();
   check(await db.from("community_write_windows").update({last_write:new Date(Date.now()-60000).toISOString()}).eq("user_id",member.id));
   await user.locator("#new-comment").fill("Test odpowiedzi");

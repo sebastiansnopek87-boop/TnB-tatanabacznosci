@@ -1,4 +1,4 @@
-import { ThreadActions } from "@/components/community/DiscussionTools";
+import { ThreadActions, Poll } from "@/components/community/DiscussionTools";
 import { useWriteAccess } from "@/components/community/WriteAccess";
 import { UserAvatar } from "@/components/account/UserAvatar";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
@@ -75,6 +75,7 @@ function Discussion({postId}:{postId:string}) {
         </div>
 
         {uid && p?.status==="published" && <ThreadActions id={p.id} uid={uid} />}
+        {uid && p?.status==="published" && <Poll uid={uid} id={p.id} allowed={write.allowed} />}
         {p && (
           <section className="mt-10">
             <h2 className="font-display text-2xl font-semibold uppercase text-foreground">Komentarze</h2>
@@ -82,7 +83,7 @@ function Discussion({postId}:{postId:string}) {
               {comments.isLoading && <p className="text-sm text-muted-foreground">Wczytywanie komentarzy…</p>}
               {comments.error && <p role="alert" className="text-sm text-destructive">{(comments.error as Error).message}</p>}
               {comments.data?.pages[0]?.length === 0 && <p className="text-sm text-muted-foreground">Brak komentarzy. Bądź pierwszy.</p>}
-              {comments.data?.pages.flat().map((c) => <CommentItem onReply={()=>{setReply(c);document.getElementById("new-comment")?.focus();}} canEdit={write.allowed && p.status==="published"} key={`${c.id}-${c.updated_at}`} c={c} uid={uid} onChanged={refresh} />)}
+              {comments.data?.pages.flat().map((c) => <CommentItem onReply={(mention)=>{setReply(c);if(mention)setBody(old=>("@"+c.author_name+" "+old));document.getElementById("new-comment")?.focus();}} canEdit={write.allowed && p.status==="published"} key={`${c.id}-${c.updated_at}`} c={c} uid={uid} onChanged={refresh} />)}
             </div>
             {comments.hasNextPage && <Button className="mt-4" variant="outline" disabled={comments.isFetching} onClick={() => void comments.fetchNextPage()}>Pokaż starsze komentarze</Button>}
             {!signedIn ? (
@@ -94,10 +95,11 @@ function Discussion({postId}:{postId:string}) {
             ) : p.status === "published" ? !write.allowed ? write.notice : (
               <form onSubmit={submit} className="mt-6 space-y-3">
                 <label htmlFor="new-comment" className="eyebrow text-gold">Twój komentarz</label>
+                {body.length>COMMENT_MAX && <p role="alert">Skróć komentarz do 2000 znaków.</p>}
                 {reply && <div className="flex items-center justify-between gap-2 text-sm"><span className="truncate">Odpowiadasz na komentarz użytkownika {reply.author_name} · {reply.body.slice(0,100)}</span><button type="button" className="text-gold" onClick={()=>setReply(null)}>Anuluj</button></div>}
                 <Textarea id="new-comment" rows={3} maxLength={COMMENT_MAX} value={body} onChange={(e) => setBody(e.target.value)} className="bg-background/60" />
                 {err && <p role="alert" className="text-sm text-destructive">{err}</p>}
-                <Button type="submit" disabled={busy}>{busy ? "Dodawanie…" : "Dodaj komentarz"}</Button>
+                <Button type="submit" disabled={busy || body.length>COMMENT_MAX}>{busy ? "Dodawanie…" : "Dodaj komentarz"}</Button>
               </form>
             ) : <p className="mt-6 text-sm text-muted-foreground">Post jest ukryty — komentowanie jest wyłączone.</p>}
           </section>
@@ -107,7 +109,7 @@ function Discussion({postId}:{postId:string}) {
   );
 }
 
-function CommentItem({ c, uid, onChanged, canEdit, onReply }: { onReply: () => void; canEdit: boolean; c: Comment; uid: string | null; onChanged: () => void }) {
+function CommentItem({ c, uid, onChanged, canEdit, onReply }: { onReply: (mention:boolean) => void; canEdit: boolean; c: Comment; uid: string | null; onChanged: () => void }) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(c.body);
   const [busy, setBusy] = useState(false);
@@ -133,7 +135,7 @@ function CommentItem({ c, uid, onChanged, canEdit, onReply }: { onReply: () => v
             </div>
           </div>
         ) : <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground/90">{c.body}</p>}
-        {canEdit && !editing && <Button size="sm" variant="ghost" onClick={onReply}>Odpowiedz</Button>}
+        {canEdit && !editing && <><Button size="sm" variant="ghost" onClick={()=>onReply(false)}>Odpowiedz</Button><Button size="sm" variant="ghost" onClick={()=>onReply(true)}>@ Oznacz</Button></>}
         {!!uid && uid === c.author_id && (!editing || !canEdit) && (
           <div className="mt-1 flex gap-1">
             {canEdit && <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>Edytuj</Button>}
