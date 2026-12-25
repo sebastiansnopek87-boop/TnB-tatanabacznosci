@@ -1,3 +1,4 @@
+import { DiscussionLists } from "@/components/community/DiscussionTools";
 import { useWriteAccess } from "@/components/community/WriteAccess";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
@@ -40,6 +41,7 @@ function Community() {
   const signedIn = !!uid;
   const write = useWriteAccess(uid);
   const [tab, setTab] = useState<"all" | "mine">("all");
+  const [question, setQuestion] = useState("");
   const [body, setBody] = useState("");
   const [vis, setVis] = useState<Visibility>("community");
   const [sector, setSector] = useState<Sector>("ogolne");
@@ -69,7 +71,7 @@ function Community() {
     e.preventDefault();
     if (busy) return;
     setBusy(true); setErr(null);
-    try { await createPost(body, vis, sector); setBody(""); setVis("community"); setSector("ogolne"); toast.success("Post został opublikowany."); refresh(); }
+    try { if(question.trim() && question.trim().length<3) throw new Error("Pytanie musi zawierać co najmniej 3 znaki."); await createPost(body, vis, sector, question); setQuestion(""); setBody(""); setVis("community"); setSector("ogolne"); toast.success("Post został opublikowany."); refresh(); }
     catch (x) { setErr(x instanceof Error ? x.message : "Wystąpił błąd."); }
     finally { setBusy(false); }
   }
@@ -122,6 +124,10 @@ function Community() {
                 <label htmlFor="new-post" className="eyebrow text-gold">Nowy post</label>
                 <Textarea id="new-post" value={body} onChange={(e) => setBody(e.target.value)} rows={4} maxLength={POST_MAX}
                   placeholder="Co chcesz powiedzieć innym ojcom?" className="mt-3 bg-background/60" />
+                <details className="mt-4"><summary className="cursor-pointer text-sm text-gold">Dodaj ankietę Tak / Nie</summary>
+                  <label className="mt-2 block text-sm">Pytanie do ankiety<input className="mt-2 block w-full rounded border border-border bg-background p-3" maxLength={180} value={question} onChange={event=>setQuestion(event.target.value)} /></label>
+                  <p className="mt-1 text-xs text-muted-foreground">Puste pole oznacza brak ankiety. Po publikacji pytania nie można zmienić. Ankieta jest dostępna po otwarciu rozmowy przez członków.</p>
+                </details>
                 <div className="mt-3 flex flex-col gap-3 sm:flex-row">
                   <div><label htmlFor="new-post-sector" className="mb-1.5 block text-xs text-muted-foreground">Sektor</label><SectorSelect id="new-post-sector" value={sector} onChange={setSector} /></div>
                   <div><label htmlFor="new-post-vis" className="mb-1.5 block text-xs text-muted-foreground">Widoczność</label><VisibilitySelect id="new-post-vis" value={vis} onChange={setVis} /></div>
@@ -136,6 +142,7 @@ function Community() {
           </section>
         )}
 
+        {uid && <DiscussionLists key={uid} uid={uid} />}
         <div id="feed" className="mt-12 flex scroll-mt-6 flex-wrap items-end justify-between gap-3 border-b border-border/60 pb-3">
           <div>
             <h2 className="eyebrow text-gold">Feed rozmów</h2>

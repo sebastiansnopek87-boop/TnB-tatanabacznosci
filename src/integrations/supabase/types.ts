@@ -934,8 +934,15 @@ export type Database = {
         }
         Relationships: []
       }
+      community_marks: {
+        Row: { user_id: string; post_id: string; kind: string; created_at: string }
+        Insert: { post_id: string; kind: string }
+        Update: never
+        Relationships: [{ foreignKeyName: "community_marks_post_id_fkey"; columns: ["post_id"]; isOneToOne: false; referencedRelation: "community_posts"; referencedColumns: ["id"] }]
+      }
       community_comments: {
         Row: {
+          reply_to: string | null
           author_id: string
           author_name: string
           body: string
@@ -946,6 +953,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          reply_to?: string | null
           author_id?: string
           author_name?: string
           body: string
@@ -973,8 +981,15 @@ export type Database = {
           },
         ]
       }
+      community_votes: {
+        Row: { user_id: string; post_id: string; answer: boolean }
+        Insert: { post_id: string; answer: boolean }
+        Update: never
+        Relationships: []
+      }
       community_posts: {
         Row: {
+          poll_question: string | null
           author_id: string
           author_name: string
           body: string
@@ -987,6 +1002,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          poll_question?: string | null
           author_id?: string
           author_name?: string
           body: string
@@ -2943,6 +2959,10 @@ export type Database = {
         }[]
       }
       brand_settings_are_public: { Args: { _value: Json }; Returns: boolean }
+      community_poll_result: {
+        Args: { target: string }
+        Returns: { question: string; yes_count: number; no_count: number; mine: boolean | null }[]
+      }
       community_feed: {
         Args: {
           _limit: number
