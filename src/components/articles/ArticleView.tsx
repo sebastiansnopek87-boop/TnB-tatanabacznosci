@@ -28,13 +28,18 @@ export function ArticleView(p: Props) {
     <PageShell>
       {p.preview && <div className="bg-gold px-5 py-2 text-center text-[0.72rem] uppercase tracking-[0.14em] text-primary-foreground">Podgląd — ta wersja nie jest jeszcze widoczna publicznie</div>}
       <article className="overflow-x-hidden">
-        <header className="border-b border-border/60 px-5 pb-10 pt-10 lg:px-14 lg:pt-14">
+        <header className="border-b border-border/60 px-5 pb-8 pt-6 sm:pt-10 lg:px-14 lg:pt-12">
           <div className="mx-auto max-w-3xl">
             <Link to="/artykuly" className="inline-flex items-center gap-2 text-[0.72rem] uppercase tracking-[0.16em] text-muted-foreground hover:text-gold">
               <ArrowLeft className="h-4 w-4" /> Wszystkie artykuły
             </Link>
             {p.category && <p className="eyebrow mt-8 text-gold">{p.category}</p>}
             <h1 className="mt-4 font-display text-[2.3rem] font-semibold leading-[1.08] text-foreground sm:text-[3.2rem]">{p.title}</h1>
+            {p.cover && (
+              <figure className="mt-6 overflow-hidden rounded-sm border border-border/60 bg-surface-deep">
+                <img src={p.cover} alt={p.coverAlt || p.title} width={1200} height={675} fetchPriority="high" decoding="async" className="aspect-[16/9] w-full object-cover" />
+              </figure>
+            )}
             {p.excerpt && <p className="mt-6 text-[1.08rem] leading-[1.75] text-foreground/80">{p.excerpt}</p>}
             <div className="mt-8 flex flex-wrap items-center justify-between gap-4 border-t border-border/60 pt-5">
               <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
@@ -46,11 +51,6 @@ export function ArticleView(p: Props) {
             </div>
           </div>
         </header>
-        {p.cover && (
-          <figure className="mx-auto max-w-5xl px-5 pt-10 lg:px-14">
-            <img src={p.cover} alt={p.coverAlt || p.title} className="aspect-[16/9] w-full border border-border/60 object-cover" />
-          </figure>
-        )}
         <PageSections sections={p.sections} imageSrc={p.imageSrc} />
         {p.after}
         <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-4 border-t border-border/60 px-5 py-10 lg:px-0">

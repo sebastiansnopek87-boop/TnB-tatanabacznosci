@@ -47,7 +47,9 @@ describe("render", () => {
       expect(out.html).toContain(EMAIL_LOGO);
       expect(out.html).toContain("Prywatność i kontakt");
       expect(out.html).toContain(EMAIL_PRIVACY);
-      expect(out.html).toContain("background-color:#79551d");
+      expect(out.html).toContain("background-color:#754021");
+      expect(out.html).toContain('width="88" height="88"');
+      expect(out.html).toContain("background-color:#1c1713");
       expect(out.text).toContain(EMAIL_PRIVACY);
       expect(out.text).not.toContain("<html");
     }

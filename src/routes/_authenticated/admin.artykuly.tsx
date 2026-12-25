@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Plus, Star, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -180,6 +180,12 @@ function Editor({ id, onClose }: { id: string | null; onClose: () => void }) {
   const [slugMsg, setSlugMsg] = useState("");
   const [slugTouched, setSlugTouched] = useState(!!id);
   const [urls, setUrls] = useState<Record<string, string>>({});
+  const objectUrls = useRef(new Set<string>());
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; objectUrls.current.forEach((url) => URL.revokeObjectURL(url)); objectUrls.current.clear(); };
+  }, []);
 
   useEffect(() => {
     if (!id) return;
@@ -191,7 +197,9 @@ function Editor({ id, onClose }: { id: string | null; onClose: () => void }) {
   const names = [d.cover, ...d.sections.map((s) => s.image)].filter(Boolean) as string[];
   useEffect(() => {
     const missing = names.filter((n) => !urls[n]);
-    if (artId && missing.length) urlsFn({ data: { id: artId, names: missing } }).then((u) => setUrls((o) => ({ ...o, ...u }))).catch(() => {});
+    let live = true;
+    if (artId && missing.length) urlsFn({ data: { id: artId, names: missing } }).then((u) => { if (live) setUrls((o) => ({ ...o, ...u })); }).catch(() => {});
+    return () => { live = false; };
   }, [artId, names.join(",")]);
 
   const set = (patch: Partial<Draft>) => { setD((o) => ({ ...o, ...patch })); setDirty(true); };
@@ -235,7 +243,10 @@ function Editor({ id, onClose }: { id: string | null; onClose: () => void }) {
       const { path, token, name } = await upFn({ data: { id: aid, type: file.type, size: file.size } });
       const { error } = await supabase.storage.from("article-images").uploadToSignedUrl(path, token, file, { contentType: file.type });
       if (error) throw new Error("Nie udało się wgrać zdjęcia.");
-      setUrls((o) => ({ ...o, [name]: URL.createObjectURL(file) }));
+      if (!mounted.current) return;
+      const localUrl = URL.createObjectURL(file);
+      objectUrls.current.add(localUrl);
+      setUrls((o) => ({ ...o, [name]: localUrl }));
       done(name);
       toast.message("Zdjęcie dodane — zapisz zmiany.");
     } catch (e) { toast.error(errMsg(e)); } finally { setBusy(false); }
