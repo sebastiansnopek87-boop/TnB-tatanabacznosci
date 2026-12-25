@@ -1,3 +1,4 @@
+import { Person } from "@/components/community/Social";
 import { ThreadActions, Poll } from "@/components/community/DiscussionTools";
 import { useWriteAccess } from "@/components/community/WriteAccess";
 import { UserAvatar } from "@/components/account/UserAvatar";
@@ -123,7 +124,7 @@ function CommentItem({ c, uid, onChanged, canEdit, onReply }: { onReply: (mentio
     <div className="flex gap-3 border-l border-gold/30 pl-4">
       <UserAvatar name={c.author_name} kind="comment" id={c.id} />
       <div className="min-w-0 flex-1">
-        <p className="text-sm"><span className="font-medium text-foreground">{c.author_name}</span>
+        <p className="text-sm"><span className="font-medium text-foreground">{uid && c.author_id && uid!==c.author_id?<Person uid={uid} peer={c.author_id} name={c.author_name}/>:c.author_name}</span>
           <span className="ml-2 text-xs text-muted-foreground">{fmtWhen(c.created_at)}{c.updated_at !== c.created_at && " · edytowano"}</span></p>
         {c.parent && <blockquote className="my-2 border-l border-gold/40 pl-3 text-sm text-muted-foreground break-words">W odpowiedzi do {c.parent.author_name} · {c.parent.body.slice(0,140)}</blockquote>}
         {editing && canEdit ? (

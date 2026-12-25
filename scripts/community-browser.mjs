@@ -46,6 +46,13 @@ try {
   await user.getByText("Sprawdź ponownie",{exact:true}).first().click();
   await user.getByText("Dodaj ankietę Tak / Nie").click();
   await user.getByLabel("Pytanie do ankiety").fill("Test ankiety?");
+  await user.getByText("Mój profil i grupy",{exact:true}).click();
+  await user.getByLabel("O mnie",{exact:true}).fill("QA bio");
+  await user.getByLabel(/Pokaż opis członkom/).check();
+  await user.getByText("Zapisz profil",{exact:true}).click();
+  await user.getByText("Zapisano zmiany.",{exact:true}).first().waitFor();
+  await user.getByText("Dołącz do grupy",{exact:true}).click();
+  await user.getByText("Opuść grupę",{exact:true}).waitFor();
   await user.locator("#new-post").fill("Test rozmowy QA");
   await user.getByRole("button",{name:"Opublikuj",exact:true}).click();
   await user.locator("article").getByText("Test rozmowy QA",{exact:true}).first().waitFor();

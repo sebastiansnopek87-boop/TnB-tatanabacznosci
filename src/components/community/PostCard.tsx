@@ -1,3 +1,4 @@
+import { Person } from "@/components/community/Social";
 import { UserAvatar } from "@/components/account/UserAvatar";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
@@ -118,7 +119,7 @@ export function PostCard({ canEdit, post, uid, full, onChanged, onDeleted }: {
         <UserAvatar name={post.author_name} kind="post" id={post.id} />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <p className="truncate font-medium text-foreground">{post.author_name}</p>
+            <p className="truncate font-medium text-foreground">{uid && post.author_id && uid!==post.author_id?<Person uid={uid} peer={post.author_id} name={post.author_name}/>:post.author_name}</p>
             <span className="border border-gold/40 px-2 py-0.5 text-[0.65rem] uppercase tracking-[0.15em] text-gold">{SECTORS[post.sector] ?? SECTORS.ogolne}</span>
           </div>
           <p className="text-xs text-muted-foreground">
