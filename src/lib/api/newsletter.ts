@@ -5,6 +5,8 @@ export const NEWSLETTER_CONSENT_VERSION = "2026-09-28";
 export const NEWSLETTER_CONSENT_TEXT =
   "Wyrażam zgodę na otrzymywanie newslettera Tata Na Baczności na podany adres e-mail. Zgodę mogę wycofać w każdej chwili.";
 
+export const PRELAUNCH_CONSENT_TEXT = "Wyrażam zgodę na otrzymanie wiadomości e-mail o uruchomieniu Tata Na Baczności. Zgodę mogę wycofać w każdej chwili.";
+
 export const newsletterSchema = z.object({
   first_name: z.string().trim().max(100, "Imię jest za długie").optional(),
   email: z.string().trim().toLowerCase().email("Podaj poprawny adres e-mail").max(255, "Adres jest za długi"),
@@ -32,7 +34,7 @@ export function subscribeErrorText(error: unknown, fallback: string): string {
 }
 
 type UnsubscribeInput =
-  | { token: string }
+  | { token: string; scope?: "prelaunch" }
   | { email: string; website?: string };
 
 type ApiError = { message?: unknown };
@@ -83,7 +85,7 @@ export function unsubscribeNewsletter({
   return invokeNewsletter<unknown>("unsubscribe", data).then(confirmed);
 }
 
-export function confirmNewsletter({ data }: { data: { token: string } }): Promise<{ ok: true }> {
+export function confirmNewsletter({ data }: { data: { token: string; scope?: "prelaunch" } }): Promise<{ ok: true }> {
   return invokeNewsletter<unknown>("confirm", data).then(confirmed);
 }
 
@@ -91,7 +93,7 @@ export const WAITLIST_MESSAGES: Record<SubscribeResult["status"], string> = {
   subscribed: "Dziękujemy. Jesteś na liście osób oczekujących na start TNB.",
   resubscribed: "Twój zapis został wznowiony. Jesteś na liście oczekujących.",
   already: "Ten adres jest już na liście oczekujących.",
-  pending: "Sprawdź pocztę i potwierdź zapis, aby otrzymać informację o starcie.",
+  pending: "Sprawdź skrzynkę. Jeśli zapis wymaga potwierdzenia, otrzymasz link do potwierdzenia adresu. Jeżeli adres został już potwierdzony, nie musisz robić nic więcej.",
 };
 
 /**
@@ -102,6 +104,7 @@ export async function joinWaitlist(input: {
   firstName: string; email: string; consent: boolean; website: string; elapsedMs: number;
 }): Promise<{ ok: boolean; text: string }> {
   if (input.firstName.trim().length < 2) return { ok: false, text: "Wpisz swoje imię." };
+  if (!input.consent) return { ok: false, text: "Zaznacz zgodę na powiadomienie o premierze." };
   const parsed = newsletterSchema.safeParse({ first_name: input.firstName, email: input.email, consent: input.consent });
   if (!parsed.success) return { ok: false, text: parsed.error.issues[0]?.message ?? "Sprawdź wpisane dane." };
   try {
@@ -110,6 +113,7 @@ export async function joinWaitlist(input: {
     });
     return { ok: true, text: WAITLIST_MESSAGES[response.status] };
   } catch (error) {
+    if (error instanceof Error && /SMTP|wiadomości potwierdzającej/.test(error.message)) return { ok:false, text:"Nie udało się wysłać wiadomości potwierdzającej. Spróbuj ponownie za kilka minut." };
     return { ok: false, text: subscribeErrorText(error, "Nie udało się zapisać. Spróbuj ponownie za chwilę.") };
   }
 }

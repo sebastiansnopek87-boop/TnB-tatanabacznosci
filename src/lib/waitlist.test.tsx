@@ -17,7 +17,7 @@ vi.mock("@tanstack/react-router", () => ({
 import { Route as SubscribersRoute } from "@/routes/_authenticated/admin.subskrybenci";
 import { fmtDate } from "@/components/admin/format";
 import { listSubscribers } from "./api/admin";
-import { joinWaitlist, WAITLIST_MESSAGES } from "./api/newsletter";
+import { joinWaitlist, WAITLIST_MESSAGES, confirmNewsletter, unsubscribeNewsletter, PRELAUNCH_CONSENT_TEXT } from "./api/newsletter";
 import { bySource, readSubscribers, sourceLabel, summarize, type SubscriberRow } from "./subscribers";
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
@@ -58,7 +58,7 @@ describe("pre-launch sign-up form (MOCK backend)", () => {
   it.each([
     ["no name", { firstName: " " }, "Wpisz swoje imię."],
     ["bad address", { email: "jan@" }, "Podaj poprawny adres e-mail"],
-    ["consent not ticked", { consent: false }, "Zaznacz zgodę na otrzymywanie newslettera"],
+    ["consent not ticked", { consent: false }, "Zaznacz zgodę na powiadomienie o premierze."],
   ])("%s: the reason is shown and nothing is sent", async (_name, over, text) => {
     expect(await joinWaitlist({ ...form, ...over })).toEqual({ ok: false, text });
     expect(invoke).not.toHaveBeenCalled();
@@ -197,5 +197,30 @@ describe("who may read the sign-ups (repository sources)", () => {
     expect(signup).toContain("source: data.source");
     expect(signup).not.toMatch(/ilike\("email", data\.email\)/);
     expect(signup).not.toContain("listSubscribers");
+  });
+});
+
+
+describe("separate launch-only consent and dispatch", () => {
+  const edge=read("../../supabase/functions/tnb-newsletter/index.ts");
+  const migration=read("../../supabase/migrations/20261225045715_prelaunch_waitlist_and_announcement.sql");
+  it("uses the distinct waitlist and restricts tokens and queue operations",()=>{
+    expect(migration).toContain(PRELAUNCH_CONSENT_TEXT);
+    expect(migration).toContain("alter table public.prelaunch_subscribers enable row level security");
+    expect(migration).toContain("revoke all on public.prelaunch_subscribers from public, anon, authenticated");
+    expect(migration).toContain("for update skip locked");
+    expect(migration).toContain("and not maintenance_enabled");
+    expect(migration).toContain("old.maintenance_enabled and not new.maintenance_enabled");
+    expect(edge).toContain('if (data.source === "prelaunch") return subscribePrelaunch(db,req,data)');
+    expect(edge).toContain('tnb_prelaunch_cron_authorized');
+    expect(edge).toContain('prelaunch-open-');
+  });
+  it("confirmation and withdrawal specify launch scope without changing newsletter",async()=>{
+    invoke.mockResolvedValue({data:{ok:true},error:null});
+    const token="00000000-0000-4000-8000-000000000002";
+    await confirmNewsletter({data:{token,scope:"prelaunch"}});
+    await unsubscribeNewsletter({data:{token,scope:"prelaunch"}});
+    expect(invoke).toHaveBeenCalledWith("tnb-newsletter",{body:{action:"confirm",data:{token,scope:"prelaunch"}}});
+    expect(invoke).toHaveBeenCalledWith("tnb-newsletter",{body:{action:"unsubscribe",data:{token,scope:"prelaunch"}}});
   });
 });

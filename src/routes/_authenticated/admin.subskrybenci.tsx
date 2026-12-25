@@ -1,6 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { supabase } from "@/integrations/supabase/client";
 import { getDashboard, listSubscribers } from "@/lib/api/admin";
 import { fmtDate, SUB_STATUS , errMsg } from "@/components/admin/format";
 import { bySource, sourceLabel, summarize, type SubscriberSource } from "@/lib/subscribers";
@@ -23,7 +25,41 @@ function csvCell(v: unknown) {
   return `"${safe.replace(/"/g, '""')}"`;
 }
 
+type WaitlistRow = {id:string;first_name:string;email:string;status:"pending"|"active"|"unsubscribed";created_at:string;confirmed_at:string|null;launch_state:"waiting"|"sending"|"sent"|"failed";launch_sent_at:string|null};
+const WAITLIST_SEND: Record<WaitlistRow["launch_state"],string> = {waiting:"Oczekuje na premierę",sending:"W trakcie / do sprawdzenia",sent:"Przyjęte przez SMTP",failed:"Błąd wysyłki — do sprawdzenia"};
+function PrelaunchSubscribers() {
+  const [page,setPage] = useState(0);
+  const size=50;
+  const query=useQuery({queryKey:["admin-prelaunch-subs",page],queryFn:async()=>{
+    // Column-based grants and role-checked RLS are enforced server-side. No tokens.
+    const {data,error,count}=await (supabase as unknown as SupabaseClient).from("prelaunch_subscribers")
+      .select("id,first_name,email,status,created_at,confirmed_at,launch_state,launch_sent_at",{count:"exact"})
+      .order("created_at",{ascending:false}).order("id",{ascending:false}).range(page*size,(page+1)*size-1);
+    if(error) throw new Error("Nie udało się pobrać listy premierowej.");
+    return {rows:(data??[]) as WaitlistRow[],count:count??0};
+  }});
+  function download() {
+    const rows=query.data?.rows;
+    if(!rows?.length) return;
+    const cols=["first_name","email","status","created_at","confirmed_at","launch_state","launch_sent_at"] as const;
+    const blob=new Blob(["\uFEFF"+[cols.join(","),...rows.map(r=>cols.map(c=>csvCell(r[c])).join(","))].join("\r\n")],{type:"text/csv;charset=utf-8"});
+    const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=`premiera-strona-${page+1}.csv`;a.click();URL.revokeObjectURL(a.href);
+  }
+  return <section className="mt-6 border border-border p-4">
+    <h2 className="font-display text-xl font-semibold">Lista oczekujących na premierę</h2>
+    <p className="mt-2 text-sm text-muted-foreground">Odrębne zgody na jednorazową wiadomość o otwarciu, niezależne od newslettera. Wysyłka rozpocznie się po wyłączeniu strony przedpremierowej.</p>
+    <div className="mt-3 flex flex-wrap items-center gap-3"><span>Zapisy: {query.data?.count??"—"}</span><Button variant="outline" type="button" onClick={()=>query.refetch()} disabled={query.isFetching}>Odśwież</Button><Button type="button" onClick={download} disabled={!query.data?.rows.length}>Eksportuj widoczne CSV</Button></div>
+    {query.isLoading && <p className="mt-3">Ładowanie…</p>}
+    {query.error && <p role="alert" className="mt-3 text-destructive">Nie udało się pobrać listy premierowej.</p>}
+    {query.data?.count===0 && <p className="mt-3">Brak zapisów.</p>}
+    {!!query.data?.rows.length && <div className="mt-4 overflow-x-auto"><table className="w-full text-sm"><thead><tr className="text-left"><th className="p-2">Imię</th><th className="p-2">E-mail</th><th className="p-2">Status zgody</th><th className="p-2">Potwierdzenie</th><th className="p-2">Powiadomienie</th></tr></thead><tbody>
+      {query.data.rows.map(r=><tr key={r.id} className="border-t border-border"><td className="p-2">{r.first_name}</td><td className="p-2">{r.email}</td><td className="p-2">{SUB_STATUS[r.status]}</td><td className="p-2">{fmtDate(r.confirmed_at)}</td><td className="p-2">{r.status==="unsubscribed"&&r.launch_state!=="sent"?"Nie wysyłamy":WAITLIST_SEND[r.launch_state]} {r.launch_sent_at&&fmtDate(r.launch_sent_at)}</td></tr>)}
+    </tbody></table></div>}
+    <div className="mt-4 flex gap-2"><Button variant="outline" disabled={page===0} onClick={()=>setPage(p=>p-1)}>Poprzednia</Button><Button variant="outline" disabled={(page+1)*size>=(query.data?.count??0)} onClick={()=>setPage(p=>p+1)}>Następna</Button></div>
+  </section>;
+}
 function Subscribers() {
+  const [showWaitlist,setShowWaitlist]=useState(false);
   const list = listSubscribers;
   const [draft, setDraft] = useState<Filters>({ status: "all", source: "all", q: "", from: "", to: "" });
   const [f, setF] = useState<Filters>(draft);
@@ -52,8 +88,10 @@ function Subscribers() {
     <div>
       <h1 className="font-display text-3xl font-semibold uppercase">Zapisy na otwarcie i newsletter</h1>
       <p className="mt-3 max-w-3xl text-sm text-muted-foreground">
-        Tu trafia każdy zapis ze strony przedpremierowej („Dołącz do listy oczekujących”) oraz z formularza newslettera. Zapisy przyjęte, zanim formularze zaczęły być rozróżniane, mają źródło „Formularz na stronie”.
+        Lista premierowa i newsletter mają odrębne zgody. Poniżej znajduje się dotychczasowa historia newslettera.
       </p>
+      <Button className="mt-4" variant="outline" type="button" onClick={()=>setShowWaitlist(v=>!v)}>{showWaitlist?"Ukryj listę premierową":"Pokaż listę premierową"}</Button>
+      {showWaitlist && <PrelaunchSubscribers />}
       {counts.data && (
         <p className="mt-3 text-sm text-muted-foreground">
           Wszystkie zapisy w bazie: {counts.data.active + counts.data.pending + counts.data.unsub} · Aktywni: <span className="text-gold">{counts.data.active}</span> · Oczekujący: {counts.data.pending} · Wypisani: {counts.data.unsub}

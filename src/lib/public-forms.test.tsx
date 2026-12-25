@@ -14,7 +14,7 @@ import { PrelaunchPage } from "@/components/tnb/PrelaunchPage";
 import { QuoteNewsletter } from "@/components/tnb/QuoteNewsletter";
 import { requestFreeMaterial } from "./api/library-delivery";
 import { registerForMeeting } from "./api/meetings";
-import { NEWSLETTER_CONSENT_TEXT } from "./api/newsletter";
+import { NEWSLETTER_CONSENT_TEXT, PRELAUNCH_CONSENT_TEXT } from "./api/newsletter";
 import { readDetail } from "./content-read";
 import { homeDefaultSections } from "./home-content";
 
@@ -29,14 +29,16 @@ describe("newsletter forms", () => {
     ["pre-launch page", () => renderToStaticMarkup(<PrelaunchPage message="" platformName="TNB" />)],
   ] as const;
 
-  it.each(forms)("%s: one voluntary consent, unticked, with its wording, the privacy policy and a way to withdraw", (_name, render) => {
+  it.each(forms)("%s: one voluntary consent, unticked, with its wording, the privacy policy and a way to withdraw", (name, render) => {
     const html = render();
     const boxes = checkboxes(html);
     expect(boxes).toHaveLength(1);
     expect(boxes[0]).not.toMatch(/\bchecked\b/);
-    expect(html).toContain(NEWSLETTER_CONSENT_TEXT);
+    expect(html).toContain(name === "pre-launch page" ? PRELAUNCH_CONSENT_TEXT : NEWSLETTER_CONSENT_TEXT);
+    if(name==="pre-launch page") expect(html).not.toContain(NEWSLETTER_CONSENT_TEXT);
     expect(html).toContain('href="/polityka-prywatnosci"');
-    expect(html).toContain('href="/newsletter/wypisz"');
+    if (name==="home page") expect(html).toContain('href="/newsletter/wypisz"');
+    else expect(html).toContain("Zgodę możesz wycofać linkiem w wiadomości");
     expect(html).not.toMatch(/role="status"/);
     expect(invoke).not.toHaveBeenCalled();
   });
