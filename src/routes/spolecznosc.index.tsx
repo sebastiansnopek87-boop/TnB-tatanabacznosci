@@ -1,3 +1,4 @@
+import { DiscussionLists } from "@/components/community/DiscussionTools";
 import { useWriteAccess } from "@/components/community/WriteAccess";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
@@ -136,6 +137,7 @@ function Community() {
           </section>
         )}
 
+        {uid && <DiscussionLists key={uid} uid={uid} />}
         <div id="feed" className="mt-12 flex scroll-mt-6 flex-wrap items-end justify-between gap-3 border-b border-border/60 pb-3">
           <div>
             <h2 className="eyebrow text-gold">Feed rozmów</h2>

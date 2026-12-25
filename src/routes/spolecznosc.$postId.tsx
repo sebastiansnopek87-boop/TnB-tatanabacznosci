@@ -1,3 +1,4 @@
+import { ThreadActions } from "@/components/community/DiscussionTools";
 import { useWriteAccess } from "@/components/community/WriteAccess";
 import { UserAvatar } from "@/components/account/UserAvatar";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
@@ -27,6 +28,11 @@ export const Route = createFileRoute("/spolecznosc/$postId")({
 
 function Thread() {
   const { postId } = Route.useParams();
+  const {uid} = useUid();
+  return <Discussion key={postId + uid} postId={postId} />;
+}
+function Discussion({postId}:{postId:string}) {
+  const [reply, setReply] = useState<Comment | null>(null);
   const qc = useQueryClient();
   const navigate = useNavigate();
   const { uid, ready } = useUid();
@@ -50,7 +56,7 @@ function Thread() {
     e.preventDefault();
     if (busy) return;
     setBusy(true); setErr(null);
-    try { await createComment(postId, body); setBody(""); toast.success("Komentarz został dodany."); refresh(); }
+    try { await createComment(postId, body, reply?.id ?? null); setReply(null); setBody(""); toast.success("Komentarz został dodany."); refresh(); }
     catch (x) { setErr(x instanceof Error ? x.message : "Wystąpił błąd."); }
     finally { setBusy(false); }
   }
@@ -68,6 +74,7 @@ function Thread() {
             onDeleted={() => navigate({ to: "/spolecznosc", replace: true })} />}
         </div>
 
+        {uid && p?.status==="published" && <ThreadActions id={p.id} uid={uid} />}
         {p && (
           <section className="mt-10">
             <h2 className="font-display text-2xl font-semibold uppercase text-foreground">Komentarze</h2>
@@ -75,7 +82,7 @@ function Thread() {
               {comments.isLoading && <p className="text-sm text-muted-foreground">Wczytywanie komentarzy…</p>}
               {comments.error && <p role="alert" className="text-sm text-destructive">{(comments.error as Error).message}</p>}
               {comments.data?.pages[0]?.length === 0 && <p className="text-sm text-muted-foreground">Brak komentarzy. Bądź pierwszy.</p>}
-              {comments.data?.pages.flat().map((c) => <CommentItem canEdit={write.allowed} key={`${c.id}-${c.updated_at}`} c={c} uid={uid} onChanged={refresh} />)}
+              {comments.data?.pages.flat().map((c) => <CommentItem onReply={()=>{setReply(c);document.getElementById("new-comment")?.focus();}} canEdit={write.allowed && p.status==="published"} key={`${c.id}-${c.updated_at}`} c={c} uid={uid} onChanged={refresh} />)}
             </div>
             {comments.hasNextPage && <Button className="mt-4" variant="outline" disabled={comments.isFetching} onClick={() => void comments.fetchNextPage()}>Pokaż starsze komentarze</Button>}
             {!signedIn ? (
@@ -87,6 +94,7 @@ function Thread() {
             ) : p.status === "published" ? !write.allowed ? write.notice : (
               <form onSubmit={submit} className="mt-6 space-y-3">
                 <label htmlFor="new-comment" className="eyebrow text-gold">Twój komentarz</label>
+                {reply && <div className="flex items-center justify-between gap-2 text-sm"><span className="truncate">Odpowiadasz na komentarz użytkownika {reply.author_name} · {reply.body.slice(0,100)}</span><button type="button" className="text-gold" onClick={()=>setReply(null)}>Anuluj</button></div>}
                 <Textarea id="new-comment" rows={3} maxLength={COMMENT_MAX} value={body} onChange={(e) => setBody(e.target.value)} className="bg-background/60" />
                 {err && <p role="alert" className="text-sm text-destructive">{err}</p>}
                 <Button type="submit" disabled={busy}>{busy ? "Dodawanie…" : "Dodaj komentarz"}</Button>
@@ -99,7 +107,7 @@ function Thread() {
   );
 }
 
-function CommentItem({ c, uid, onChanged, canEdit }: { canEdit: boolean; c: Comment; uid: string | null; onChanged: () => void }) {
+function CommentItem({ c, uid, onChanged, canEdit, onReply }: { onReply: () => void; canEdit: boolean; c: Comment; uid: string | null; onChanged: () => void }) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(c.body);
   const [busy, setBusy] = useState(false);
@@ -115,6 +123,7 @@ function CommentItem({ c, uid, onChanged, canEdit }: { canEdit: boolean; c: Comm
       <div className="min-w-0 flex-1">
         <p className="text-sm"><span className="font-medium text-foreground">{c.author_name}</span>
           <span className="ml-2 text-xs text-muted-foreground">{fmtWhen(c.created_at)}{c.updated_at !== c.created_at && " · edytowano"}</span></p>
+        {c.parent && <blockquote className="my-2 border-l border-gold/40 pl-3 text-sm text-muted-foreground break-words">W odpowiedzi do {c.parent.author_name} · {c.parent.body.slice(0,140)}</blockquote>}
         {editing && canEdit ? (
           <div className="mt-2 space-y-2">
             <Textarea rows={3} maxLength={COMMENT_MAX} value={text} onChange={(e) => setText(e.target.value)} aria-label="Treść komentarza" />
@@ -124,6 +133,7 @@ function CommentItem({ c, uid, onChanged, canEdit }: { canEdit: boolean; c: Comm
             </div>
           </div>
         ) : <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground/90">{c.body}</p>}
+        {canEdit && !editing && <Button size="sm" variant="ghost" onClick={onReply}>Odpowiedz</Button>}
         {!!uid && uid === c.author_id && (!editing || !canEdit) && (
           <div className="mt-1 flex gap-1">
             {canEdit && <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>Edytuj</Button>}

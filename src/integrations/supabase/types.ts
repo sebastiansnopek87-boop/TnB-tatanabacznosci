@@ -934,8 +934,15 @@ export type Database = {
         }
         Relationships: []
       }
+      community_marks: {
+        Row: { user_id: string; post_id: string; kind: string; created_at: string }
+        Insert: { post_id: string; kind: string }
+        Update: never
+        Relationships: [{ foreignKeyName: "community_marks_post_id_fkey"; columns: ["post_id"]; isOneToOne: false; referencedRelation: "community_posts"; referencedColumns: ["id"] }]
+      }
       community_comments: {
         Row: {
+          reply_to: string | null
           author_id: string
           author_name: string
           body: string
@@ -946,6 +953,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          reply_to?: string | null
           author_id?: string
           author_name?: string
           body: string
