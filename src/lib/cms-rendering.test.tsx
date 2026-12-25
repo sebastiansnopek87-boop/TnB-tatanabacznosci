@@ -139,6 +139,21 @@ describe("public section renderer", () => {
     expect(html).toContain("„Czuwaj”");
   });
 
+  it("renders a profile with its photo after the name and a semantic timeline without changing standard cards", () => {
+    const hero = { ...newSection("hero"), id: "profile1", display: "featured", heading: "Sebastian", body: "Moja historia", image: "portrait.webp", imageAlt: "Zdjęcie ilustracyjne", caption: "Do wymiany" };
+    const timeline = { ...values, id: "timeline1", display: "featured", items: [{ title: "2006", body: "Początek drogi" }, { title: "Dzisiaj", body: "Nowy rozdział" }] };
+    const html = render([hero, timeline]);
+    expect(html).toContain("<h1");
+    expect(html).toContain('src="/img/portrait.webp"');
+    expect(html).toContain('alt="Zdjęcie ilustracyjne"');
+    expect(html).toContain("Do wymiany");
+    expect(html).toContain("<ol ");
+    expect(html).toContain("Początek drogi");
+    expect(html.indexOf("Sebastian")).toBeLessThan(html.indexOf('src="/img/portrait.webp"'));
+    expect(html.indexOf('src="/img/portrait.webp"')).toBeLessThan(html.indexOf("Moja historia"));
+    expect(render([values])).not.toContain("<ol ");
+  });
+
   it("does not show hidden sections", () => {
     expect(render([{ ...stored, buttons: [], hidden: true, heading: "Ukryty nagłówek" }])).not.toContain("Ukryty nagłówek");
   });

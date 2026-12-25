@@ -60,6 +60,27 @@ function Section({ s, src, first, sel, imageSrc }: { s: PageSection; src?: strin
   const imgLeft = s.layout === "left";
   switch (s.kind) {
     case "hero":
+      if (s.display === "featured") {
+        // Editorial profile variant: portrait follows the name on mobile, spans both rows on desktop.
+        const textColumn = src ? (imgLeft ? "lg:col-start-2" : "lg:col-start-1") : "";
+        const photoColumn = imgLeft ? "lg:col-start-1" : "lg:col-start-2";
+        return (
+          <section className="relative overflow-hidden border-b border-gold/20 bg-gradient-to-br from-card/70 via-background to-background px-5 py-10 sm:px-8 sm:py-14 lg:px-14 lg:py-20">
+            <div className={`mx-auto grid max-w-6xl gap-6 sm:gap-8 ${src ? "lg:grid-cols-[minmax(0,1.08fr)_minmax(0,1fr)] lg:gap-x-16 lg:gap-y-5" : ""}`}>
+              <div className={`min-w-0 lg:self-end lg:row-start-1 ${textColumn}`}>
+                <Eyebrow t={s.eyebrow} a={a} format={s.textFormats?.["eyebrow"]} />
+                {s.heading && <h1 {...a("heading")} className="mt-4 font-display text-[2.8rem] font-semibold leading-[1.03] text-foreground sm:text-[4rem] lg:text-[4.9rem]"><RichText format={s.textFormats?.["heading"]} fallback={s.heading} inline /></h1>}
+                <span aria-hidden className="mt-5 block h-px w-20 bg-gold/70" />
+              </div>
+              {src && <div className={`min-w-0 border border-gold/30 bg-card/30 p-2.5 sm:p-3 lg:row-start-1 lg:row-span-2 lg:self-center ${photoColumn}`}><Img a={a} s={s} src={src} eager className="aspect-[4/5] max-h-[650px] object-[center_30%]" /></div>}
+              <div className={`min-w-0 lg:row-start-2 lg:self-start ${textColumn}`}>
+                {s.body && <div className="max-w-xl"><Paragraphs text={s.body} a={a} format={s.textFormats?.["body"]} className="sm:text-[1.08rem]" /></div>}
+                <Buttons s={s} a={a} />
+              </div>
+            </div>
+          </section>
+        );
+      }
       return (
         <section className="border-b border-border/60 px-5 py-14 lg:px-14 lg:py-24">
           <div className={`mx-auto grid max-w-6xl items-center gap-10 ${src ? "lg:grid-cols-[1.1fr_1fr] lg:gap-16" : ""}`}>
@@ -74,6 +95,20 @@ function Section({ s, src, first, sel, imageSrc }: { s: PageSection; src?: strin
         </section>
       );
     case "values":
+      if (s.display === "featured") return (
+        <section className="border-t border-border/60 bg-card/35 px-5 py-12 sm:px-8 lg:px-14 lg:py-20">
+          <div className="mx-auto grid max-w-6xl gap-9 lg:grid-cols-[minmax(0,0.83fr)_minmax(0,1.17fr)] lg:gap-16">
+            <div className="max-w-lg"><Eyebrow t={s.eyebrow} a={a} format={s.textFormats?.["eyebrow"]} /><H2 t={s.heading} a={a} format={s.textFormats?.["heading"]} />{s.body && <div className="mt-6"><Paragraphs text={s.body} a={a} format={s.textFormats?.["body"]} /></div>}<Buttons s={s} a={a} /></div>
+            <ol className="ml-1 border-l border-gold/35 pl-6 sm:pl-9">
+              {s.items.map((it, i) => <li key={i} {...a(`item-${i}`)} className="relative border-b border-border/60 pb-7 pt-7 first:pt-0 last:border-b-0 last:pb-0">
+                <span aria-hidden className={`absolute -left-[1.8rem] h-2.5 w-2.5 rounded-full border border-gold bg-background sm:-left-[2.55rem] ${i === 0 ? "top-2" : "top-9"}`} />
+                <h3 className="font-display text-xl font-semibold text-gold sm:text-2xl"><RichText format={s.textFormats?.[`item-${i}-title`]} fallback={it.title} inline /></h3>
+                <div className="mt-3 whitespace-pre-line text-[0.98rem] leading-[1.8] text-foreground/80"><RichText format={s.textFormats?.[`item-${i}-body`]} fallback={it.body} /></div>
+              </li>)}
+            </ol>
+          </div>
+        </section>
+      );
       return (
         <section className="border-t border-border/60 bg-card/40 px-5 py-16 lg:px-14 lg:py-24">
           <div className="mx-auto max-w-6xl">

@@ -87,6 +87,25 @@ describe("pages SPA contract", () => {
     await expect(adminPageImageUrls({ data: { id: aboutId, names: [file] } })).rejects.toThrow("Sesja wygasła");
   });
 
+  it("serves only exact story placeholders for the correct page in public and admin previews", async () => {
+    const storyId = "819e26a8-a942-485f-9cd2-41c9a2ae96d4";
+    const files = ["mh-portrait-v2.webp", "mh-service-v2.webp", "mh-family-v2.webp", "mh-writing-v2.webp"];
+    for (const file of files) {
+      expect(pageImageUrl(storyId, file)).toBe("/moja-historia-media/" + file);
+      expect(bundledPageImageUrl(id, file)).toBeUndefined();
+      expect(existsSync(new URL("../../public/moja-historia-media/" + file, import.meta.url))).toBe(true);
+    }
+    expect(bundledPageImageUrl(storyId, "../" + files[0])).toBeUndefined();
+    invoke.mockResolvedValueOnce({ data: { "upload.webp": "signed-url" }, error: null });
+    await expect(adminPageImageUrls({ data: { id: storyId, names: [files[0]!, "upload.webp"] } })).resolves.toEqual({
+      [files[0]!]: "/moja-historia-media/" + files[0], "upload.webp": "signed-url",
+    });
+    expect(invoke).toHaveBeenCalledWith("tnb-pages", {
+      body: { action: "adminPageImageUrls", data: { id: storyId, names: ["upload.webp"] } },
+      headers: { Authorization: "Bearer admin-token" },
+    });
+  });
+
   it("keeps public reads anonymous and blocks admin actions without a session", async () => {
     getSession.mockResolvedValueOnce({ data: { session: null }, error: null });
     await expect(getPublicPage({ data: { key: "home" } })).resolves.toEqual(publicPage);
