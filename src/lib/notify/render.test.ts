@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { render, maskSensitive, stripSensitive } from "./render";
+import { EMAIL_LOGO, EMAIL_PRIVACY, newsletterOneClickUrl } from "../../../supabase/functions/_shared/email-layout";
 import { DEFAULT_TEMPLATES, EVENTS, sampleVars } from "./registry";
 
 describe("render", () => {
@@ -9,7 +10,8 @@ describe("render", () => {
     if (r.ok) {
       expect(r.subject).toBe("Hej <b>Jan</b>");
       expect(r.html).toContain("&lt;b&gt;Jan&lt;/b&gt;");
-      expect(r.text).toBe("<b>Jan</b>");
+      expect(r.text).toContain("<b>Jan</b>");
+      expect(r.text).toContain(EMAIL_PRIVACY);
     }
   });
   it("fails on missing variable instead of leaving a raw marker", () => {
@@ -36,6 +38,25 @@ describe("render", () => {
       expect(EVENTS.find((event) => event.key === key)?.integration).toBe("integrated");
     }
     expect(EVENTS.find((event) => event.key === "account_checkout_invite")?.integration).toBe("auth");
+  });
+  it("uses the active brand logo, readable button and privacy footer in HTML and text", () => {
+    const t = DEFAULT_TEMPLATES["account_welcome"]!;
+    const out = render(t, sampleVars(), t.required);
+    expect(out.ok).toBe(true);
+    if (out.ok) {
+      expect(out.html).toContain(EMAIL_LOGO);
+      expect(out.html).toContain("Prywatność i kontakt");
+      expect(out.html).toContain(EMAIL_PRIVACY);
+      expect(out.html).toContain("background-color:#79551d");
+      expect(out.text).toContain(EMAIL_PRIVACY);
+      expect(out.text).not.toContain("<html");
+    }
+  });
+  it("creates a one-click URL only for a valid newsletter unsubscribe token", () => {
+    const token = "11111111-1111-4111-8111-111111111111";
+    expect(newsletterOneClickUrl("https://tatanabacznosci.pl/newsletter/wypisz?token=" + token)).toContain("one_click=" + token);
+    expect(newsletterOneClickUrl("https://evil.example/newsletter/wypisz?token=" + token)).toBeUndefined();
+    expect(newsletterOneClickUrl("https://tatanabacznosci.pl/newsletter/wypisz?token=invalid")).toBeUndefined();
   });
   it("masks and strips sensitive links", () => {
     expect(maskSensitive({ link_do_potwierdzenia: "https://x/t?token=1" })["link_do_potwierdzenia"]).not.toContain("token");

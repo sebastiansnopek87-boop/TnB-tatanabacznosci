@@ -159,10 +159,10 @@ const DEFS_RAW = [
     { subject: "Potwierdź swój komentarz w TATA NA BACZNOŚCI", heading: "Potwierdź swój komentarz", lines: ["Cześć {{imie}},", "otrzymaliśmy Twój komentarz pod artykułem „{{tytul_artykulu}}”.", "Aby potwierdzić, że to Ty przesłałeś komentarz i że chcesz opublikować go na portalu TATA NA BACZNOŚCI, kliknij poniższy przycisk. Link jest jednorazowy i ważny {{waznosc_linku}}.", "Jeśli to nie Ty wysłałeś komentarz, zignoruj tę wiadomość. Komentarz nie zostanie opublikowany.", "Dziękujemy za udział w rozmowie.<br>Zespół TATA NA BACZNOŚCI"], cta: { label: "Potwierdzam komentarz", v: "link_do_potwierdzenia" } }),
 
   E("newsletter_article", "newsletter", "Newsletter z artykułem", "Zapowiedź opublikowanego artykułu — wysyłana tylko po ręcznym zatwierdzeniu w module Artykuły.", "user", "integrated",
-    { subject: "{{temat_newslettera}}", heading: "{{tytul_artykulu}}", lines: ["{{wprowadzenie}}", "{{zajawka}}", "{{zakonczenie}}"], cta: { label: "PRZECZYTAJ ARTYKUŁ", v: "link_do_artykulu" } }),
+    { subject: "{{temat_newslettera}}", heading: "{{tytul_artykulu}}", lines: ["{{wprowadzenie}}", "{{zajawka}}", "{{zakonczenie}}"], cta: { label: "Przeczytaj artykuł", v: "link_do_artykulu" } }),
 
   E("test_message", "system", "Wiadomość testowa", "Sprawdzenie konfiguracji wysyłki.", "user", "integrated",
-    { subject: "Wiadomość testowa — {{nazwa_platformy}}", heading: "Test wysyłki", lines: [hi, "To jest wiadomość testowa z panelu {{nazwa_platformy}}."] }),
+    { subject: "Wiadomość testowa — {{nazwa_platformy}}", heading: "Test dostarczenia wiadomości", lines: ["Dzień dobry,", "Ta wiadomość została wysłana na żądanie z panelu {{nazwa_platformy}}. Jej odbiór potwierdza, że poczta dotarła do skrzynki.", "Nie musisz wykonywać żadnych dodatkowych działań."] }),
 ];
 
 // Newsletter: hidden preheader + unsubscribe footer (every subscriber gets a personal link).

@@ -2,7 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { corsHeaders as supabaseCorsHeaders } from "npm:@supabase/supabase-js@2.117.2/cors";
 
-type Context = { supabase: any; supabaseAdmin: any; userId: string };
+type Context = { supabase: ReturnType<typeof createAdminClient>; supabaseAdmin: ReturnType<typeof createAdminClient>; userId: string };
 
 class ApiError extends Error {
   constructor(message: string, readonly status: number, readonly code: string) {
@@ -260,21 +260,22 @@ async function saveBrandSettings(ctx: Context, input: Record<string, unknown>) {
   return { ok: true as const };
 }
 
-async function servePublicBrandImage(file: string): Promise<Response> {
-  if (!PUBLIC_FILE_RE.test(file)) return new Response("Not found", { status: 404 });
+async function servePublicBrandImage(file: string, currentLogo = false): Promise<Response> {
+  if (!currentLogo && !PUBLIC_FILE_RE.test(file)) return new Response("Not found", { status: 404 });
 
   const db = createAdminClient();
-  const wanted = BRAND_DIR + "/" + file;
   const { data: row, error: rowError } = await db.from("platform_settings").select("brand_settings").eq("id", 1).maybeSingle();
   if (rowError || !row) return new Response("Not found", { status: 404 });
 
   const settings = (row.brand_settings ?? {}) as Record<string, unknown>;
+  const wanted = currentLogo ? settings.logo : BRAND_DIR + "/" + file;
+  if (typeof wanted !== "string" || !FILE_RE.test(wanted)) return new Response("Not found", { status: 404 });
   if (!IMAGE_KEYS.some((key) => settings[key] === wanted)) return new Response("Not found", { status: 404 });
 
   const { data: blob, error } = await db.storage.from(BUCKET).download(wanted);
   if (error || !blob) return new Response("Not found", { status: 404 });
 
-  const ext = file.split(".").pop() ?? "";
+  const ext = wanted.split(".").pop() ?? "";
   return new Response(blob, {
     status: 200,
     headers: {
@@ -313,7 +314,7 @@ Deno.serve(async (req: Request) => {
 
   if (req.method === "GET") {
     const file = url.searchParams.get("file") ?? "";
-    const response = await servePublicBrandImage(file);
+    const response = await servePublicBrandImage(file, !file && url.searchParams.get("asset") === "logo");
     return addHeaders(response, headers);
   }
 

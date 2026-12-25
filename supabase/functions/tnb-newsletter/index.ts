@@ -3,7 +3,8 @@ import { corsHeaders as sdkCorsHeaders } from "npm:@supabase/supabase-js@2.117.2
 import { z } from "zod";
 import { DEFAULT_TEMPLATES, EVENT_MAP } from "./registry.ts";
 import { render, maskSensitive, stripSensitive, type Vars } from "./render.ts";
-import { sendSmtpMail, smtpConfig } from "../_shared/smtp.ts";
+import { layout, emailTextFooter } from "../_shared/email-layout.ts";
+import { sendSmtpMail, smtpConfig, smtpSender, loadSmtpFromVault } from "../_shared/smtp.ts";
 
 const CORS = new Headers({
   ...sdkCorsHeaders,
@@ -73,6 +74,7 @@ async function notifyAdmin(db: Db, id: string, now: string) {
       db.from("email_settings").select("*").eq("id", 1).maybeSingle(),
       db.from("platform_settings").select("platform_name").eq("id", 1).maybeSingle(),
     ]);
+    await loadSmtpFromVault(() => db.rpc("tnb_smtp_get_config"));
     const smtp = smtpConfig();
     const mode = settings?.delivery_mode === "live" && smtp.configured ? "live" : "test";
     if (settings?.newsletter_notifications_enabled === false) return;
@@ -104,7 +106,7 @@ async function notifyAdmin(db: Db, id: string, now: string) {
       }).eq("id", log.id);
       return;
     }
-    const from = `${settings?.sender_name ?? "Tata Na Baczności"} <${settings?.sender_local_part ?? "kontakt"}@${settings?.sender_domain ?? "tatanabacznosci.pl"}>`;
+    const from = `${settings?.sender_name ?? "Tata Na Baczności"} <${smtpSender()}>`;
     try {
       const sent = await sendSmtpMail({ to, from, replyTo: settings?.reply_to ?? null, subject: rendered.subject, html: rendered.html, text: rendered.text });
       await db.from("email_notification_log").update({ status: "sent", mode: "live", attempts: 1, reason: null, provider_message_id: sent.messageId, updated_at: now }).eq("id", log.id);
@@ -127,6 +129,7 @@ async function subscribe(db: Db, req: Request, data: z.infer<typeof subscribeSch
   }
   const { data: settings } = await db.from("email_settings").select("newsletter_double_opt_in,delivery_mode,sender_name,sender_local_part,sender_domain,reply_to").eq("id", 1).maybeSingle();
   const double = !!settings?.newsletter_double_opt_in;
+  await loadSmtpFromVault(() => db.rpc("tnb_smtp_get_config"));
   if (double && (settings?.delivery_mode !== "live" || !smtpConfig().configured)) throw new Error("Potwierdzanie zapisu wymaga aktywnej i skonfigurowanej wysyłki SMTP.");
   const now = new Date().toISOString();
   const status = double ? "pending" : "active";
@@ -168,7 +171,7 @@ async function subscribe(db: Db, req: Request, data: z.infer<typeof subscribeSch
   await notifyAdmin(db, id, now);
   if (double) {
     const to = data.email;
-    const from = `${settings?.sender_name ?? "Tata Na Baczności"} <${settings?.sender_local_part ?? "kontakt"}@${settings?.sender_domain ?? "tatanabacznosci.pl"}>`;
+    const from = `${settings?.sender_name ?? "Tata Na Baczności"} <${smtpSender()}>`;
     const link = (Deno.env.get("PUBLIC_SITE_URL") || "https://tatanabacznosci.pl").replace(/\/+$/, "") + "/newsletter/potwierdz?token=" + confirmToken;
     const { data: log, error: logError } = await db.from("email_notification_log").insert({
       kind: "newsletter_confirmation", related_id: id, template_key: "newsletter_confirmation",
@@ -180,8 +183,8 @@ async function subscribe(db: Db, req: Request, data: z.infer<typeof subscribeSch
       const sent = await sendSmtpMail({
         to, from, replyTo: settings?.reply_to ?? null,
         subject: "Potwierdź zapis do newslettera Tata Na Baczności",
-        html: `<p>Dzień dobry,</p><p>Otrzymaliśmy prośbę o zapis do newslettera Tata Na Baczności.</p><p><a href="${link}">Potwierdź zapis do newslettera</a></p><p>Jeśli to nie Ty, zignoruj tę wiadomość.</p>`,
-        text: `Dzień dobry,\n\nOtrzymaliśmy prośbę o zapis do newslettera Tata Na Baczności.\nPotwierdź zapis: ${link}\n\nJeśli to nie Ty, zignoruj tę wiadomość.`,
+        html: layout(`<h1>Potwierdź zapis do newslettera</h1><p>Dzień dobry,</p><p>Otrzymaliśmy prośbę o zapis do newslettera Tata Na Baczności. Aby otrzymywać kolejne wiadomości, potwierdź swój adres e-mail.</p><p><a class="btn" href="${link}">Potwierdź zapis</a></p><p>Jeśli to nie Ty, zignoruj tę wiadomość.</p>`, "Tata Na Baczności", "Potwierdź zapis do newslettera"),
+        text: emailTextFooter(`Dzień dobry,\n\nOtrzymaliśmy prośbę o zapis do newslettera Tata Na Baczności.\nPotwierdź zapis: ${link}\n\nJeśli to nie Ty, zignoruj tę wiadomość.`),
       });
       await db.from("email_notification_log").update({ status: "sent", provider_message_id: sent.messageId, attempts: 1, updated_at: new Date().toISOString() }).eq("id", log.id);
     } catch (error) {
@@ -212,6 +215,13 @@ Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
   if (req.method !== "POST") return json({ message: "Niedozwolona metoda." }, 405);
   try {
+    const oneClick = new URL(req.url).searchParams.get("one_click");
+    if (oneClick !== null) {
+      const token = z.string().uuid().safeParse(oneClick);
+      const form = await req.formData().catch(() => null);
+      if (!token.success || form?.get("List-Unsubscribe") !== "One-Click") return json({ message: "Nieprawidłowe żądanie." }, 400);
+      return json(await unsubscribe(supabaseClient(), { token: token.data }));
+    }
     const parsed = actionSchema.safeParse(await req.json().catch(() => null));
     if (!parsed.success) return json({ message: "Nieprawidłowe żądanie." }, 400);
     const db = supabaseClient();
