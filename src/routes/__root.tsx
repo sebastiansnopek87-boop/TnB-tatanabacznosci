@@ -1,7 +1,7 @@
 import type { ErrorComponentProps } from "@tanstack/react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Outlet, Link, createRootRouteWithContext, useRouter, useRouterState, HeadContent } from "@tanstack/react-router";
-import { useEffect } from "react";
+import { useEffect, type ReactNode } from "react";
 import { createAuthLifecycle } from "@/lib/auth-lifecycle";
 import { useAuth } from "@/hooks/use-auth";
 import { createPortal } from "react-dom";
@@ -12,6 +12,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { MaintenanceGate } from "@/components/tnb/MaintenanceGate";
 import { VisualEffects } from "@/components/tnb/VisualEffects";
 import { ModuleGate } from "@/components/tnb/ModuleGate";
+import { useModuleVisibility } from "@/hooks/use-module-visibility";
+import { PodcastPlaybackProvider } from "@/components/podcast/PodcastPlayback";
 import { ViewportSupportNotice } from "@/components/tnb/ViewportSupportNotice";
 import { brandSrc, useBrand } from "@/hooks/use-brand-settings";
 
@@ -160,8 +162,17 @@ function RootComponent() {
       <VisualEffects />
       <ViewportSupportNotice />
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-      <MaintenanceGate><ModuleGate><Outlet key={path === "/auth" || path === "/reset-password" ? "auth-flow" : user?.id ?? "guest"} /></ModuleGate></MaintenanceGate>
+      <MaintenanceGate><PersistentAudioShell account={user?.id ?? "guest"} path={path}><ModuleGate><Outlet key={path === "/auth" || path === "/reset-password" ? "auth-flow" : user?.id ?? "guest"} /></ModuleGate></PersistentAudioShell></MaintenanceGate>
       <Toaster position="bottom-right" />
     </QueryClientProvider>
   );
+}
+
+
+// The player is mounted outside the route outlet; changing accounts, hiding the
+// podcast module or opening the admin panel discards the old audio session.
+function PersistentAudioShell({ account, path, children }: { account: string; path: string; children: ReactNode }) {
+  const { visiblePath } = useModuleVisibility();
+  const scope = path.startsWith("/admin") ? "admin" : visiblePath("/podcast") ? "public" : "hidden";
+  return <PodcastPlaybackProvider key={account + ":" + scope} account={account}>{children}</PodcastPlaybackProvider>;
 }

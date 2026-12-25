@@ -1,0 +1,71 @@
+// Isolated browser regression: synthetic silent PCM and intercepted, read-only
+// catalogue/settings replies. The test never writes to the actual Supabase project.
+import assert from "node:assert/strict";
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright");
+const base = process.env.TNB_E2E_BASE_URL ?? "http://127.0.0.1:4173";
+const signed = "https://audio.example.test/storage/v1/object/sign/podcast-files/test/audio.wav?token=mock";
+const e = {
+  id: "00000000-0000-4000-8000-000000000001", slug: "testowy-odcinek",
+  title: "Testowy odcinek audio", subtitle: "", episode_number: 1, summary: "Dane testowe", description: "",
+  category: "rozmowy", access: "public", has_audio: true, has_cover: false, has_external: false,
+  duration_seconds: 45, featured: true, sort_order: 1, published_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z",
+};
+// A WAV containing silence, generated in-memory for a real HTMLAudioElement.
+const rate = 8000, samples = 45 * rate, wav = Buffer.alloc(44 + samples * 2);
+wav.write("RIFF",0); wav.writeUInt32LE(wav.length-8,4); wav.write("WAVEfmt ",8);
+wav.writeUInt32LE(16,16); wav.writeUInt16LE(1,20); wav.writeUInt16LE(1,22);
+wav.writeUInt32LE(rate,24); wav.writeUInt32LE(rate*2,28); wav.writeUInt16LE(2,32);
+wav.writeUInt16LE(16,34); wav.write("data",36); wav.writeUInt32LE(samples*2,40);
+const settings = { platform_name:"Tata Na Baczności", maintenance_enabled:false, notice_enabled:false,
+  maintenance_message:"", module_visibility:{}, podcast_layout:"list", brand_settings:{}, visual_effects:{enabled:false}, footer_show_contact:false };
+const cors = { "access-control-allow-origin":"*", "access-control-allow-methods":"GET,POST,OPTIONS", "access-control-allow-headers":"*" };
+const browser = await chromium.launch({headless:true});
+try {
+  const page = await browser.newPage({ viewport:{width:390,height:844}, isMobile:true, hasTouch:true });
+  await page.route("**/*", async (route) => {
+    const req = route.request(), url = new URL(req.url());
+    if (url.origin === new URL(base).origin) return route.continue();
+    if (req.method() === "OPTIONS") return route.fulfill({ status:204, headers:cors });
+    if (req.url() === signed) {
+      const match = req.headers().range?.match(/^bytes=(\d+)-(\d*)$/);
+      if (match) {
+        const first=Number(match[1]), last=match[2] ? Math.min(Number(match[2]),wav.length-1) : wav.length-1;
+        return route.fulfill({status:206,headers:{...cors,"content-type":"audio/wav","accept-ranges":"bytes","content-range":`bytes ${first}-${last}/${wav.length}`},body:wav.subarray(first,last+1)});
+      }
+      return route.fulfill({status:200,headers:{...cors,"content-type":"audio/wav","accept-ranges":"bytes"},body:wav});
+    }
+    const action = req.method()==="POST" ? (req.postDataJSON()?.action ?? "") : "";
+    let value = [];
+    if (url.pathname.endsWith("/platform_settings")) value = settings;
+    else if (url.pathname.endsWith("/tnb-podcast")) value = action==="listEpisodes" ? [e] : action==="getEpisode" ? e : {allowed:true,src:signed,external:null};
+    else if (url.pathname.endsWith("/tnb-voice") && action==="listInstagram") value={connected:false,username:null,profileUrl:null,items:[]};
+    else if (url.pathname.endsWith("/tnb-youtube") && action==="getPublicChannel") value={url:null,title:null};
+    return route.fulfill({status:200,headers:{...cors,"content-type":"application/json"},body:JSON.stringify(value)});
+  });
+  await page.goto(new URL("/podcast",base).href);
+  await page.getByRole("button",{name:"Odtwórz",exact:true}).first().click();
+  const bar=page.getByRole("complementary",{name:"Globalny odtwarzacz Głos TnB"});
+  await bar.waitFor();
+  // Browsers may require a second, explicit gesture after async authorization.
+  const resume=bar.getByRole("button",{name:"Odtwórz",exact:true});
+  await page.waitForFunction(()=>{const a=document.querySelector("audio");const button=document.querySelector('aside[aria-label="Globalny odtwarzacz Głos TnB"] button[aria-label="Odtwórz"]');return (a&&!a.paused)||(button&&!button.disabled);});
+  if (await resume.isVisible() && await resume.isEnabled()) await resume.click();
+  await page.waitForFunction(()=>{const a=document.querySelector("audio");return a&&!a.paused&&a.currentTime>0;});
+  await page.evaluate(()=>{window.__testAudio=document.querySelector("audio");});
+  await bar.getByRole("button",{name:"Schowaj odtwarzacz"}).click();
+  assert.equal(await bar.getByRole("button",{name:"Pokaż odtwarzacz"}).isVisible(),true);
+  await page.getByRole("button",{name:"Menu",exact:true}).click();
+  await page.getByRole("dialog").getByRole("link",{name:"Biblioteka",exact:true}).click();
+  await page.waitForURL("**/biblioteka");
+  await page.waitForFunction(()=>document.querySelector("audio")===window.__testAudio&&!window.__testAudio.paused);
+  await bar.getByRole("button",{name:"Pokaż odtwarzacz"}).click();
+  await bar.getByRole("button",{name:"Rozwiń odtwarzacz"}).click();
+  await bar.getByRole("combobox",{name:"Prędkość odtwarzania"}).selectOption("1.5");
+  assert.equal(await page.locator("audio").evaluate(a=>a.playbackRate),1.5);
+  await bar.getByRole("button",{name:"Przewiń 30 sekund"}).click();
+  assert.ok(await page.locator("audio").evaluate(a=>a.currentTime)>=29);
+  await bar.getByRole("button",{name:"Zakończ odtwarzanie"}).click();
+  await bar.waitFor({state:"detached"});
+  assert.equal(await page.locator("audio").evaluate(a=>a.paused&&!a.getAttribute("src")),true);
+  console.log("OK: actual audio plays, survives SPA navigation while collapsed, supports seek/speed, and stops.");
+} finally { await browser.close(); }

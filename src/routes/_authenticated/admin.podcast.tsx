@@ -59,8 +59,8 @@ function List({ onEdit }: { onEdit: (id: string | null) => void }) {
                   <Badge variant={e.status === "published" ? "default" : "outline"}>{EP_STATUS[e.status as EpStatus]}</Badge>
                   <Badge variant="outline">{EP_ACCESS[e.access as EpAccess]}</Badge>
                   {e.featured && <Badge variant="outline">Wyróżniony</Badge>}
-                  <Badge variant="outline">{e.audio_path ? "Plik audio" : e.external_url ? "Adres zewnętrzny" : "Brak nagrania"}</Badge>
-                  {!e.cover_path && <Badge variant="outline">Brak grafiki</Badge>}
+                  <Badge variant="outline">{e.audio_exists === true ? "Plik audio" : e.audio_path && e.audio_exists === false ? "Brak pliku w magazynie" : e.audio_path ? "Ścieżka audio (do weryfikacji)" : e.external_url ? "Adres zewnętrzny" : "Brak nagrania"}</Badge>
+                  {(!e.cover_path || e.cover_exists === false) && <Badge variant="outline">Brak grafiki w magazynie</Badge>}
                 </div>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -174,6 +174,8 @@ function Editor({ id, onClose, onSaved }: { id: string | null; onClose: () => vo
               <Label>Plik audio (MP3, M4A, AAC, OGG, WAV, do 200 MB)</Label>
               <div className="mt-2 space-y-2">
                 {preview.data?.src && <AudioPlayer src={preview.data.src} title="Podgląd" />}
+                {cur.data?.audio_path && preview.data?.src === null && <p role="status" className="text-sm text-destructive">Brakuje oryginalnego pliku audio. Wybierz poprawny plik, aby przywrócić odsłuch.</p>}
+                {preview.isError && <p role="status" className="text-sm text-destructive">Nie udało się zweryfikować pliku. <button type="button" className="underline" onClick={() => void preview.refetch()}>Ponów</button></p>}
                 <Input type="file" accept="audio/*" disabled={upload.isPending} onChange={(e) => { const file = e.target.files?.[0]; if (file) upload.mutate({ file, kind: "audio" }); e.target.value = ""; }} />
                 {upload.isPending && <p className="text-xs text-muted-foreground">Przesyłanie…</p>}
                 {cur.data?.audio_path && <Button size="sm" variant="outline" disabled={remove.isPending} onClick={() => remove.mutate("audio")}>Usuń plik audio</Button>}
@@ -182,7 +184,7 @@ function Editor({ id, onClose, onSaved }: { id: string | null; onClose: () => vo
             <div>
               <Label>Grafika okładkowa (JPG, PNG, WEBP, do 5 MB)</Label>
               <div className="mt-2 space-y-2">
-                {cur.data?.cover_path && <p className="text-xs text-muted-foreground">Grafika jest dodana{cur.data.status !== "published" ? " (będzie widoczna po publikacji)" : ""}.</p>}
+                {cur.data?.cover_path && <p className="text-xs text-muted-foreground">{cur.data.cover_exists === false ? "Brak grafiki w magazynie. Dodaj oryginalną okładkę." : cur.data.cover_exists === true ? "Grafika jest dodana." : "Ścieżka grafiki (do weryfikacji)."}</p>}
                 <Input type="file" accept="image/jpeg,image/png,image/webp" disabled={upload.isPending} onChange={(e) => { const file = e.target.files?.[0]; if (file) upload.mutate({ file, kind: "cover" }); e.target.value = ""; }} />
                 {cur.data?.cover_path && <Button size="sm" variant="outline" disabled={remove.isPending} onClick={() => remove.mutate("cover")}>Usuń grafikę</Button>}
               </div>
@@ -193,3 +195,4 @@ function Editor({ id, onClose, onSaved }: { id: string | null; onClose: () => vo
     </div>
   );
 }
+

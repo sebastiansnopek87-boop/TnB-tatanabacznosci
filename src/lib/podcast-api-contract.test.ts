@@ -15,7 +15,7 @@ const id = "00000000-0000-4000-8000-000000000002";
 
 beforeEach(() => {
   invoke.mockReset().mockImplementation(async (_name: string, options: { body: { action: string } }) => ({
-    data: options.body.action === "listEpisodes" ? [] : options.body.action === "getEpisode" ? null : { ok: true }, error: null,
+    data: options.body.action === "listEpisodes" ? [] : options.body.action === "getEpisode" ? null : options.body.action === "getEpisodeMedia" ? { allowed: true, src: null, external: null } : { ok: true }, error: null,
   }));
   getSession.mockReset().mockResolvedValue({ data: { session: { access_token: "admin-token" } }, error: null });
 });
@@ -75,6 +75,15 @@ describe("podcast SPA contract", () => {
     await expect(adminListEpisodes()).rejects.toThrow("Brak uprawnień administratora.");
   });
 
+  it("rejects malformed or unsafe episode-media replies", async () => {
+    for (const bad of [{ok:true}, {allowed:true,src:"javascript:alert(1)",external:null}, {allowed:false,reason:"unexpected"}]) {
+      invoke.mockResolvedValueOnce({data:bad,error:null});
+      await expect(getEpisodeMedia({data:{id}})).rejects.toThrow("nieprawidłową odpowiedź");
+    }
+    invoke.mockResolvedValueOnce({data:{allowed:true,src:null,external:null},error:null});
+    await expect(getEpisodeMedia({data:{id}})).resolves.toEqual({allowed:true,src:null,external:null});
+  });
+
   it("keeps public/admin action boundaries and access-controlled audio behavior explicit", () => {
     const edge = readFileSync(new URL("../../supabase/functions/tnb-podcast/index.ts", import.meta.url), "utf8");
     const actions = [
@@ -95,3 +104,4 @@ describe("podcast SPA contract", () => {
     expect(existsSync(new URL("./podcast.functions.ts", import.meta.url))).toBe(false);
   });
 });
+

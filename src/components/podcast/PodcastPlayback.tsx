@@ -1,0 +1,282 @@
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { ChevronDown, ChevronUp, Headphones, Pause, Play, RotateCcw, RotateCw, X, SkipForward, ListMusic } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { getEpisodeMedia } from "@/lib/api/podcast";
+import { coverUrl, fmtDuration, type PublicEpisode } from "@/lib/podcast";
+import { playableSource, readProgress, saveProgress } from "@/lib/podcast-playback";
+import microphone from "@/assets/tnb-podcast-mikrofon.jpg";
+
+type Mode = "mini" | "full" | "small";
+type Playback = {
+  episode: PublicEpisode | null; playing: boolean; busy: boolean; error: string | null;
+  time: number; duration: number; speed: number; mode: Mode; queue: PublicEpisode[];
+  start: (episode: PublicEpisode, catalogue?: PublicEpisode[]) => Promise<void>;
+  toggle: () => void; seek: (time: number) => void; setSpeed: (speed: number) => void;
+  setMode: (mode: Mode) => void; stop: () => void; next: () => void;
+  savedPosition: (episode: PublicEpisode) => number;
+};
+const Context = createContext<Playback | null>(null);
+export function usePodcastPlayback() {
+  const value = useContext(Context);
+  if (!value) throw new Error("Brak odtwarzacza Głosu TnB.");
+  return value;
+}
+
+export function PodcastPlaybackProvider({ children, account }: { children: ReactNode; account: string }) {
+  const audio = useRef<HTMLAudioElement>(null);
+  const current = useRef<PublicEpisode | null>(null);
+  const generation = useRef(0);
+  const alive = useRef(true);
+  const pendingSeek = useRef(0);
+  const lastSave = useRef(0);
+  const queueRef = useRef<PublicEpisode[]>([]);
+  const [episode, setEpisode] = useState<PublicEpisode | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [time, setTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [speed, setSpeedState] = useState(1);
+  const [mode, setMode] = useState<Mode>("mini");
+  const [queue, setQueue] = useState<PublicEpisode[]>([]);
+  const savedPosition = useCallback((e: PublicEpisode) => readProgress(account, e.id), [account]);
+
+  const persist = useCallback(() => {
+    const a = audio.current; const e = current.current;
+    if (a && e && a.readyState >= 1) saveProgress(account, e.id, a.currentTime, a.duration);
+  }, [account]);
+
+  const stop = useCallback(() => {
+    generation.current++;
+    persist();
+    current.current = null;
+    const a = audio.current;
+    if (a) { a.pause(); a.removeAttribute("src"); a.load(); }
+    queueRef.current = []; setQueue([]);
+    setEpisode(null); setPlaying(false); setBusy(false); setError(null);
+    setTime(0); setDuration(0); setMode("mini");
+  }, [persist]);
+
+  useEffect(() => {
+    alive.current = true;
+    const a = audio.current;
+    const save = () => persist();
+    window.addEventListener("pagehide", save);
+    return () => {
+      alive.current = false; generation.current++;
+      persist(); a?.pause(); a?.removeAttribute("src"); a?.load();
+      window.removeEventListener("pagehide", save);
+    };
+  }, [persist]);
+
+  const play = useCallback(async (token: number) => {
+    const a = audio.current;
+    if (!a || !a.getAttribute("src")) return;
+    try {
+      await a.play();
+      if (token === generation.current) setError(null);
+    } catch (reason) {
+      if (token !== generation.current) return;
+      setPlaying(false);
+      setError(reason instanceof DOMException && reason.name === "NotAllowedError"
+        ? "Naciśnij odtwarzanie, aby rozpocząć odsłuch."
+        : "Nie udało się odtworzyć nagrania. Spróbuj ponownie.");
+    }
+  }, []);
+
+  const installQueue = useCallback((e: PublicEpisode, catalogue: PublicEpisode[]) => {
+    const eligible = catalogue.filter((item) => item.access === "public" && item.has_audio);
+    const index = eligible.findIndex((item) => item.id === e.id);
+    queueRef.current = index < 0 ? [] : eligible.slice(index + 1);
+    setQueue(queueRef.current);
+  }, []);
+
+  const start = useCallback(async (e: PublicEpisode, catalogue?: PublicEpisode[]) => {
+    const a = audio.current;
+    if (!a || !alive.current) return;
+    if (current.current?.id === e.id && a.getAttribute("src") && !a.error) {
+      setMode("mini"); if (a.paused) await play(generation.current); else a.pause(); return;
+    }
+    const token = ++generation.current;
+    persist();
+    current.current = null; a.pause(); a.removeAttribute("src"); a.load();
+    current.current = e;
+    if (catalogue) installQueue(e, catalogue);
+    const position = savedPosition(e);
+    pendingSeek.current = position; lastSave.current = 0;
+    setEpisode(e); setPlaying(false); setTime(position); setDuration(0);
+    setError(null); setBusy(true); setMode("mini");
+    try {
+      const media = await getEpisodeMedia({ data: { id: e.id } });
+      if (!alive.current || token !== generation.current) return;
+      if (!media.allowed) {
+        setError(media.reason === "login" ? "Zaloguj się, aby słuchać tego odcinka." : "Ten odcinek wymaga dostępu premium.");
+        return;
+      }
+      const src = playableSource(media);
+      if (!src) {
+        setError("Nagranie nie jest obecnie dostępne w odtwarzaczu.");
+        return;
+      }
+      a.src = src;
+      await play(token);
+    } catch {
+      if (alive.current && token === generation.current) setError("Nie udało się pobrać nagrania. Spróbuj ponownie.");
+    } finally {
+      if (alive.current && token === generation.current) setBusy(false);
+    }
+  }, [persist, play, savedPosition, installQueue]);
+
+  const toggle = useCallback(() => {
+    const a = audio.current;
+    if (!a || !current.current || busy) return;
+    if (!a.getAttribute("src") || a.error) void start(current.current);
+    else if (a.paused) void play(generation.current);
+    else a.pause();
+  }, [busy, start, play]);
+
+  const seek = useCallback((position: number) => {
+    const a = audio.current;
+    if (!a || !Number.isFinite(a.duration) || a.duration <= 0 || !Number.isFinite(position)) return;
+    a.currentTime = Math.max(0, Math.min(position, a.duration));
+    setTime(a.currentTime); persist();
+  }, [persist]);
+  const setSpeed = useCallback((value: number) => {
+    if (![0.75, 1, 1.25, 1.5, 2].includes(value)) return;
+    if (audio.current) audio.current.playbackRate = value;
+    setSpeedState(value);
+  }, []);
+
+  const next = useCallback(() => {
+    const [item, ...rest] = queueRef.current;
+    if (!item) return;
+    queueRef.current = rest; setQueue(rest);
+    void start(item);
+  }, [start]);
+
+  useEffect(() => {
+    if (!("mediaSession" in navigator)) return;
+    const session = navigator.mediaSession;
+    if (episode && !error) {
+      try {
+        session.metadata = new MediaMetadata({
+          title: episode.title, artist: "Głos TnB", album: "Tata Na Baczności",
+          artwork: [{ src: new URL(coverUrl(episode) ?? microphone, location.href).href }],
+        });
+        session.playbackState = playing ? "playing" : "paused";
+      } catch { /* browser support varies */ }
+    } else session.metadata = null;
+    const bind = (action: MediaSessionAction, handler: MediaSessionActionHandler | null) => {
+      try { session.setActionHandler(action, handler); } catch { /* unsupported action */ }
+    };
+    bind("play", episode ? () => { if (!audio.current?.paused) return; toggle(); } : null);
+    bind("pause", episode ? () => audio.current?.pause() : null);
+    bind("stop", episode ? stop : null);
+    bind("seekbackward", episode ? (d) => seek((audio.current?.currentTime ?? 0) - (d.seekOffset ?? 15)) : null);
+    bind("seekforward", episode ? (d) => seek((audio.current?.currentTime ?? 0) + (d.seekOffset ?? 30)) : null);
+    bind("seekto", episode ? (d) => { if (d.seekTime !== undefined) seek(d.seekTime); } : null);
+    bind("nexttrack", queue.length ? next : null);
+    return () => {
+      session.metadata = null; session.playbackState = "none";
+      for (const action of ["play", "pause", "stop", "seekbackward", "seekforward", "seekto", "nexttrack"] as const) bind(action, null);
+    };
+  }, [episode, playing, error, queue.length, next, seek, stop, toggle]);
+
+  const value: Playback = { episode, playing, busy, error, time, duration, speed, mode, queue, start, toggle, seek, setSpeed, setMode, stop, next, savedPosition };
+  return <Context.Provider value={value}>
+    <audio ref={audio} preload="metadata"
+      onPlaying={() => { if (current.current && audio.current?.getAttribute("src")) { setPlaying(true); setError(null); } }}
+      onPause={() => { setPlaying(false); persist(); }}
+      onLoadedMetadata={(event) => {
+        const a = event.currentTarget;
+        if (!Number.isFinite(a.duration)) return;
+        setDuration(a.duration);
+        if (pendingSeek.current > 0) {
+          a.currentTime = Math.min(pendingSeek.current, Math.max(0, a.duration - 1));
+          pendingSeek.current = 0;
+        }
+        a.playbackRate = speed;
+      }}
+      onDurationChange={(event) => { if (Number.isFinite(event.currentTarget.duration)) setDuration(event.currentTarget.duration); }}
+      onTimeUpdate={(event) => {
+        const a = event.currentTarget; setTime(a.currentTime);
+        if (Date.now() - lastSave.current > 5000) { persist(); lastSave.current = Date.now(); }
+      }}
+      onEnded={() => { persist(); setPlaying(false); next(); }}
+      onError={() => {
+        if (current.current && audio.current?.getAttribute("src")) {
+          setPlaying(false); setError("Nie udało się odtworzyć pliku. Ponów próbę.");
+        }
+      }}
+    />
+    {children}
+    <GlobalPodcastPlayer />
+  </Context.Provider>;
+}
+
+export function PodcastArtwork({ episode, className }: { episode: PublicEpisode; className: string }) {
+  const cover = coverUrl(episode);
+  return <img alt="" src={cover ?? microphone} loading="lazy" className={className}
+    onError={(event) => { if (event.currentTarget.src !== new URL(microphone, location.href).href) event.currentTarget.src = microphone; }} />;
+}
+
+export function EpisodePlayButton({ episode, catalogue, className = "" }: { episode: PublicEpisode; catalogue?: PublicEpisode[]; className?: string }) {
+  const p = usePodcastPlayback();
+  const active = p.episode?.id === episode.id;
+  const loading = active && p.busy;
+  return <button type="button" disabled={loading} onClick={() => void p.start(episode, catalogue)}
+    className={"inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-gold px-5 py-2.5 text-sm font-semibold text-primary-foreground hover:bg-gold-bright disabled:opacity-50 " + className}>
+    {active && p.playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+    {loading ? "Ładowanie…" : active && p.playing ? "Pauza" : active && p.error ? "Ponów próbę" : p.savedPosition(episode) > 0 ? "Kontynuuj" : "Odtwórz"}
+  </button>;
+}
+
+const timeLabel = (t: number) => fmtDuration(t) ?? "0:00";
+function GlobalPodcastPlayer() {
+  const p = usePodcastPlayback();
+  if (!p.episode) return null;
+  const e = p.episode;
+  const iconButton = "flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-foreground hover:bg-gold/15 focus-visible:outline-2 focus-visible:outline-gold";
+  const progress = <input type="range" min={0} max={p.duration || 0} step={1} value={Math.min(p.time, p.duration || 0)} disabled={p.duration <= 0}
+    aria-label="Pozycja nagrania" onChange={(event) => p.seek(Number(event.target.value))} className="h-5 w-full accent-[var(--color-gold)]" />;
+  const playButton = <button type="button" className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gold text-primary-foreground hover:bg-gold-bright disabled:opacity-50"
+    aria-label={p.playing ? "Pauza" : "Odtwórz"} disabled={p.busy} onClick={p.toggle}>{p.playing ? <Pause /> : <Play />}</button>;
+
+  return <>
+    <div aria-hidden="true" className={p.mode === "small" ? "h-20" : "h-36 sm:h-32"} />
+    <aside aria-label="Globalny odtwarzacz Głos TnB" className="fixed inset-x-0 bottom-0 z-40 pointer-events-none px-3 sm:px-6" style={{ paddingBottom: "max(12px, env(safe-area-inset-bottom))" }}>
+      {p.mode === "small" ? <div className="pointer-events-auto ml-auto flex w-fit items-center gap-1 rounded-full border border-gold/50 bg-surface-deep p-1 shadow-xl">
+        <button type="button" className={iconButton} onClick={() => p.setMode("mini")} aria-label="Pokaż odtwarzacz"><Headphones className="text-gold" /></button>
+        {playButton}
+        <button type="button" className={iconButton} aria-label="Zakończ odtwarzanie" onClick={p.stop}><X /></button>
+      </div> : <div className={"pointer-events-auto mx-auto overflow-hidden rounded-2xl border border-gold/40 bg-surface-deep shadow-2xl " + (p.mode === "full" ? "max-h-[80dvh] max-w-lg overflow-y-auto p-4 sm:p-6" : "max-w-3xl p-3")}>
+        <div className="flex items-center gap-2">
+          {p.mode === "mini" && <PodcastArtwork episode={e} className="h-12 w-12 shrink-0 rounded-lg object-cover" />}
+          <div className="min-w-0 flex-1">
+            <Link to="/podcast/$slug" params={{ slug: e.slug }} className="block truncate text-sm font-semibold hover:text-gold">{e.title}</Link>
+            <p className="truncate text-xs text-muted-foreground">{p.busy ? "Ładowanie nagrania…" : p.playing ? "Teraz odtwarzane" : "Głos TnB"}</p>
+          </div>
+          {p.mode === "mini" && playButton}
+          <button type="button" className={iconButton} aria-label={p.mode === "full" ? "Zmniejsz odtwarzacz" : "Rozwiń odtwarzacz"} onClick={() => p.setMode(p.mode === "full" ? "mini" : "full")}>{p.mode === "full" ? <ChevronDown /> : <ChevronUp />}</button>
+          <button type="button" className={iconButton} aria-label="Schowaj odtwarzacz" onClick={() => p.setMode("small")}><ChevronDown className="h-4 w-4" /></button>
+          <button type="button" className={iconButton} aria-label="Zakończ odtwarzanie" onClick={p.stop}><X /></button>
+        </div>
+        {p.mode === "full" && <PodcastArtwork episode={e} className="mx-auto mt-4 aspect-square w-36 rounded-2xl object-cover sm:w-48" />}
+        <div className="mt-1">{progress}<div className="flex justify-between text-xs tabular-nums text-muted-foreground"><span>{timeLabel(p.time)}</span><span>{p.duration ? timeLabel(p.duration) : "--:--"}</span></div></div>
+        {p.error && <p role="status" className="mt-2 text-sm text-gold">{p.error}</p>}
+        {p.mode === "full" && <>
+          <div className="mt-4 flex items-center justify-center gap-5">
+            <button type="button" className={iconButton} disabled={!p.duration} aria-label="Cofnij 15 sekund" onClick={() => p.seek(p.time - 15)}><RotateCcw /></button>
+            {playButton}
+            <button type="button" className={iconButton} disabled={!p.duration} aria-label="Przewiń 30 sekund" onClick={() => p.seek(p.time + 30)}><RotateCw /></button>
+          </div>
+          <div className="mt-4 flex items-center justify-between gap-2">
+            <label className="flex items-center gap-2 text-xs text-muted-foreground">Prędkość <select aria-label="Prędkość odtwarzania" className="rounded border border-border bg-background p-2 text-foreground" value={p.speed} onChange={(event) => p.setSpeed(Number(event.target.value))}>{[0.75,1,1.25,1.5,2].map((s) => <option key={s} value={s}>{s}×</option>)}</select></label>
+            {!!p.queue.length && <button type="button" onClick={p.next} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-border px-3 text-xs hover:text-gold"><SkipForward className="h-4 w-4" /> Następny</button>}
+          </div>
+          {!!p.queue.length && <div className="mt-4 border-t border-border pt-3"><p className="flex items-center gap-2 text-xs text-gold"><ListMusic className="h-4 w-4" /> Następne w kolejce</p><ol className="mt-2 space-y-2">{p.queue.slice(0,5).map((item) => <li key={item.id} className="truncate text-sm text-muted-foreground">{item.title}</li>)}</ol></div>}
+        </>}
+      </div>}
+    </aside>
+  </>;
+}

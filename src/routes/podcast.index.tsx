@@ -1,7 +1,9 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { Clock, Headphones, Lock, Search } from "lucide-react";
+import { Clock, Headphones, Lock, Search, ArrowRight } from "lucide-react";
+import { EpisodePlayButton, PodcastArtwork, usePodcastPlayback } from "@/components/podcast/PodcastPlayback";
+import microphone from "@/assets/tnb-podcast-mikrofon.jpg";
 import { PageShell } from "@/components/tnb/PageShell";
 import { ChannelsSection, InstagramSection, StorySection, WatchSection } from "@/components/voice/VoiceSections";
 import { listEpisodes } from "@/lib/api/podcast";
@@ -25,7 +27,7 @@ export const Route = createFileRoute("/podcast/")({
   component: PodcastPage,
 });
 
-const ORDER: MediaSource[] = ["podcast", "youtube", "manual", "instagram"];
+const ORDER: MediaSource[] = ["youtube", "manual", "instagram"];
 
 function PodcastPage() {
   const eps = useQuery({ queryKey: ["podcast"], queryFn: () => listEpisodes() });
@@ -36,7 +38,7 @@ function PodcastPage() {
   const [src, setSrc] = useState<MediaSource | null>(null);
   const [video, setVideo] = useState<{ id: string; n: number } | null>(null);
 
-  const all = useMemo(() => buildMedia(eps.data ?? [], vids.data ?? [], ig.data?.connected ? ig.data.items : []), [eps.data, vids.data, ig.data]);
+  const all = useMemo(() => buildMedia([], vids.data ?? [], ig.data?.connected ? ig.data.items : []), [vids.data, ig.data]);
   const sources = ORDER.filter((s) => all.some((m) => m.source === s)); // only real, non-empty sources get a filter
   const latest = all[0];
   const filtering = q.trim().length > 0 || !!src;
@@ -45,36 +47,42 @@ function PodcastPage() {
     return all.filter((m) => (filtering || m.key !== latest?.key) && (!src || m.source === src)
       && (!s || m.title.toLowerCase().includes(s) || m.summary.toLowerCase().includes(s)));
   }, [all, q, src, filtering, latest?.key]);
-  const loading = eps.isLoading || vids.isLoading;
+  const loading = vids.isLoading;
   const watch = (id: string) => { setVideo((v) => ({ id, n: (v?.n ?? 0) + 1 })); requestAnimationFrame(() => document.getElementById("ogladaj")?.scrollIntoView({ behavior: "smooth", block: "start" })); };
 
   return (
     <PageShell>
-      <section className="border-b border-border/60 px-5 py-14 lg:px-14 lg:py-20">
-        <h1 className="font-display text-[2.6rem] font-semibold uppercase leading-none tracking-[0.02em] text-foreground sm:text-[3.4rem]">Głos TNB</h1>
-        <p className="mt-5 max-w-2xl text-[1.1rem] italic text-foreground/85">Historie, rozmowy i głosy ludzi, którzy są w drodze.</p>
+      <section className="relative overflow-hidden border-b border-border/60 bg-surface-deep">
+        <img src={microphone} alt="" className="absolute inset-y-0 right-0 h-full w-full object-cover opacity-25 sm:w-2/3" />
+        <div className="absolute inset-0 bg-gradient-to-r from-background via-background/90 to-background/25" />
+        <div className="relative mx-auto max-w-6xl px-5 py-14 sm:px-8 lg:py-20">
+          <p className="flex items-center gap-2 text-sm text-gold"><Headphones className="h-5 w-5" /> Podcast Tata Na Baczności</p>
+          <h1 className="mt-3 font-display text-5xl font-semibold uppercase leading-none text-foreground sm:text-6xl">Głos TnB</h1>
+          <p className="mt-5 max-w-xl text-lg leading-relaxed text-foreground/85">Historie, rozmowy i głosy ludzi, którzy są w drodze.</p>
+          <a href="#odcinki" className="mt-7 inline-flex min-h-11 items-center gap-2 rounded-full bg-gold px-6 py-3 text-sm font-semibold text-primary-foreground">Przeglądaj odcinki <ArrowRight className="h-4 w-4" /></a>
+        </div>
       </section>
-
+      <PodcastCatalogue episodes={eps.data} loading={eps.isLoading} failed={eps.isError} retry={() => void eps.refetch()} grid={layout.data === "grid"} />
       <div className="px-5 py-12 lg:px-14">
         {loading ? <p className="text-sm text-muted-foreground">Ładowanie materiałów…</p>
-          : eps.error && vids.error ? <p className="text-sm text-destructive">Nie udało się pobrać materiałów. Odśwież stronę.</p>
+          : vids.error && !all.length ? <p className="text-sm text-destructive">Nie udało się pobrać materiałów. Odśwież stronę.</p>
           : !all.length ? (
             <div className="max-w-2xl border border-gold/40 bg-surface-deep p-8">
               <Headphones className="h-6 w-6 text-gold" />
-              <p className="mt-4 font-display text-2xl font-semibold uppercase text-foreground">Brak opublikowanych materiałów</p>
-              <p className="mt-3 text-[0.95rem] leading-[1.75] text-foreground/80">Pierwsze nagrania są w przygotowaniu. Zajrzyj tu wkrótce.</p>
+              <p className="mt-4 font-display text-2xl font-semibold uppercase text-foreground">Brak dodatkowych materiałów</p>
+              <p className="mt-3 text-[0.95rem] leading-[1.75] text-foreground/80">Materiały wideo i społecznościowe pojawią się po publikacji.</p>
             </div>
           ) : (<>
             {latest && !filtering && (
               <section aria-labelledby="latest">
-                <p id="latest" className="eyebrow text-gold">Najnowszy materiał</p>
+                <p id="latest" className="eyebrow text-gold">Najnowszy materiał wideo lub społecznościowy</p>
                 <Card m={latest} big onWatch={watch} />
               </section>
             )}
 
             <section className={latest && !filtering ? "mt-14" : ""} aria-labelledby="all-media">
               <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-                <h2 id="all-media" className="font-display text-2xl font-semibold uppercase text-foreground">{filtering ? "Wyniki" : "Wszystkie materiały"}</h2>
+                <h2 id="all-media" className="font-display text-2xl font-semibold uppercase text-foreground">{filtering ? "Wyniki" : "Więcej z Głosu TnB"}</h2>
                 <label className="relative block w-full lg:w-80">
                   <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                   <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Szukaj materiału…" aria-label="Szukaj materiału"
@@ -104,6 +112,56 @@ function PodcastPage() {
       <StorySection />
     </PageShell>
   );
+}
+
+function PodcastCatalogue({ episodes, loading, failed, retry, grid }: { episodes: PublicEpisode[] | undefined; loading: boolean; failed: boolean; retry: () => void; grid: boolean }) {
+  const playback = usePodcastPlayback();
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<"all" | "continue">("all");
+  const catalogue = episodes ?? [];
+  const ordered = [...catalogue].sort((a,b) => (a.sort_order ?? 0)-(b.sort_order ?? 0) || (a.episode_number ?? 0)-(b.episode_number ?? 0));
+  const featured = catalogue.find((e) => e.featured) ?? ordered[0];
+  const visible = ordered.filter((e) => (!query || (e.title + " " + e.summary + " " + e.category).toLocaleLowerCase("pl").includes(query.trim().toLocaleLowerCase("pl"))) && (filter === "all" || playback.savedPosition(e) > 0));
+  return <section id="odcinki" className="mx-auto max-w-6xl scroll-mt-24 px-5 py-10 sm:px-8 lg:py-14" aria-labelledby="episodes-title">
+    <h2 id="episodes-title" className="font-display text-3xl font-semibold text-foreground">Podcasty</h2>
+    {loading ? <p className="mt-5 text-muted-foreground">Wczytywanie odcinków…</p> : failed ? <div className="mt-5 rounded-xl border border-border p-5"><p role="status">Nie udało się pobrać odcinków.</p><button type="button" onClick={retry} className="mt-3 text-gold underline">Spróbuj ponownie</button></div> : !catalogue.length ? <p className="mt-5 rounded-xl border border-border p-5 text-muted-foreground">Nie ma jeszcze opublikowanych podcastów.</p> : <>
+      {featured && !query && filter === "all" && <div className="mt-6 grid gap-5 rounded-2xl border border-gold/30 bg-surface-deep p-5 sm:grid-cols-[180px_1fr] sm:items-center sm:p-7">
+        <PodcastArtwork episode={featured} className="mx-auto aspect-square w-40 rounded-xl object-cover sm:w-full" />
+        <div className="min-w-0">
+          <p className="text-sm text-gold">{featured.featured ? "Wyróżniony odcinek" : "Odcinek podcastu"}</p>
+          <h3 className="mt-2 text-2xl font-semibold leading-snug text-foreground">{featured.title}</h3>
+          <p className="mt-2 line-clamp-3 text-sm leading-relaxed text-muted-foreground">{featured.summary}</p>
+          <div className="mt-5 flex flex-wrap items-center gap-3">
+            {featured.access === "public" && featured.has_audio && <EpisodePlayButton episode={featured} catalogue={ordered} />}
+            <Link to="/podcast/$slug" params={{ slug: featured.slug }} className="inline-flex min-h-11 items-center gap-2 rounded-full border border-border px-4 text-sm hover:border-gold">Szczegóły <ArrowRight className="h-4 w-4" /></Link>
+          </div>
+        </div>
+      </div>}
+      <div className="mt-8 flex flex-wrap items-center gap-3">
+        <Chip active={filter === "all"} onClick={() => setFilter("all")}>Wszystkie</Chip>
+        <Chip active={filter === "continue"} onClick={() => setFilter("continue")}>Kontynuuj słuchanie</Chip>
+        <label className="relative w-full sm:ml-auto sm:w-72"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" /><input value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Szukaj podcastu" placeholder="Szukaj podcastu…" className="w-full rounded-full border border-border bg-background py-3 pl-10 pr-4 text-sm focus:border-gold focus:outline-none" /></label>
+      </div>
+      <div className={grid ? "mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3" : "mt-5 space-y-3"}>
+        {!visible.length && <p className="rounded-xl border border-border p-5 text-muted-foreground">Brak odcinków spełniających te warunki.</p>}
+        {visible.map((e) => <article key={e.id} className={"rounded-xl border border-border/60 bg-card p-4 " + (grid ? "flex flex-col gap-3" : "flex flex-wrap items-center gap-3 sm:flex-nowrap")}>
+          <PodcastArtwork episode={e} className={grid ? "aspect-square w-full rounded-lg object-cover" : "h-20 w-20 shrink-0 rounded-lg object-cover"} />
+          <div className="min-w-0 flex-1">
+            <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              {e.episode_number && <span className="text-gold">Odcinek {e.episode_number}</span>}
+              {e.duration_seconds && <span>{fmtDuration(e.duration_seconds)}</span>}
+              {e.access !== "public" && <span className="inline-flex items-center gap-1"><Lock className="h-3 w-3" />{e.access === "members" ? "Dla zalogowanych" : "Premium"}</span>}
+            </p>
+            <Link to="/podcast/$slug" params={{ slug: e.slug }} className="mt-1 block font-semibold leading-snug hover:text-gold">{e.title}</Link>
+            {e.summary && <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{e.summary}</p>}
+            {playback.savedPosition(e) > 0 && <p className="mt-1 text-xs text-gold">Wysłuchano {fmtDuration(playback.savedPosition(e))}</p>}
+            {!e.has_audio && !e.has_external && <p className="mt-1 text-xs text-muted-foreground">Nagranie obecnie niedostępne</p>}
+          </div>
+          {e.access === "public" && e.has_audio ? <EpisodePlayButton episode={e} catalogue={ordered} /> : <Link to="/podcast/$slug" params={{slug:e.slug}} className="inline-flex min-h-11 items-center gap-2 text-sm text-gold">Szczegóły <ArrowRight className="h-4 w-4" /></Link>}
+        </article>)}
+      </div>
+    </>}
+  </section>;
 }
 
 function Chip({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
@@ -150,3 +208,4 @@ export function Cover({ e, className }: { e: PublicEpisode; className: string })
     ? <img src={src} alt="" loading="lazy" className={`${className} border-b border-border/60 object-cover`} />
     : <div className={`${className} flex items-center justify-center border-b border-border/60 bg-surface-deep`}><Headphones className="h-10 w-10 text-gold/60" /></div>;
 }
+
