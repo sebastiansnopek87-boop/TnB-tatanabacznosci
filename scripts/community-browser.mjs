@@ -75,9 +75,14 @@ try {
   const pref=user.getByLabel("E-mailem o nowych komentarzach");
   await pref.waitFor();
   assert.equal(await pref.isChecked(),false);
-  await pref.check();
+  await pref.click();
   await user.getByText("Zapisano ustawienia powiadomień.").first().waitFor();
-  await pref.uncheck();
+  assert.equal(await pref.isChecked(),true);
+  assert.equal(check(await db.from("community_preferences").select("email").eq("user_id",member.id).single()).email,true);
+  const updated=user.waitForResponse(r=>r.url().includes("/rest/v1/community_preferences") && r.request().method()==="POST");
+  await pref.click();
+  assert.equal((await updated).ok(),true);
+  assert.equal(check(await db.from("community_preferences").select("email").eq("user_id",member.id).single()).email,false);
   await user.keyboard.press("Escape");
   await approve(false);
   await user.reload();
