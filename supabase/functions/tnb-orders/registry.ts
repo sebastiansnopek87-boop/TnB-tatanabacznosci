@@ -150,8 +150,8 @@ const DEFS_RAW = [
     { subject: "Nowy zapis do newslettera", heading: "Nowy subskrybent", lines: ["Ktoś zapisał się do newslettera {{nazwa_platformy}}."], cta: { label: "Otwórz panel", v: "link_do_panelu" } }),
   E("consult_request_admin", "formularze", "Nowe zgłoszenie do konsultacji", "Powiadomienie administratora.", "admin", "integrated",
     { subject: "Nowe zgłoszenie: {{imie}}", heading: "Nowe zgłoszenie do konsultacji", lines: ["{{imie}} ({{email}}) zgłosił się na {{data_spotkania}}, {{godzina_spotkania}}."], cta: { label: "Otwórz panel", v: "link_do_panelu" } }),
-  E("community_reply", "formularze", "Odpowiedź w Społeczności", "Odpowiedź na post użytkownika.", "user", "pending",
-    { subject: "Nowa odpowiedź na Twój post", heading: "Ktoś odpowiedział", lines: [hi, "Pojawiła się odpowiedź na Twój post w Społeczności."], cta: { label: "Zaloguj się", v: "link_do_logowania" } }),
+  E("community_reply", "formularze", "Komentarz w społeczności", "Odpowiedzi i komentarze w obserwowanych rozmowach.", "user", "integrated",
+    { subject: "Nowy komentarz w społeczności TNB", heading: "W rozmowie pojawił się komentarz", lines: [hi, "Możesz wrócić do dyskusji i przeczytać nowy komentarz.", "Ten e-mail otrzymujesz zgodnie z ustawieniami konta. Aby wyłączyć te wiadomości, otwórz Powiadomienia w TNB."], cta: { label: "Otwórz rozmowę", v: "link_do_logowania" } }),
   E("report_admin_new", "formularze", "Nowe zgłoszenie moderacyjne", "Powiadomienie administratora.", "admin", "pending",
     { subject: "Nowe zgłoszenie w Społeczności", heading: "Nowe zgłoszenie", lines: ["W Społeczności zgłoszono treść do sprawdzenia."], cta: { label: "Otwórz panel", v: "link_do_panelu" } }),
 

@@ -981,6 +981,18 @@ export type Database = {
           },
         ]
       }
+      community_preferences: {
+        Row: { user_id: string; in_app: boolean; email: boolean }
+        Insert: { in_app: boolean; email: boolean }
+        Update: { in_app: boolean; email: boolean }
+        Relationships: []
+      }
+      community_inbox: {
+        Row: { user_id: string; comment_id: string; seen: boolean; created_at: string }
+        Insert: never
+        Update: { seen: boolean }
+        Relationships: []
+      }
       community_votes: {
         Row: { user_id: string; post_id: string; answer: boolean }
         Insert: { post_id: string; answer: boolean }
@@ -2959,6 +2971,10 @@ export type Database = {
         }[]
       }
       brand_settings_are_public: { Args: { _value: Json }; Returns: boolean }
+      community_alerts: {
+        Args: never
+        Returns: { comment_id: string; post_id: string; author_name: string; seen: boolean; total: number }[]
+      }
       community_poll_result: {
         Args: { target: string }
         Returns: { question: string; yes_count: number; no_count: number; mine: boolean | null }[]

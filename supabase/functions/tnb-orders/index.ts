@@ -455,12 +455,19 @@ async function processAccountMailOutbox(db: Db) {
           if (approvalError) throw new Error("approval_lookup_failed");
           allowed = !!approval;
         }
+        let thread = "";
+        if (allowed && event === "community_reply") {
+          const { data: target, error: targetError } = await db.rpc("community_mail_target", {recipient:subjectId,comment_ref:String(job.event_ref)});
+          if (targetError) throw new Error("community_target_failed");
+          allowed = !!target && (!user?.banned_until || Date.parse(user.banned_until) <= Date.now());
+          if (allowed) thread = "/spolecznosc/" + target;
+        }
         if (!allowed || !user?.email) status = "skipped";
         else {
           const result = await dispatchAccountMail(db, {
             event, to: user.email, relatedId: subjectId, idempotencyKey: key,
             vars: { imie: String(user.user_metadata?.first_name || "Użytkowniku"), email: user.email,
-              link_do_logowania: siteOrigin() + (event === "account_comments_approved" ? "/moje-tnb" : "/auth"), link_do_panelu: siteOrigin() + "/admin" },
+              link_do_logowania: siteOrigin() + (thread || (event === "account_comments_approved" ? "/moje-tnb" : "/auth")), link_do_panelu: siteOrigin() + "/admin" },
           });
           status = result.status === "sent" || result.status === "simulated" || result.status === "skipped" ? result.status : "needs_review";
           reason = result.reason ?? null;
