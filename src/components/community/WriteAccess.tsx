@@ -16,7 +16,7 @@ export function useWriteAccess(uid: string | null) {
     <div role="status" tabIndex={-1} id="write-access" className="mt-6 space-y-3 text-sm leading-relaxed">
       <p>{message}</p>
       {a && (!a.profile_complete || !a.signed || !a.confirmed) &&
-        <Link className="mr-4 text-gold underline" to="/moje-tnb">Przejdź do Moje TNB</Link>}
+        <Link className="mr-4 text-gold underline" to="/ustawienia-konta">Przejdź do ustawień konta</Link>}
       {(access.isError || a) && <button type="button" className="text-gold underline" disabled={access.isFetching}
         onClick={() => void access.refetch()}>Sprawdź ponownie</button>}
     </div>
