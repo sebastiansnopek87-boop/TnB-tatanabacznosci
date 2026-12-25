@@ -46,12 +46,12 @@ try {
   await user.getByText("Sprawdź ponownie",{exact:true}).first().click();
   await user.locator("#new-post").fill("Test rozmowy QA");
   await user.getByRole("button",{name:"Opublikuj",exact:true}).click();
-  await user.getByText("Test rozmowy QA",{exact:true}).first().waitFor();
+  await user.locator("article").getByText("Test rozmowy QA",{exact:true}).first().waitFor();
   const post=check(await db.from("community_posts").select("id").eq("author_id",member.id).single());
   await user.goto(base+"/spolecznosc/"+post.id);
   await user.locator("#new-comment").fill("Odpowiedź QA");
   await user.getByRole("button",{name:"Dodaj komentarz",exact:true}).click();
-  await user.getByText("Odpowiedź QA",{exact:true}).waitFor();
+  await user.locator("p").filter({hasText:"Odpowiedź QA"}).waitFor();
   await approve(false);
   await user.reload();
   await user.getByText(/Publikowanie wpisów i komentarzy wymaga zgody/).waitFor();
