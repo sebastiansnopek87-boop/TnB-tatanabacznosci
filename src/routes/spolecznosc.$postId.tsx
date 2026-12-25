@@ -33,7 +33,13 @@ function Thread() {
   const signedIn = !!uid;
   const write = useWriteAccess(uid);
   const post = useQuery({ queryKey: ["community-post", postId, uid], queryFn: () => getPost(postId, signedIn), enabled: ready });
-  const comments = useInfiniteQuery({ initialPageParam: 0, getNextPageParam: (last, pages) => last.length === 30 ? pages.length : undefined, queryKey: ["community-comments", postId, uid], queryFn: ({ pageParam }) => listComments(postId, signedIn, pageParam), enabled: ready && !!post.data });
+  const comments = useInfiniteQuery({
+    queryKey: ["community-comments", postId, uid],
+    queryFn: ({ pageParam }) => listComments(postId, signedIn, pageParam),
+    initialPageParam: 0,
+    enabled: ready && !!post.data,
+    getNextPageParam: (last, pages) => last.length === 30 ? pages.length : undefined,
+  });
   const [body, setBody] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
