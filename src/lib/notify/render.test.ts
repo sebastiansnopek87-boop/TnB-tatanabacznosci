@@ -40,7 +40,7 @@ describe("render", () => {
     expect(EVENTS.find((event) => event.key === "account_checkout_invite")?.integration).toBe("auth");
   });
   it("uses the active brand logo, readable button and privacy footer in HTML and text", () => {
-    const t = DEFAULT_TEMPLATES.account_welcome!;
+    const t = DEFAULT_TEMPLATES["account_welcome"]!;
     const out = render(t, sampleVars(), t.required);
     expect(out.ok).toBe(true);
     if (out.ok) {
