@@ -18,6 +18,21 @@ describe("Cyber_Folks SMTP provider contract", () => {
     expect(smtp).toContain("await transport(config).sendMail");
   });
 
+  it("verifies new SMTP credentials before writing to Vault and leaves the live configuration untouched on failure", () => {
+    const edge = read("tnb-notifications/index.ts");
+    const configure = edge.split('case "configureSmtp": {')[1]?.split('case "getTemplate": {')[0] ?? "";
+    expect(configure).toContain("await verifySmtpCandidate(config)");
+    expect(configure).toContain('db.rpc("tnb_smtp_set_config"');
+    expect(configure.indexOf("await verifySmtpCandidate(config)")).toBeLessThan(configure.indexOf('db.rpc("tnb_smtp_set_config"'));
+    expect(configure).toContain("Zachowano poprzednią konfigurację");
+    expect(configure).not.toContain("setSmtpRuntimeConfig(");
+    const candidate = read("_shared/smtp.ts").split("export async function verifySmtpCandidate")[1]?.split("function transport")[0] ?? "";
+    expect(candidate).toContain("createTransport(config)");
+    expect(candidate).toContain("await candidate.verify()");
+    expect(candidate).toContain("candidate.close()");
+    expect(candidate).not.toContain("setSmtpRuntimeConfig(");
+  });
+
   it("uses the shared SMTP transport in every transactional mail Edge Function", () => {
     const functions = [
       "tnb-notifications/index.ts",

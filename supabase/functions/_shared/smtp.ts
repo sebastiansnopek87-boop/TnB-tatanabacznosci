@@ -62,19 +62,33 @@ export function smtpConfig(): { configured: boolean; host: string | null; port: 
 let cachedTransport: ReturnType<typeof nodemailer.createTransport> | null = null;
 let cachedFingerprint = "";
 
+function createTransport(config: SmtpConfig) {
+  return nodemailer.createTransport({
+    host: config.host,
+    port: config.port,
+    secure: config.secure,
+    auth: { user: config.user, pass: config.password },
+    connectionTimeout: 12_000,
+    greetingTimeout: 12_000,
+    socketTimeout: 25_000,
+    tls: { minVersion: "TLSv1.2" },
+  });
+}
+
+// Verify an unsaved candidate independently of the live configuration/cache.
+export async function verifySmtpCandidate(config: SmtpConfig): Promise<void> {
+  const candidate = createTransport(config);
+  try {
+    await candidate.verify();
+  } finally {
+    candidate.close();
+  }
+}
+
 function transport(config: SmtpConfig) {
   const fingerprint = [config.host, config.port, config.secure, config.user, config.password].join("|");
   if (!cachedTransport || cachedFingerprint !== fingerprint) {
-    cachedTransport = nodemailer.createTransport({
-      host: config.host,
-      port: config.port,
-      secure: config.secure,
-      auth: { user: config.user, pass: config.password },
-      connectionTimeout: 12_000,
-      greetingTimeout: 12_000,
-      socketTimeout: 25_000,
-      tls: { minVersion: "TLSv1.2" },
-    });
+    cachedTransport = createTransport(config);
     cachedFingerprint = fingerprint;
   }
   return cachedTransport;

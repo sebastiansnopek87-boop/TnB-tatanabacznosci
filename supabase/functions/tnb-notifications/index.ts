@@ -3,7 +3,7 @@ import { corsHeaders as sdkCorsHeaders } from "npm:@supabase/supabase-js@2.117.2
 import { z } from "zod";
 import { DEFAULT_TEMPLATES, EVENTS, EVENT_MAP, sampleVars } from "./registry.ts";
 import { render, maskSensitive, stripSensitive, type Vars } from "./render.ts";
-import { sendSmtpMail, smtpConfig, smtpSender, verifySmtp, setSmtpRuntimeConfig, type SmtpConfig } from "../_shared/smtp.ts";
+import { sendSmtpMail, smtpConfig, smtpSender, verifySmtp, verifySmtpCandidate, setSmtpRuntimeConfig, type SmtpConfig } from "../_shared/smtp.ts";
 import { roleCheck } from "../_shared/role-check.ts";
 
 const CORS = new Headers({
@@ -292,10 +292,10 @@ Deno.serve(async (req: Request) => {
         const password = input.data.password || previous?.password || "";
         if (!password) throw new HttpError(400, "Wpisz hasło SMTP.");
         const config: SmtpConfig = { host: input.data.host, port: input.data.port, secure: input.data.secure, user: input.data.username, password };
+        // Do not write unverified credentials or replace the active transport.
+        try { await verifySmtpCandidate(config); } catch { throw new HttpError(409, "Połączenie SMTP nie przeszło weryfikacji. Zachowano poprzednią konfigurację. Sprawdź host, port, SSL/TLS, login i hasło."); }
         const { error: saveError } = await db.rpc("tnb_smtp_set_config", { p_config: { host: config.host, port: config.port, secure: config.secure, username: config.user, password: config.password, from: input.data.from } });
         if (saveError) throw new HttpError(500, "Nie udało się bezpiecznie zapisać ustawień SMTP.");
-        setSmtpRuntimeConfig(config, input.data.from);
-        try { await verifySmtp(); } catch { throw new HttpError(409, "Dane zapisano w Vault, ale połączenie SMTP nie przeszło weryfikacji. Sprawdź host, port, SSL/TLS, login i hasło."); }
         await logEvent(db, { type: "settings_update", actor: user.id, objectKind: "settings", objectId: "smtp_credentials" });
         return json({ ok: true, verified: true });
       }
