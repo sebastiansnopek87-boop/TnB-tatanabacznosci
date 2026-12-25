@@ -8,7 +8,7 @@ import { render, maskSensitive, stripSensitive, type Vars } from "./render.ts";
 import { checkoutFingerprint } from "../_shared/checkout-idempotency.ts";
 import { getOutboxFinishDecision } from "../_shared/delivery-outbox.ts";
 import { parseBearerToken } from "../_shared/cron-auth.ts";
-import { sendSmtpMail, smtpConfig } from "../_shared/smtp.ts";
+import { sendSmtpMail, smtpConfig, smtpSender, setSmtpRuntimeConfig } from "../_shared/smtp.ts";
 import { hasLibraryOrderAccess as hasAccess } from "./library-order-access.ts";
 import { resolveLibraryFilePath } from "../_shared/library-file-access.ts";
 import { createRefundAccessDecision } from "./refund-access-policy.ts";
@@ -126,6 +126,22 @@ async function providerRow(db: Db, id: ProviderId): Promise<ProviderRow | null> 
   return error ? null : data as ProviderRow | null;
 }
 
+async function loadSmtpRuntimeConfig(db: Db): Promise<void> {
+  const { data, error } = await db.rpc("tnb_smtp_get_config");
+  if (error || !data?.host || !data?.username || !data?.password || !data?.from) {
+    setSmtpRuntimeConfig(null);
+    return;
+  }
+  setSmtpRuntimeConfig({
+    host: String(data.host),
+    port: Number(data.port),
+    secure: data.secure === true || data.secure === "true",
+    user: String(data.username),
+    password: String(data.password),
+  }, String(data.from));
+}
+
+
 async function notificationContext(db: Db) {
   const [{ data: settings }, { data: platform }] = await Promise.all([
     db.from("email_settings").select("*").eq("id", 1).maybeSingle(),
@@ -143,15 +159,15 @@ async function notificationEnabled(db: Db, event: string, settings: Record<strin
 }
 async function dispatchOrderNotification(db: Db, orderId: string, event: string, suffix?: string) {
   try {
-    const { data: order } = await db.from("library_orders").select("id, order_number, buyer_email, buyer_name, amount, access_token, user_id, library_items(title)").eq("id", orderId).maybeSingle();
+    const { data: order } = await db.from("library_orders").select("id, order_number, buyer_email, buyer_name, amount, access_token, user_id, is_test, environment, library_items(title)").eq("id", orderId).maybeSingle();
     if (!order) return { status: "skipped" as const, reason: "order_not_found" };
     const { settings, platform } = await notificationContext(db);
     const smtp = smtpConfig();
-    const mode = settings?.delivery_mode === "live" && smtp.configured ? "live" : "test";
+    const mode = settings?.delivery_mode === "live" && smtp.configured && !order.is_test && order.environment !== "sandbox" ? "live" : "test";
     if (!(await notificationEnabled(db, event, settings))) return { status: "skipped" as const, reason: "notification_disabled" };
     const recipient = event === "order_admin_new" ? settings?.notification_recipient : order.buyer_email;
     if (typeof recipient !== "string" || !/^[^\s@<>"]+@[^\s@<>]+\.[a-z]{2,}$/i.test(recipient)) return { status: "skipped" as const, reason: "recipient_not_configured" };
-    const template = DEFAULT_TEMPLATES[event];
+    const template = await loadTemplate(db, event);
     if (!template) return { status: "failed" as const, reason: "template_not_found" };
     const item = order.library_items as unknown as { title: string } | null;
     const origin = siteOrigin();
@@ -187,7 +203,7 @@ async function dispatchOrderNotification(db: Db, orderId: string, event: string,
       return { status: "simulated" as const, id: inserted.id };
     }
     try {
-      const from = `${settings?.sender_name ?? "Tata Na Baczności"} <${settings?.sender_local_part ?? "kontakt"}@${settings?.sender_domain ?? "tatanabacznosci.pl"}>`;
+      const from = `${settings?.sender_name ?? "Tata Na Baczności"} <${smtpSender()}>`;
       const sent = await sendSmtpMail({ to: recipient, from, replyTo: settings?.reply_to ?? null, subject: rendered.subject, html: rendered.html, text: rendered.text });
       await db.from("email_notification_log").update({ status: "sent", mode: "live", attempts: 1, reason: null, provider_message_id: sent.messageId, updated_at: new Date().toISOString() }).eq("id", inserted.id);
       return { status: "sent" as const, id: inserted.id };
@@ -201,6 +217,75 @@ async function dispatchOrderNotification(db: Db, orderId: string, event: string,
     return { status: "failed" as const, reason: "internal_error" };
   }
 }
+async function loadTemplate(db: Db, key: string) {
+  const def = DEFAULT_TEMPLATES[key];
+  if (!def) return null;
+  const { data } = await db.from("email_templates").select("subject, html, text_body").eq("key", key).maybeSingle();
+  return { key, required: def.required, subject: data?.subject ?? def.subject, html: data?.html ?? def.html, text: data?.text_body ?? def.text, custom: !!data };
+}
+
+type DispatchResult = { status: "sent" | "simulated" | "skipped" | "failed" | "duplicate"; id?: string; reason?: string };
+async function dispatchAccountMail(db: Db, input: { event: string; to?: string | null; vars: Vars; idempotencyKey: string; relatedId?: string | null; forceTest?: boolean; test?: boolean }): Promise<DispatchResult> {
+  try {
+    const event = EVENT_MAP[input.event];
+    if (!event) return { status: "failed", reason: "unknown_event" };
+    const { settings, platform } = await notificationContext(db);
+    const base = { kind: input.event, related_id: input.relatedId ?? null, template_key: input.event, idempotency_key: input.idempotencyKey };
+    const smtp = smtpConfig();
+    const mode = input.forceTest || settings?.delivery_mode !== "live" || !smtp.configured ? "test" : "live";
+    const insert = async (row: Record<string, unknown>) => {
+      const { data, error } = await db.from("email_notification_log").insert({ ...base, mode, ...row }).select("id").single();
+      if (error) { if (error.code === "23505") return null; throw error; }
+      return data.id as string;
+    };
+    if (!input.test && !input.forceTest && !(await notificationEnabled(db, input.event, settings))) {
+      const id = await insert({ status: "skipped", reason: event.integration === "integrated" ? "notification_disabled" : "event_not_integrated", recipient: null });
+      return id ? { status: "skipped", id, reason: "notification_disabled" } : { status: "duplicate" };
+    }
+    const to = (event.recipient === "admin" && !input.test ? settings?.notification_recipient : input.to)?.trim() ?? "";
+    if (!/^[^\s@<>"]+@[^\s@<>]+\.[a-z]{2,}$/i.test(to)) {
+      const id = await insert({ status: "skipped", reason: "recipient_not_configured", recipient: to || null });
+      return id ? { status: "skipped", id, reason: "recipient_not_configured" } : { status: "duplicate" };
+    }
+    const template = await loadTemplate(db, input.event);
+    if (!template) return { status: "failed", reason: "template_not_found" };
+    const vars: Vars = { ...input.vars, nazwa_platformy: platform };
+    const payload = stripSensitive(input.vars);
+    const rendered = render(template, vars, template.required);
+    if (!rendered.ok) {
+      const id = await insert({ status: "failed", reason: "missing_variables:" + rendered.missing.join(","), recipient: to, payload, retryable: true });
+      return id ? { status: "failed", id, reason: "missing_variables" } : { status: "duplicate" };
+    }
+    const id = await insert({ status: "sending", recipient: to, payload, retryable: !rendered.usesSensitive });
+    if (!id) return { status: "duplicate" };
+    if (mode === "test") {
+      const safe = render(template, maskSensitive(vars), template.required);
+      await db.from("email_notification_log").update({
+        status: "simulated", reason: null, attempts: 1, mode: "test", updated_at: new Date().toISOString(),
+        rendered_subject: safe.ok ? safe.subject : null,
+        rendered_html: safe.ok ? safe.html : null,
+        rendered_text: safe.ok ? safe.text : null,
+      }).eq("id", id);
+      return { status: "simulated", id };
+    }
+    try {
+      const from = `${settings?.sender_name ?? "Tata Na Baczności"} <${smtpSender()}>`;
+      const sent = await sendSmtpMail({ to, from, replyTo: settings?.reply_to ?? null, subject: rendered.subject, html: rendered.html, text: rendered.text });
+      await db.from("email_notification_log").update({
+        status: "sent", reason: null, attempts: 1, mode: "live", provider_message_id: sent.messageId, updated_at: new Date().toISOString(),
+      }).eq("id", id);
+      return { status: "sent", id };
+    } catch (error) {
+      const reason = error instanceof Error ? error.message.slice(0, 300) : "smtp_delivery_failed";
+      await db.from("email_notification_log").update({ status: "failed", reason, attempts: 1, mode: "live", updated_at: new Date().toISOString() }).eq("id", id);
+      return { status: "failed", id, reason: "smtp_delivery_failed" };
+    }
+  } catch (error) {
+    console.error("notification dispatch failed", error instanceof Error ? error.message : error);
+    return { status: "failed", reason: "internal_error" };
+  }
+}
+
 async function notifyOrder(db: Db, orderId: string, event: string, key?: string) {
   return dispatchOrderNotification(db, orderId, event, key);
 }
@@ -321,6 +406,78 @@ async function processDeliveryOutbox(db: Db) {
   return counts;
 }
 
+async function processAccountMailOutbox(db: Db) {
+  const { data: jobs, error } = await db.rpc("claim_account_mail_outbox", { p_limit: 3 });
+  if (error) throw new HttpError(500, "Nie udało się pobrać kolejki poczty kont.");
+  for (const job of jobs ?? []) {
+    const event = String(job.event_key);
+    const subjectId = String(job.subject_id);
+    const jobId = String(job.id);
+    const key = event + "-" + jobId;
+    let status: "sent" | "simulated" | "skipped" | "needs_review" = "needs_review";
+    let reason: string | null = null;
+    try {
+      if (event === "account_checkout_invite") {
+        const { data: order, error: orderError } = await db.from("library_orders")
+          .select("id,buyer_email,buyer_name,user_id,checkout_create_account,checkout_state,is_test,environment")
+          .eq("id", subjectId).maybeSingle();
+        if (orderError) throw new Error("order_lookup_failed");
+        if (!order || order.user_id || !order.checkout_create_account || order.checkout_state !== "ready" || order.is_test || order.environment === "sandbox") {
+          status = "skipped";
+        } else {
+          // Auth owns the secure token. Do not assign access or confirm an address from order data.
+          const { data: log, error: logError } = await db.from("email_notification_log").insert({
+            kind: event, template_key: event, related_id: order.id, recipient: order.buyer_email,
+            idempotency_key: key, mode: "live", status: "sending", retryable: false,
+          }).select("id").single();
+          if (logError || !log) throw new Error("invite_log_insert_failed");
+          const parts = String(order.buyer_name ?? "").trim().split(/\s+/);
+          const { error: inviteError } = await db.auth.admin.inviteUserByEmail(order.buyer_email, {
+            redirectTo: siteOrigin() + "/reset-password",
+            data: { first_name: parts[0] ?? "", last_name: parts.slice(1).join(" "), full_name: order.buyer_name },
+          });
+          const existingAccount = inviteError?.code === "email_exists" || inviteError?.code === "user_already_exists";
+          status = !inviteError ? "sent" : existingAccount ? "skipped" : "needs_review";
+          reason = inviteError ? (existingAccount ? "existing_account" : "auth_invite_failed") : null;
+          const { error: updateError } = await db.from("email_notification_log").update({
+            status: status === "needs_review" ? "failed" : status, reason, attempts: 1, updated_at: new Date().toISOString(),
+          }).eq("id", log.id);
+          if (updateError) throw new Error("invite_log_update_failed");
+        }
+      } else {
+        const { data, error: userError } = await db.auth.admin.getUserById(subjectId);
+        if (userError && userError.status !== 404) throw new Error("user_lookup_failed");
+        const user = data?.user;
+        let allowed = !!user?.email && !!user.email_confirmed_at;
+        if (allowed && event === "account_comments_approved") {
+          const { data: approval, error: approvalError } = await db.from("article_comment_approvals")
+            .select("user_id").eq("user_id", subjectId).eq("approved_at", String(job.event_ref)).maybeSingle();
+          if (approvalError) throw new Error("approval_lookup_failed");
+          allowed = !!approval;
+        }
+        if (!allowed || !user?.email) status = "skipped";
+        else {
+          const result = await dispatchAccountMail(db, {
+            event, to: user.email, relatedId: subjectId, idempotencyKey: key,
+            vars: { imie: String(user.user_metadata?.first_name || "Użytkowniku"), email: user.email,
+              link_do_logowania: siteOrigin() + "/auth", link_do_panelu: siteOrigin() + "/admin" },
+          });
+          status = result.status === "sent" || result.status === "simulated" || result.status === "skipped" ? result.status : "needs_review";
+          reason = result.reason ?? null;
+        }
+      }
+    } catch (error) {
+      status = "needs_review";
+      reason = error instanceof Error ? error.message.slice(0, 100) : "worker_error";
+    }
+    const { error: finishError } = await db.from("account_mail_outbox")
+      .update({ status, last_error: reason, completed_at: new Date().toISOString() })
+      .eq("id", jobId).eq("status", "processing");
+    if (finishError) console.error("account mail completion failed", finishError.code);
+  }
+  return jobs?.length ?? 0;
+}
+
 async function markPaid(db: Db, orderId: string, actor: string) {
   const now = new Date().toISOString();
   const { data } = await db.from("library_orders").update({
@@ -402,6 +559,7 @@ const actionSchema = z.discriminatedUnion("action", [
     method: z.enum(["bank_transfer", ...PROVIDERS], { errorMap: () => ({ message: "Wybierz dostępną metodę płatności." }) }),
     consent: z.literal(true, { errorMap: () => ({ message: "Zaakceptuj wymagane zgody." }) }),
     idempotencyKey: z.string().uuid().optional(),
+    createAccount: z.boolean().default(false),
   }) }),
   z.object({ action: z.literal("getPurchasedMaterial"), data: z.object({ token: z.string().uuid(), file: z.boolean().default(false) }) }),
   z.object({ action: z.literal("recoverAccess"), data: z.object({
@@ -449,6 +607,7 @@ async function createLibraryOrder(db: Db, req: Request, data: z.infer<typeof act
     return { error: "Ten materiał nie jest obecnie dostępny do zakupu." };
   }
   const user = await getUser(db, req);
+  const createAccount = !user && input.createAccount;
   const online = input.method !== "bank_transfer";
   if (!online) return { error: "Płatność przelewem bankowym jest obecnie niedostępna." };
   if (!PAYMENT_OPERATIONS_ENABLED) return { error: "Płatności online zostaną uruchomione po wdrożeniu aplikacji na produkcję i skonfigurowaniu operatora." };
@@ -456,12 +615,13 @@ async function createLibraryOrder(db: Db, req: Request, data: z.infer<typeof act
   if (!provider?.enabled || !configStatus(provider).configured) return { error: "Ta metoda płatności jest obecnie niedostępna." };
   const fingerprint = await checkoutFingerprint({
     itemId: item.id, method: input.method as ProviderId, email: input.email, name: input.name,
-    phone: input.phone || "", amount: item.price_amount, currency: item.currency || "PLN", userId: user?.id ?? null,
+    phone: input.phone || "", amount: item.price_amount, currency: item.currency || "PLN", userId: user?.id ?? null, createAccount,
   });
   const { data: order, error } = await db.from("library_orders").insert({
     item_id: item.id, user_id: user?.id ?? null, buyer_email: input.email, buyer_name: input.name, buyer_phone: input.phone || null,
     amount: item.price_amount, currency: item.currency || "PLN", status: "pending", provider: input.method, payment_method: "online",
-    environment: provider.environment, consent_text: CONSENT, checkout_idempotency_key: idempotencyKey,
+    environment: provider.environment, is_test: provider.environment === "sandbox", consent_text: CONSENT, checkout_idempotency_key: idempotencyKey,
+    checkout_create_account: createAccount,
     checkout_request_fingerprint: fingerprint, checkout_state: "creating",
   }).select("id, access_token, order_number").single();
   if (error?.code === "23505") {
@@ -484,8 +644,6 @@ async function createLibraryOrder(db: Db, req: Request, data: z.infer<typeof act
     return { error: "Nie udało się złożyć zamówienia. Spróbuj ponownie." };
   }
   await logOrderEvent(db, order.id, "created", "Zamówienie złożone " + (user ? "na koncie" : "bez konta") + ", metoda: " + PROVIDER_LABEL[input.method] + (provider.environment === "sandbox" ? " (test)" : "") + ".");
-  await notifyOrder(db, order.id, "order_created");
-  await notifyOrder(db, order.id, "order_admin_new");
   const baseUrl = (Deno.env.get("SUPABASE_URL") || "").replace(/\/+$/, "");
   const origin = siteOrigin();
   const customerIp = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
@@ -557,11 +715,12 @@ async function recoverAccess(db: Db, data: { email: string; number: string }) {
 }
 
 async function listMyPurchases(db: Db, userId: string, email: string | null) {
-  let query = db.from("library_orders").select("id, status, paid_at, amount, access_token, access_revoked_at, library_items(title, slug)")
-    .not("paid_at", "is", null).is("access_revoked_at", null).in("status", ["paid", "refund_pending", "refunded"]);
-  query = email ? query.or("user_id.eq." + userId + ",buyer_email.eq." + email) : query.eq("user_id", userId);
-  const { data, error } = await query.order("paid_at", { ascending: false });
-  if (error) throw new HttpError(500, "Nie udało się pobrać zakupów.");
+  const base = () => db.from("library_orders").select("id, status, paid_at, amount, access_token, access_revoked_at, library_items(title, slug)")
+    .not("paid_at", "is", null).is("access_revoked_at", null).eq("is_test", false).neq("environment", "sandbox").in("status", ["paid", "refund_pending", "refunded"]);
+  const owned = await base().eq("user_id", userId);
+  const guest = email ? await base().is("user_id", null).eq("buyer_email", email) : null;
+  if (owned.error || guest?.error) throw new HttpError(500, "Nie udało się pobrać zakupów.");
+  const data = [...(owned.data ?? []), ...(guest?.data ?? [])].sort((a,b) => String(b.paid_at).localeCompare(String(a.paid_at)));
   return (data ?? []).map((order) => {
     const item = oneRelation(order.library_items);
     return {
@@ -667,8 +826,12 @@ Deno.serve(async (req: Request) => {
     const input = parsed.data;
     if (input.action === "processDeliveryOutbox") {
       await requireCron(db, req);
-      return json(await processDeliveryOutbox(db));
+      await loadSmtpRuntimeConfig(db);
+      const delivery = await processDeliveryOutbox(db);
+      const accountJobs = await processAccountMailOutbox(db);
+      return json({ ...delivery, accountJobs });
     }
+    await loadSmtpRuntimeConfig(db);
     switch (input.action) {
       case "getCheckoutOptions": return json(await getCheckoutOptions(db));
       case "createLibraryOrder": return json(await createLibraryOrder(db, req, input));
@@ -676,7 +839,7 @@ Deno.serve(async (req: Request) => {
       case "recoverAccess": return json(await recoverAccess(db, input.data));
       case "listMyPurchases": {
         const user = await requireSignedIn(db, req);
-        return json(await listMyPurchases(db, user.id, user.email?.toLowerCase() ?? null));
+        return json(await listMyPurchases(db, user.id, user.email_confirmed_at ? user.email?.toLowerCase() ?? null : null));
       }
       case "adminListOrders": {
         await requireAdmin(db, req);

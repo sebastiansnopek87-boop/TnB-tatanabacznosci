@@ -25,6 +25,7 @@ export function BuyPanel({ slug, title, price }: { slug: string; title: string; 
   const [phone, setPhone] = useState("");
   const [method, setMethod] = useState<PaymentMethodId | null>(null);
   const [consent, setConsent] = useState(false);
+  const [createAccount, setCreateAccount] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const checkoutKey = useRef<string | null>(null);
@@ -79,7 +80,7 @@ export function BuyPanel({ slug, title, price }: { slug: string; title: string; 
     setErr(null); setBusy(true);
     try {
       const idempotencyKey = getCheckoutKey();
-      const r = await createLibraryOrder({ data: { slug, name, email, phone, method: method!, consent: true, idempotencyKey } });
+      const r = await createLibraryOrder({ data: { slug, name, email, phone, method: method!, consent: true, idempotencyKey, createAccount: !user && createAccount } });
       if ("error" in r) throw new Error(r.error);
       // Keep the key for this tab until it closes. If the buyer returns from the
       // payment provider or reloads the page, the server replays the same order
@@ -99,6 +100,7 @@ export function BuyPanel({ slug, title, price }: { slug: string; title: string; 
         <div className="border border-border/60 bg-card p-4 text-sm">
           {row("Materiał", title)}{row("Imię i nazwisko", name)}{row("E-mail", email.trim())}{row("Telefon", phone.trim() || "—")}
           {row("Metoda płatności", label)}
+          {!user && row("Konto TNB", createAccount ? "Utwórz konto – link aktywacyjny e-mailem" : "Zakup bez konta")}
           {row("Dostarczenie", "PDF na e-mail po potwierdzeniu płatności")}
           <div className="mt-3 flex justify-between font-semibold"><span>Do zapłaty (brutto)</span><span className="text-gold">{fmtPrice(price)}</span></div>
         </div>
@@ -156,6 +158,10 @@ export function BuyPanel({ slug, title, price }: { slug: string; title: string; 
         <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5 accent-[var(--color-gold)]" />
         <span>Przeczytałem/am i akceptuję <Link to="/regulamin" className="text-gold underline">Regulamin</Link> oraz <Link to="/polityka-prywatnosci" className="text-gold underline">Politykę prywatności</Link>. Wyrażam zgodę na przetwarzanie moich danych w celu realizacji zamówienia i dostarczenia materiału. *</span>
       </label>
+      {!user && <label className="flex items-start gap-3 border border-border/60 bg-card p-3 text-sm text-foreground/85">
+        <input type="checkbox" checked={createAccount} onChange={(e) => setCreateAccount(e.target.checked)} className="mt-1 accent-[var(--color-gold)]" />
+        <span><span className="block font-medium">Załóż moje konto TNB</span><span className="block text-xs text-muted-foreground">Użyjemy danych z zamówienia do utworzenia konta. Link do potwierdzenia adresu i ustawienia hasła wyślemy e-mailem. Możesz od razu przejść do płatności. Jeśli masz już konto, zakupy będą dostępne po zalogowaniu na potwierdzony adres e-mail.</span></span>
+      </label>}
       <p className="text-xs text-muted-foreground">Konto nie jest wymagane. {user ? "Zakup zostanie przypisany do Twojego konta." : "Jeśli później założysz konto na ten sam adres e-mail, zakup pojawi się w Moim TNB."}</p>
       {err && <p role="alert" className="text-sm text-destructive">{err}</p>}
       <div className="flex flex-wrap gap-3">
