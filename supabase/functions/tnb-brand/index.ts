@@ -2,7 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { corsHeaders as supabaseCorsHeaders } from "npm:@supabase/supabase-js@2.117.2/cors";
 
-type Context = { supabase: any; supabaseAdmin: any; userId: string };
+type Context = { supabase: ReturnType<typeof createAdminClient>; supabaseAdmin: ReturnType<typeof createAdminClient>; userId: string };
 
 class ApiError extends Error {
   constructor(message: string, readonly status: number, readonly code: string) {
