@@ -31,6 +31,12 @@ describe("render", () => {
       if (r.ok) expect(r.html + r.text + r.subject).not.toMatch(/\{\{/);
     }
   });
+  it("exposes activation and administrator approval as integrated events", () => {
+    for (const key of ["account_welcome", "account_admin_new", "account_comments_approved"]) {
+      expect(EVENTS.find((event) => event.key === key)?.integration).toBe("integrated");
+    }
+    expect(EVENTS.find((event) => event.key === "account_checkout_invite")?.integration).toBe("auth");
+  });
   it("masks and strips sensitive links", () => {
     expect(maskSensitive({ link_do_potwierdzenia: "https://x/t?token=1" })["link_do_potwierdzenia"]).not.toContain("token");
     expect(stripSensitive({ link_do_spotkania: "https://x", imie: "Jan" })).toEqual({ imie: "Jan" });

@@ -7,6 +7,7 @@ export type CheckoutFingerprintInput = {
   amount: number;
   currency: string;
   userId: string | null;
+  createAccount?: boolean;
 };
 
 export async function checkoutFingerprint(input: CheckoutFingerprintInput): Promise<string> {
@@ -19,6 +20,7 @@ export async function checkoutFingerprint(input: CheckoutFingerprintInput): Prom
     amount: input.amount,
     currency: input.currency,
     userId: input.userId,
+    ...(input.createAccount ? { createAccount: true } : {}),
   });
   const bytes = new TextEncoder().encode(canonical);
   const digest = await crypto.subtle.digest("SHA-256", bytes);

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { checkoutFingerprint } from "../../supabase/functions/_shared/checkout-idempotency";
 import { clearCheckoutKey, getOrCreateCheckoutKey, shouldClearCheckoutKey, type CheckoutKeyStorage } from "./checkout-idempotency";
 
 function createMemoryStorage(): CheckoutKeyStorage {
@@ -48,5 +49,15 @@ describe("checkout key lifecycle", () => {
   it("keeps a key while payment is pending or needs manual review", () => {
     expect(shouldClearCheckoutKey("pending")).toBe(false);
     expect(shouldClearCheckoutKey("needs_review")).toBe(false);
+  });
+});
+
+describe("checkout account opt-in fingerprint", () => {
+  const request = { itemId: "test-item", method: "p24" as const, email: " buyer@example.com ", name: "Jan Kowalski", phone: "", amount: 4900, currency: "PLN", userId: null };
+  it("keeps backward compatibility for guest purchases", async () => {
+    expect(await checkoutFingerprint(request)).toBe(await checkoutFingerprint({ ...request, createAccount: false }));
+  });
+  it("binds consent to the same payment attempt", async () => {
+    expect(await checkoutFingerprint({ ...request, createAccount: true })).not.toBe(await checkoutFingerprint(request));
   });
 });
