@@ -74,7 +74,7 @@ export function Poll({uid,id,allowed}:{uid:string;id:string;allowed:boolean}) {
   if(!poll) return null;
   return <section className="my-5 border-l-2 border-gold pl-4" aria-label="Ankieta">
     <h2 className="text-xl break-words">{poll.question}</h2>
-    <p className="my-2 text-sm">Tak · {poll.yes_count}　Nie · {poll.no_count}</p>
+    <p className="my-2 text-sm">Tak · {poll.yes_count} | Nie · {poll.no_count}</p>
     {poll.mine!==null ? <p>Twój głos — {poll.mine?"Tak":"Nie"}</p> : allowed ?
       <div className="flex gap-2">{[true,false].map(answer=><Button variant="outline" key={String(answer)} disabled={vote.isPending} onClick={()=>vote.mutate(answer)}>{answer?"Tak":"Nie"}</Button>)}</div>
       : <p>Głosowanie wymaga uprawnień do publikacji.</p>}
