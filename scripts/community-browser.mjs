@@ -71,6 +71,14 @@ try {
   await user.getByRole("button",{name:"Zapisane",exact:true}).click();
   await user.getByRole("region",{name:"Twoje rozmowy"}).getByRole("link").first().click();
   await user.locator("#new-comment").waitFor();
+  await user.getByRole("button",{name:/Powiadomienia, nieprzeczytane/}).click();
+  const pref=user.getByLabel("E-mailem o nowych komentarzach");
+  await pref.waitFor();
+  assert.equal(await pref.isChecked(),false);
+  await pref.check();
+  await user.getByText("Zapisano ustawienia powiadomień.").first().waitFor();
+  await pref.uncheck();
+  await user.keyboard.press("Escape");
   await approve(false);
   await user.reload();
   await user.getByText(/Publikowanie wpisów i komentarzy wymaga zgody/).waitFor();

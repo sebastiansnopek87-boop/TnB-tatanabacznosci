@@ -1,3 +1,4 @@
+import { Inbox } from "@/components/community/Inbox";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ArrowUpRight, Menu, Search, UserRound, X } from "lucide-react";
@@ -126,6 +127,7 @@ export function SiteHeader() {
             </Link>
           </>)}
           {auth.status === "signed-in" && (<>
+            {auth.user && <Inbox key={auth.user.id} uid={auth.user.id} />}
             <Button variant="ghost" type="button" onClick={signOut} className={`hidden h-auto rounded-none whitespace-nowrap px-6 py-3 text-foreground lg:block ${outline}`}>Wyloguj</Button>
             <Link to="/moje-tnb" aria-label="Moje TNB" className="flex items-center gap-2 whitespace-nowrap text-gold">
               <UserAvatar own name={auth.user?.user_metadata?.['first_name'] ?? ""} className="size-9" />
