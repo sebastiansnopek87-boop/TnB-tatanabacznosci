@@ -6,6 +6,7 @@ on:
       - "supabase/config.toml"
       - "supabase/migrations/**"
       - "supabase/tests/**"
+      - "scripts/community-browser.mjs"
       - "scripts/catalog-snapshot.sql"
       - ".github/workflows/supabase-migrations.yml"
   push:
@@ -17,6 +18,7 @@ on:
       - "supabase/config.toml"
       - "supabase/migrations/**"
       - "supabase/tests/**"
+      - "scripts/community-browser.mjs"
       - "scripts/catalog-snapshot.sql"
       - ".github/workflows/supabase-migrations.yml"
   workflow_dispatch:
@@ -31,7 +33,7 @@ concurrency:
 jobs:
   replay:
     name: Replay migrations on isolated local Supabase
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - name: Checkout
@@ -85,3 +87,19 @@ jobs:
           path: catalog-ci.txt
           if-no-files-found: error
           retention-days: 14
+
+      - uses: oven-sh/setup-bun@v2
+      - name: Test member and admin in Chromium against local Supabase
+        run: |
+          set -euo pipefail
+          bun install --frozen-lockfile
+          npm install --prefix "$RUNNER_TEMP/qa" --no-save --package-lock=false playwright@1.56.1
+          "$RUNNER_TEMP/qa/node_modules/.bin/playwright" install chromium
+          export VITE_SUPABASE_URL=http://127.0.0.1:54321
+          export VITE_SUPABASE_PUBLISHABLE_KEY="$(supabase status -o json | jq -er .ANON_KEY)"
+          bun run build
+          bun run preview --host 127.0.0.1 --port 4173 --strictPort &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          curl --retry 15 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:4173/ >/dev/null
+          LOCAL_ROLE_KEY="$(supabase status -o json | jq -er .SERVICE_ROLE_KEY)" PLAYWRIGHT_MODULE="$RUNNER_TEMP/qa/node_modules/playwright/index.mjs" node scripts/community-browser.mjs
