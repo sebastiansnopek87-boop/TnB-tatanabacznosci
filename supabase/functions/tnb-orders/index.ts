@@ -460,7 +460,7 @@ async function processAccountMailOutbox(db: Db) {
           const result = await dispatchAccountMail(db, {
             event, to: user.email, relatedId: subjectId, idempotencyKey: key,
             vars: { imie: String(user.user_metadata?.first_name || "Użytkowniku"), email: user.email,
-              link_do_logowania: siteOrigin() + "/auth", link_do_panelu: siteOrigin() + "/admin" },
+              link_do_logowania: siteOrigin() + (event === "account_comments_approved" ? "/moje-tnb" : "/auth"), link_do_panelu: siteOrigin() + "/admin" },
           });
           status = result.status === "sent" || result.status === "simulated" || result.status === "skipped" ? result.status : "needs_review";
           reason = result.reason ?? null;
@@ -831,7 +831,9 @@ Deno.serve(async (req: Request) => {
       const accountJobs = await processAccountMailOutbox(db);
       return json({ ...delivery, accountJobs });
     }
-    await loadSmtpRuntimeConfig(db);
+    if (input.action === "recoverAccess" || input.action === "adminResendDelivery" || input.action === "adminSetOrderStatus") {
+      await loadSmtpRuntimeConfig(db);
+    }
     switch (input.action) {
       case "getCheckoutOptions": return json(await getCheckoutOptions(db));
       case "createLibraryOrder": return json(await createLibraryOrder(db, req, input));
