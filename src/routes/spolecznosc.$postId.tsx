@@ -1,3 +1,6 @@
+import { supabase } from "@/integrations/supabase/client";
+import { ReportButton } from "@/components/community/PostCard";
+import { Person } from "@/components/community/Social";
 import { ThreadActions, Poll } from "@/components/community/DiscussionTools";
 import { useWriteAccess } from "@/components/community/WriteAccess";
 import { UserAvatar } from "@/components/account/UserAvatar";
@@ -123,7 +126,7 @@ function CommentItem({ c, uid, onChanged, canEdit, onReply }: { onReply: (mentio
     <div className="flex gap-3 border-l border-gold/30 pl-4">
       <UserAvatar name={c.author_name} kind="comment" id={c.id} />
       <div className="min-w-0 flex-1">
-        <p className="text-sm"><span className="font-medium text-foreground">{c.author_name}</span>
+        <p className="text-sm"><span className="font-medium text-foreground">{uid && c.author_id && uid!==c.author_id?<Person uid={uid} peer={c.author_id} name={c.author_name}/>:c.author_name}</span>
           <span className="ml-2 text-xs text-muted-foreground">{fmtWhen(c.created_at)}{c.updated_at !== c.created_at && " · edytowano"}</span></p>
         {c.parent && <blockquote className="my-2 border-l border-gold/40 pl-3 text-sm text-muted-foreground break-words">W odpowiedzi do {c.parent.author_name} · {c.parent.body.slice(0,140)}</blockquote>}
         {editing && canEdit ? (
@@ -136,6 +139,11 @@ function CommentItem({ c, uid, onChanged, canEdit, onReply }: { onReply: (mentio
           </div>
         ) : <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground/90">{c.body}</p>}
         {canEdit && !editing && <><Button size="sm" variant="ghost" onClick={()=>onReply(false)}>Odpowiedz</Button><Button size="sm" variant="ghost" onClick={()=>onReply(true)}>@ Oznacz</Button></>}
+        {uid && uid!==c.author_id && <ReportButton postId={c.post_id} reportComment={async reason=>{
+          if(reason.trim().length<3)throw new Error("Podaj powód zgłoszenia (minimum 3 znaki).");
+          const {error}=await supabase.rpc("social_moderate",{op:"report",args:{id:c.id,reason}});
+          if(error)throw new Error("Nie udało się zgłosić komentarza.");
+        }}/>}
         {!!uid && uid === c.author_id && (!editing || !canEdit) && (
           <div className="mt-1 flex gap-1">
             {canEdit && <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>Edytuj</Button>}

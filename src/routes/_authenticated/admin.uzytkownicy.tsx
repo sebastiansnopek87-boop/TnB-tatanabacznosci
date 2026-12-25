@@ -112,7 +112,7 @@ function UserDetail({ id }: { id: string }) {
             );
           })}
         </ul>
-        <p className="mt-2 text-xs text-muted-foreground">Moderator, Redaktor i Obsługa użytkowników są na razie tylko oznaczeniem — dostęp do panelu daje rola Administrator.</p>
+        <p className="mt-2 text-xs text-muted-foreground">Moderator obsługuje zgłoszenia w zakładce Społeczność → Centrum moderacji. Dostęp do panelu administracyjnego wymaga roli Administrator.</p>
       </div>
       <AlertDialog open={!!confirm} onOpenChange={(o) => !o && setConfirm(null)}>
         <AlertDialogContent>

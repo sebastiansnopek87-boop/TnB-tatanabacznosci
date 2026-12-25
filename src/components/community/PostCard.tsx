@@ -1,3 +1,4 @@
+import { Person } from "@/components/community/Social";
 import { UserAvatar } from "@/components/account/UserAvatar";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
@@ -23,21 +24,21 @@ export function SectorSelect({ value, onChange, id }: { value: Sector; onChange:
   );
 }
 
-function ReportButton({ postId }: { postId: string }) {
+export function ReportButton({ postId, reportComment }: { postId: string; reportComment?: (reason:string)=>Promise<void> }) {
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   async function send() {
     setBusy(true);
-    try { await reportPost(postId, reason); toast.success("Dziękujemy. Zgłoszenie trafiło do moderatora."); setOpen(false); setReason(""); }
+    try { if(reportComment) await reportComment(reason); else await reportPost(postId, reason); toast.success("Dziękujemy. Zgłoszenie trafiło do moderatora."); setOpen(false); setReason(""); }
     catch (e) { toast.error(e instanceof Error ? e.message : "Wystąpił błąd."); }
     finally { setBusy(false); }
   }
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild><Button variant="ghost" size="sm" className="text-muted-foreground"><Flag className="mr-1.5 h-4 w-4" /> Zgłoś</Button></DialogTrigger>
+      <DialogTrigger asChild><Button variant="ghost" size="sm" className="text-muted-foreground"><Flag className="mr-1.5 h-4 w-4" /> {reportComment?"Zgłoś komentarz":"Zgłoś"}</Button></DialogTrigger>
       <DialogContent>
-        <DialogHeader><DialogTitle>Zgłoś wpis</DialogTitle><DialogDescription>Napisz, dlaczego ten wpis narusza zasady społeczności. Zgłoszenie zobaczy tylko moderator.</DialogDescription></DialogHeader>
+        <DialogHeader><DialogTitle>{reportComment?'Zgłoś komentarz':'Zgłoś wpis'}</DialogTitle><DialogDescription>Napisz, dlaczego ta treść narusza zasady społeczności. Zgłoszenie trafi do zespołu moderacji.</DialogDescription></DialogHeader>
         <Textarea rows={4} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} aria-label="Powód zgłoszenia" />
         <DialogFooter><Button variant="ghost" onClick={() => setOpen(false)}>Anuluj</Button><Button disabled={busy} onClick={send}>{busy ? "Wysyłanie…" : "Wyślij zgłoszenie"}</Button></DialogFooter>
       </DialogContent>
@@ -118,7 +119,7 @@ export function PostCard({ canEdit, post, uid, full, onChanged, onDeleted }: {
         <UserAvatar name={post.author_name} kind="post" id={post.id} />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <p className="truncate font-medium text-foreground">{post.author_name}</p>
+            <p className="truncate font-medium text-foreground">{uid && post.author_id && uid!==post.author_id?<Person uid={uid} peer={post.author_id} name={post.author_name}/>:post.author_name}</p>
             <span className="border border-gold/40 px-2 py-0.5 text-[0.65rem] uppercase tracking-[0.15em] text-gold">{SECTORS[post.sector] ?? SECTORS.ogolne}</span>
           </div>
           <p className="text-xs text-muted-foreground">
