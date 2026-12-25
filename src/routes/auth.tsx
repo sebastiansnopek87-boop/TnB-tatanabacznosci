@@ -27,7 +27,7 @@ export const Route = createFileRoute("/auth")({
   validateSearch: (s: Record<string, unknown>): { tryb?: "rejestracja"; powrot?: string; admin?: boolean } => ({
     ...(s["tryb"] === "rejestracja" ? { tryb: "rejestracja" as const } : {}),
     ...(typeof s["powrot"] === "string" && safeReturn(s["powrot"]) ? { powrot: s["powrot"] } : {}),
-    ...(s["admin"] === true || s["admin"] === "1" ? { admin: true } : {}),
+    ...(s["admin"] === true || s["admin"] === 1 || s["admin"] === "1" ? { admin: true } : {}),
   }),
   component: AuthPage,
 });
