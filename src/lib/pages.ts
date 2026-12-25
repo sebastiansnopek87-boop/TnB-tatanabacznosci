@@ -127,7 +127,17 @@ export function normalizePublicPage(raw: unknown): PublicPage | null {
   };
 }
 
+// These editorial illustrations are shipped with the SPA, not stored in the private page-images bucket.
+// Scope the fixed, public assets to the existing O TNB page and exact filenames; uploads still use Storage.
+const aboutPageId = "bf449c3d-b94d-4eb5-8676-de05f7a6f00f";
+const aboutImages = new Set(["otnb-hero-v2.webp", "otnb-why-v2.webp", "otnb-closing-v2.webp"]);
+
+export const bundledPageImageUrl = (pageId: string, file: string): string | undefined =>
+  pageId === aboutPageId && aboutImages.has(file) ? "/otnb/" + file : undefined;
+
 export const pageImageUrl = (pageId: string, file: string) => {
+  const local = bundledPageImageUrl(pageId, file);
+  if (local) return local;
   const base = getSupabaseBaseUrl();
   return base + "/functions/v1/tnb-pages?image=" + encodeURIComponent(pageId + "/" + file);
 };

@@ -12,6 +12,8 @@ import {
   adminSetPageStatus, adminStartHomeDraft, getPublicPage,
 } from "./api/pages";
 
+import { bundledPageImageUrl, pageImageUrl } from "./pages";
+
 const id = "00000000-0000-4000-8000-000000000002";
 const versionId = "00000000-0000-4000-8000-000000000003";
 const draft = {} as never;
@@ -62,6 +64,27 @@ describe("pages SPA contract", () => {
         headers: { Authorization: "Bearer admin-token" },
       });
     }
+  });
+
+  it("serves bundled O TNB images in public and admin views without querying Storage for them", async () => {
+    const aboutId = "bf449c3d-b94d-4eb5-8676-de05f7a6f00f";
+    const file = "otnb-hero-v2.webp";
+    expect(pageImageUrl(aboutId, file)).toBe("/otnb/" + file);
+    expect(bundledPageImageUrl(id, file)).toBeUndefined();
+    expect(bundledPageImageUrl(aboutId, "../" + file)).toBeUndefined();
+    for (const name of [file, "otnb-why-v2.webp", "otnb-closing-v2.webp"]) {
+      expect(existsSync(new URL("../../public/otnb/" + name, import.meta.url))).toBe(true);
+    }
+    invoke.mockResolvedValueOnce({ data: { "upload.webp": "signed-url" }, error: null });
+    await expect(adminPageImageUrls({ data: { id: aboutId, names: [file, "upload.webp"] } })).resolves.toEqual({
+      [file]: "/otnb/" + file, "upload.webp": "signed-url",
+    });
+    expect(invoke).toHaveBeenCalledWith("tnb-pages", {
+      body: { action: "adminPageImageUrls", data: { id: aboutId, names: ["upload.webp"] } },
+      headers: { Authorization: "Bearer admin-token" },
+    });
+    getSession.mockResolvedValueOnce({ data: { session: null }, error: null });
+    await expect(adminPageImageUrls({ data: { id: aboutId, names: [file] } })).rejects.toThrow("Sesja wygasła");
   });
 
   it("keeps public reads anonymous and blocks admin actions without a session", async () => {

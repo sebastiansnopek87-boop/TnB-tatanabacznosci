@@ -1,5 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
-import { normalizePublicPage, type PageDraft, type PageSection, type PageVersion, type PublicPage } from "@/lib/pages";
+import { bundledPageImageUrl, normalizePublicPage, type PageDraft, type PageSection, type PageVersion, type PublicPage } from "@/lib/pages";
 
 export type PageListItem = {
   id: string;
@@ -98,8 +98,17 @@ export function adminCreatePageUpload({ data }: { data: { id: string; type: stri
   return invokePages({ action: "adminCreatePageUpload", data });
 }
 
-export function adminPageImageUrls({ data }: { data: { id: string; names: string[] } }): Promise<Record<string, string>> {
-  return invokePages({ action: "adminPageImageUrls", data });
+export async function adminPageImageUrls({ data }: { data: { id: string; names: string[] } }): Promise<Record<string, string>> {
+  const bundled: Record<string, string> = {};
+  const names = data.names.filter((name) => {
+    const url = bundledPageImageUrl(data.id, name);
+    if (!url) return true;
+    bundled[name] = url;
+    return false;
+  });
+  // Keep the admin permission check even when every image is bundled.
+  const stored = await invokePages<Record<string, string>>({ action: "adminPageImageUrls", data: { id: data.id, names } });
+  return { ...stored, ...bundled };
 }
 
 export function adminSaveDraft({ data }: { data: { id: string; draft: PageDraft; version?: boolean } }): Promise<{ savedAt: string }> {
