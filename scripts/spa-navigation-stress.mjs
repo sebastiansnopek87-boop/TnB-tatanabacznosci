@@ -12,6 +12,17 @@ const browser = await chromium.launch({ headless: true });
 try {
   for (const width of [1365, 390]) {
     const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
+    // The local build stress test intentionally exercises the open-site state, regardless
+    // of the current production maintenance flag. Only the read response in this local
+    // browser is overridden; no database or application settings are changed.
+    const local = ["127.0.0.1","localhost"].includes(new URL(base).hostname);
+    if (local) await page.route("**/rest/v1/platform_settings?*", async route => {
+      const response=await route.fetch();
+      if(!response.ok()) return route.fulfill({response});
+      const data=await response.json();
+      const open = value => ({...value,maintenance_enabled:false,notice_enabled:false});
+      await route.fulfill({response,json:Array.isArray(data)?data.map(open):open(data)});
+    });
     let documents = 0;
     let requests = 0;
     const errors = [];
@@ -22,7 +33,18 @@ try {
     });
     const response = await page.goto(base, { waitUntil: "domcontentloaded", timeout: 30000 });
     if (response?.status() !== 200) throw new Error("Home HTTP " + response?.status());
-    await page.getByRole("button", { name: "Menu", exact: true }).waitFor({ timeout: 15000 });
+    const menu=page.getByRole("button",{name:"Menu",exact:true});
+    const waitlist=page.getByRole("button",{name:"Dołącz do listy oczekujących"});
+    await menu.or(waitlist).first().waitFor({timeout:15000});
+    if(!local && await waitlist.isVisible()) {
+      if(await page.getByRole("textbox",{name:"Twoje imię"}).count()!==1 || await page.getByRole("textbox",{name:"Adres e-mail"}).count()!==1) throw new Error("Missing waitlist fields");
+      await page.getByRole("link",{name:"Polityka prywatności"}).waitFor();
+      await page.getByRole("link",{name:"Logowanie"}).waitFor();
+      if(errors.length) throw new Error("Prelaunch browser errors: "+errors.join(","));
+      console.log(JSON.stringify({width,mode:"prelaunch",formVisible:true,jsErrors:errors.length}));
+      await page.close();continue;
+    }
+    await menu.waitFor({ timeout: 15000 });
     const initialDocuments = documents;
     const cdp = await page.context().newCDPSession(page);
     const heap = async () => {
