@@ -1,3 +1,4 @@
+import { Moderation } from "@/components/community/Moderation";
 import { Activities } from "@/components/community/Activities";
 import { Social } from "@/components/community/Social";
 import { DiscussionLists } from "@/components/community/DiscussionTools";
@@ -144,6 +145,7 @@ function Community() {
           </section>
         )}
 
+        {uid && <Moderation key={"mod"+uid} uid={uid}/>}
         {uid && <Social key={"profile"+uid} uid={uid} show={g=>{setFilter(g);setSector(g??"ogolne");setAuthor(g?null:"::followed");setTab("all");document.getElementById("feed")?.scrollIntoView();}}/>}
         {uid && <Activities key={"activities"+uid} uid={uid} discuss={topic=>{if(write.allowed)setBody(old=>old||topic+"\n");(document.getElementById("new-post")??document.getElementById("write-access"))?.focus();}}/>}
         {uid && <DiscussionLists key={uid} uid={uid} />}

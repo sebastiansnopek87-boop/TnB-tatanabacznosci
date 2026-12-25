@@ -1,3 +1,5 @@
+import { supabase } from "@/integrations/supabase/client";
+import { ReportButton } from "@/components/community/PostCard";
 import { Person } from "@/components/community/Social";
 import { ThreadActions, Poll } from "@/components/community/DiscussionTools";
 import { useWriteAccess } from "@/components/community/WriteAccess";
@@ -137,6 +139,11 @@ function CommentItem({ c, uid, onChanged, canEdit, onReply }: { onReply: (mentio
           </div>
         ) : <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground/90">{c.body}</p>}
         {canEdit && !editing && <><Button size="sm" variant="ghost" onClick={()=>onReply(false)}>Odpowiedz</Button><Button size="sm" variant="ghost" onClick={()=>onReply(true)}>@ Oznacz</Button></>}
+        {uid && uid!==c.author_id && <ReportButton postId={c.post_id} reportComment={async reason=>{
+          if(reason.trim().length<3)throw new Error("Podaj powód zgłoszenia (minimum 3 znaki).");
+          const {error}=await supabase.rpc("social_moderate",{op:"report",args:{id:c.id,reason}});
+          if(error)throw new Error("Nie udało się zgłosić komentarza.");
+        }}/>}
         {!!uid && uid === c.author_id && (!editing || !canEdit) && (
           <div className="mt-1 flex gap-1">
             {canEdit && <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>Edytuj</Button>}

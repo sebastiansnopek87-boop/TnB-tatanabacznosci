@@ -95,6 +95,18 @@ try {
   assert.equal((await updated).ok(),true);
   assert.equal(check(await db.from("community_preferences").select("email").eq("user_id",member.id).single()).email,false);
   await user.keyboard.press("Escape");
+  await moderator.goto(base+"/spolecznosc/"+post.id);
+  await moderator.getByRole("button",{name:"Zgłoś komentarz",exact:true}).first().click();
+  await moderator.getByLabel("Powód zgłoszenia").fill("Test kontroli QA");
+  await moderator.getByText("Wyślij zgłoszenie",{exact:true}).click();
+  await moderator.getByText(/Zgłoszenie trafiło do moderatora/).waitFor();
+  await moderator.goto(base+"/spolecznosc");
+  await moderator.getByText("Centrum moderacji",{exact:true}).click();
+  await moderator.getByText("Ukryj treść",{exact:true}).click();
+  await moderator.getByText("Przywróć treść",{exact:true}).click();
+  await moderator.getByText("Ukryj treść",{exact:true}).waitFor();
+  await moderator.getByText("Zamknij zgłoszenie",{exact:true}).click();
+  await moderator.getByText("Brak kolejnych spraw.",{exact:true}).waitFor();
   await approve(false);
   await user.reload();
   await user.getByText(/Publikowanie wpisów i komentarzy wymaga zgody/).waitFor();
