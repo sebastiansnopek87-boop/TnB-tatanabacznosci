@@ -38,7 +38,7 @@ try {
     await menu.or(waitlist).first().waitFor({timeout:15000});
     if(!local && await waitlist.isVisible()) {
       if(await page.getByRole("textbox",{name:"Twoje imię"}).count()!==1 || await page.getByRole("textbox",{name:"Adres e-mail"}).count()!==1) throw new Error("Missing waitlist fields");
-      await page.getByRole("link",{name:"Polityka prywatności"}).waitFor();
+      await page.getByRole("main").getByRole("link",{name:"Polityka prywatności"}).waitFor();
       await page.getByRole("link",{name:"Logowanie"}).waitFor();
       if(errors.length) throw new Error("Prelaunch browser errors: "+errors.join(","));
       console.log(JSON.stringify({width,mode:"prelaunch",formVisible:true,jsErrors:errors.length}));

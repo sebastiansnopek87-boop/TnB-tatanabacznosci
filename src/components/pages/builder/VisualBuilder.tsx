@@ -1,3 +1,5 @@
+import { CellDrop, cells, pack, widgets, tile, container, type Widget } from "../Widgets";
+import { CellTools } from "./CellTools";
 import { useQueryClient } from "@tanstack/react-query";
 import { studioMenu, targetFor } from "@/lib/studio";
 import { LayoutTools, ResizeHandle, StudioView } from "../StudioLayout";
@@ -34,6 +36,7 @@ import { BLOCKS, CATEGORIES, COVERAGE, canInsert, diffDrafts, findEmpty } from "
 type Device = "desktop" | "tablet" | "phone";
 const WIDTH: Record<Device, number | null> = { desktop: null, tablet: 820, phone: 390 };
 let dragTpl: BuilderTemplate | null = null; // template being dragged from "Moje szablony"
+let dragWidget:Widget|null=null;
 let dragKind: SectionKind | null = null; // native DnD across the preview iframe (same JS realm)
 
 const pick = (p: PageDraft): PageDraft => ({ slug: p.slug, title: p.title, intro: p.intro, sections: normalizeSections(p.sections), seo_title: p.seo_title ?? "", seo_description: p.seo_description ?? "" });
@@ -55,6 +58,7 @@ export function VisualBuilder({ id, onClose, onFormView }: { id: string; onClose
   const [left, setLeft] = useState<"elements" | "structure" | null>("elements");
   const [rightOpen, setRightOpen] = useState(true);
   const [q, setQ] = useState("");
+  const [widget,setWidget]=useState<Widget|null>(null);
   const [placing, setPlacing] = useState<SectionKind | null>(null);
   const [placingTpl, setPlacingTpl] = useState<BuilderTemplate | null>(null);
   const [saveTpl, setSaveTpl] = useState(false);
@@ -216,15 +220,17 @@ export function VisualBuilder({ id, onClose, onFormView }: { id: string; onClose
     } catch (e) { toast.error(errMsg(e)); } finally { setSaveState((s) => ({ ...s, busy: false })); }
   }
 
-  const insert = (at: number, kind: SectionKind) => {
+  const insert = (at: number, kind: SectionKind, item:Widget|null=widget) => {
     if ((d?.sections.length??0)>=40) {toast.error("Limit 40 sekcji na stronie.");return;}
+    if(at===0 && d?.sections[0] && !canInsert(d.sections[0].kind,1)){toast.error("Wstaw poniżej otwarcia strony.");return;}
     if (!canInsert(kind, at)) { toast.error("Otwarcie strony można wstawić tylko na samej górze."); return; }
-    setSections((a) => [...a.slice(0, at), kind==="home_quicknav" ? {...newSection(kind),items:[{title:"Głos TnB",body:"",href:"/podcast"}]} : isHomeKind(kind) ? newHomeSection(kind) : newSection(kind), ...a.slice(at)]);
-    setSel({ i: at, el: "section" }); setPlacing(null); setRightOpen(true);
+    setSections((a) => [...a.slice(0, at), item ? container(item) : kind==="home_quicknav" ? {...newSection(kind),items:[{title:"Głos TnB",body:"",href:"/podcast"}]} : isHomeKind(kind) ? newHomeSection(kind) : newSection(kind), ...a.slice(at)]);
+    setSel({ i: at, el: item?"cell-0":"section" }); setWidget(null); setPlacing(null); setRightOpen(true);
   };
   // Templates are inserted as independent copies (new ids, own image files) — never linked.
   const insertTemplate = async (at: number, t: BuilderTemplate) => {
     setPlacingTpl(null);
+    if (t.sections.length+(d?.sections.length??0)>40 || (at===0 && d?.sections[0] && !canInsert(d.sections[0].kind,1))) {toast.error("Sprawdź położenie otwarcia i limit 40 sekcji.");return;}
     if (t.sections.some((x, k) => !canInsert(x.kind, at + k))) { toast.error("Ten szablon zaczyna się od otwarcia strony — można go wstawić tylko na samej górze."); return; }
     try {
       const { sections } = await adminInstantiateTemplate({ data: { id: t.id, pageId: id } });
@@ -241,19 +247,19 @@ export function VisualBuilder({ id, onClose, onFormView }: { id: string; onClose
     setSections((o) => { const a = [...o]; const [x] = a.splice(from, 1); a.splice(to, 0, x!); return a; });
     setSel({i:to,el:"section"});
   };
-  const duplicate = (i: number) => { setSections((a) => [...a.slice(0, i + 1), { ...structuredClone(a[i]!), id: newSection().id }, ...a.slice(i + 1)]); setSel({ i: i + 1, el: "section" }); };
+  const duplicate = (i: number) => { if(!d?.sections[i] || !canInsert(d.sections[i]!.kind,i+1) || d.sections.length>=40){toast.error("Nie można powielić tej sekcji.");return;} setSections((a) => [...a.slice(0, i + 1), { ...structuredClone(a[i]!), id: newSection().id }, ...a.slice(i + 1)]); setSel({ i: i + 1, el: "section" }); };
   const remove = (i: number) => { if (!confirm("Usunąć tę sekcję? Możesz to cofnąć przyciskiem „Cofnij”.")) return; setSections((a) => a.filter((_, j) => j !== i)); setSel(null); };
   const toggleHidden = (i: number) => setSections((a) => a.map((s, j) => (j === i ? { ...s, hidden: !s.hidden } : s)));
 
   const zone = (at: number) => {
     const active = placing ?? null;
     const ok = placingTpl ? placingTpl.sections.every((x, k) => canInsert(x.kind, at + k)) : active ? canInsert(active, at) : true;
-    const label = placingTpl ? `szablon „${placingTpl.name}”` : active ? SECTION_KINDS[active] : "";
+    const label = placingTpl ? `szablon „${placingTpl.name}”` : active ? widget ? widgets[widget] : SECTION_KINDS[active] : "";
     return (
       <div data-zone="" className={`group relative flex items-center justify-center transition-all ${active || placingTpl ? "h-14" : "h-3 hover:h-10"}`}
         onDragOver={(e) => { if ((dragKind && canInsert(dragKind, at)) || (dragTpl && dragTpl.sections.every((x, k) => canInsert(x.kind, at + k)))) { e.preventDefault(); e.currentTarget.dataset["over"] = "1"; } }}
         onDragLeave={(e) => { delete e.currentTarget.dataset["over"]; }}
-        onDrop={(e) => { e.preventDefault(); delete e.currentTarget.dataset["over"]; if (dragKind) insert(at, dragKind); else if (dragTpl) insertTemplate(at, dragTpl); dragKind = null; dragTpl = null; }}>
+        onDrop={(e) => { e.preventDefault(); delete e.currentTarget.dataset["over"]; if (dragKind) insert(at, dragKind,dragWidget); else if (dragTpl) insertTemplate(at, dragTpl); dragKind = null; dragTpl = null; dragWidget=null; }}>
         <button type="button" onClick={() => (placingTpl ? ok && insertTemplate(at, placingTpl) : active ? ok && insert(at, active) : setLeft("elements"))}
           className={`z-10 border px-3 py-1 text-[0.65rem] uppercase tracking-[0.14em] ${active || placingTpl ? (ok ? "border-gold bg-gold text-primary-foreground" : "cursor-not-allowed border-border bg-card text-muted-foreground") : "border-gold/60 bg-background text-gold opacity-0 group-hover:opacity-100"}`}>
           {active || placingTpl ? (ok ? `Wstaw tutaj: ${label}` : "Tu nie można wstawić") : "+ Dodaj element"}
@@ -328,17 +334,28 @@ export function VisualBuilder({ id, onClose, onFormView }: { id: string; onClose
                 <>
                   <div className="relative"><Search className="absolute left-2 top-2.5 h-3.5 w-3.5 text-muted-foreground" /><Input className="h-8 pl-7 text-xs" placeholder="Szukaj elementu" value={q} onChange={(e) => setQ(e.target.value)} /></div>
                   <p className="mt-2 text-[0.7rem] leading-snug text-muted-foreground">Przeciągnij element na stronę albo kliknij go, a potem wskaż miejsce na podglądzie.</p>
-                  {placing && <div className="mt-2 flex items-center justify-between border border-gold/60 p-2 text-xs text-gold">Wskaż miejsce: {SECTION_KINDS[placing]}<button onClick={() => setPlacing(null)} aria-label="Anuluj"><X className="h-3.5 w-3.5" /></button></div>}
+                  {placing && <div className="mt-2 flex items-center justify-between border border-gold/60 p-2 text-xs text-gold">Wskaż miejsce: {widget?widgets[widget]:SECTION_KINDS[placing]}<button onClick={() => setPlacing(null)} aria-label="Anuluj"><X className="h-3.5 w-3.5" /></button></div>}
+                  {!isLegalKey(meta.system_key) && targetFor(d.slug)?.[0]!=="menu" && <>
+                    <h3 className="mt-4 text-sm text-gold">Elementy do łączenia</h3>
+                    <p className="text-xs text-muted-foreground">Upuść na linię, aby utworzyć sekcję, lub na inny element w kontenerze.</p>
+                    <div className="mt-2 grid grid-cols-2 gap-2">
+                      {(Object.keys(widgets) as Widget[]).filter(k=>widgets[k].toLowerCase().includes(q.toLowerCase())).map(k=>
+                        <button key={k} type="button" className="min-h-12 cursor-grab rounded border border-border p-2 text-sm hover:border-gold" draggable
+                          onDragStart={e=>{dragWidget=k;dragKind="text";e.dataTransfer.setData("text/x-tnb-widget",k);}}
+                          onDragEnd={()=>{dragWidget=null;dragKind=null;}}
+                          onClick={()=>{setWidget(k);setPlacing("text");setPlacingTpl(null);if(window.innerWidth<1024)setLeft(null);}}>{widgets[k]}</button>)}
+                    </div>
+                  </>}
                   {CATEGORIES.map((c) => {
                     const list = blocks.filter((b) => b.cat === c);
                     if (!list.length) return null;
                     return (
                       <div key={c} className="mt-4">
-                        <p className="text-[0.65rem] uppercase tracking-[0.16em] text-muted-foreground">{c}</p>
+                        <p className="text-[0.65rem] uppercase tracking-[0.16em] text-muted-foreground">{c==="Strona główna"?"Moduły TnB":c}</p>
                         <div className="mt-2 space-y-2">
                           {list.map((b) => (
                             <button key={b.kind} draggable onDragStart={(e) => { dragKind = b.kind; e.dataTransfer.effectAllowed = "copy"; e.dataTransfer.setData("text/plain", b.kind); }} onDragEnd={() => { dragKind = null; }}
-                              onClick={() => { setPlacingTpl(null); setPlacing(b.kind); if (window.innerWidth < 1024) setLeft(null); }}
+                              onClick={() => { setPlacingTpl(null); setWidget(null);setPlacing(b.kind); if (window.innerWidth < 1024) setLeft(null); }}
                               className={`flex w-full gap-3 border p-2 text-left hover:border-gold/60 ${placing === b.kind ? "border-gold" : "border-border/60"}`}>
                               <b.Thumb />
                               <span className="min-w-0"><span className="block text-xs font-medium">{SECTION_KINDS[b.kind]}</span><span className="block text-[0.68rem] leading-snug text-muted-foreground">{b.desc}</span></span>
@@ -350,7 +367,7 @@ export function VisualBuilder({ id, onClose, onFormView }: { id: string; onClose
                   })}
                   {placingTpl && <div className="mt-2 flex items-center justify-between border border-gold/60 p-2 text-xs text-gold">Wskaż miejsce: {placingTpl.name}<button onClick={() => setPlacingTpl(null)} aria-label="Anuluj"><X className="h-3.5 w-3.5" /></button></div>}
                   <TemplatesPanel tpl={tpl} placingId={placingTpl?.id ?? null}
-                    onPlace={(t) => { setPlacing(null); setPlacingTpl(t); if (window.innerWidth < 1024) setLeft(null); }}
+                    onPlace={(t) => { setWidget(null);setPlacing(null); setPlacingTpl(t); if (window.innerWidth < 1024) setLeft(null); }}
                     onDragStart={(t) => { dragTpl = t; }} onDragEnd={() => { dragTpl = null; }} />
                 </>
               ) : (
@@ -395,6 +412,23 @@ export function VisualBuilder({ id, onClose, onFormView }: { id: string; onClose
           <div className="absolute bottom-3 left-1/2 z-10 -translate-x-1/2 border border-border/60 bg-background/90 px-3 py-1 text-[0.65rem] uppercase tracking-wide text-muted-foreground">{targetFor(d.slug) ? "Układ: "+targetFor(d.slug)?.[1]+" · " : ""}Podgląd symulowany: {viewer === "user" ? "zalogowany użytkownik" : "niezalogowany odwiedzający"}</div>
           <Frame width={WIDTH[device]} onOverflow={onOverflow}>
             <PreviewContext.Provider value={{ viewer, editing: true }}>
+            <CellDrop.Provider value={(section,at,data)=>{
+              if(saveState.busy)return;
+              const i=d.sections.findIndex(x=>x.id===section.id);
+              if(i<0)return;
+              const rows=cells(section);
+              const name=data.getData("text/x-tnb-widget");
+              const [source,index]=data.getData("text/x-tnb-cell").split(":");
+              if(name && Object.hasOwn(widgets,name)){
+                if(rows.length>=12){toast.error("Sekcja mieści 12 elementów.");return;}
+                rows.splice(at,0,tile(name as Widget));
+              }else if(source===section.id && rows[Number(index)]){
+                at=Math.min(at,rows.length-1);
+                rows.splice(at,0,...rows.splice(Number(index),1));
+              }else return;
+              setSections(list=>list.map((x,j)=>j===i?pack(x,rows):x));
+              setSel({i,el:"cell-"+at});setRightOpen(true);
+            }}>
             <StudioView.Provider value={device}>
             <PageView eyebrow="Tata Na Baczności" title={d.title || "(bez tytułu)"} intro={d.intro} sections={d.sections} imageSrc={(f) => urls[f]}
               edit={{ sel, zone, handle:i=>{
@@ -406,6 +440,7 @@ export function VisualBuilder({ id, onClose, onFormView }: { id: string; onClose
                 setSel(s); if (s) { setRightOpen(true); setLeft((l) => (window.innerWidth < 1024 ? null : l)); }
               } }} />
             </StudioView.Provider>
+            </CellDrop.Provider>
             </PreviewContext.Provider>
           </Frame>
         </main>
@@ -432,7 +467,13 @@ export function VisualBuilder({ id, onClose, onFormView }: { id: string; onClose
                   {selSection.kind==="home_quicknav" && <MenuTools items={selSection.items} change={items=>setSections(rows=>rows.map((row,j)=>j===sel.i?{...row,items}:row))}/>}
                   {!isLegalKey(meta.system_key) && targetFor(d.slug)?.[0]!=="menu" && <LayoutTools s={selSection} slug={d.slug} device={device} change={settings=>setSections(rows=>rows.map((row,j)=>j===sel.i?{...row,settings}:row),"layout:"+selSection.id+device)}/>}
                   {targetFor(d.slug)?.[0]!=="menu" && <Appearance section={selSection} change={settings => setSections(a => a.map((x,j) => j === sel.i ? {...x,settings} : x), sel.i + ":appearance")} />}
-                  {isHomeKind(selSection.kind) ? <HomeInspector s={selSection} el={sel.el} busy={saveState.busy} urls={urls}
+                  {selSection.kind==="text" && selSection.settings?.["studioCells"] ?
+                    <CellTools s={selSection} index={Number(sel.el.slice(5))} device={device} busy={saveState.busy} upload={(i,f)=>uploadItem(sel.i,i,f)}
+                      update={(next,i,key)=>{
+                        if(next!==selSection)setSections(a=>a.map((row,j)=>j===sel.i?next:row),key?sel.i+":"+i+":"+key:undefined);
+                        setSel({i:sel.i,el:"cell-"+i});
+                      }}/> :
+                  isHomeKind(selSection.kind) ? <HomeInspector s={selSection} el={sel.el} busy={saveState.busy} urls={urls}
                     onPatch={(patch, key) => setSections((a) => a.map((x, j) => (j === sel.i ? { ...x, ...patch } : x)), key && `${sel.i}:${key}`)}
                     onSelectEl={(el) => setSel({ i: sel.i, el })} onUpload={(f) => upload(sel.i, f)} onUploadItem={(k, f) => uploadItem(sel.i, k, f)} /> :
                   <Inspector s={selSection} el={sel.el} busy={saveState.busy} imageUrl={selSection.image ? urls[selSection.image] : undefined}

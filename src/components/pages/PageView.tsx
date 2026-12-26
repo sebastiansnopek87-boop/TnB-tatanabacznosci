@@ -1,3 +1,4 @@
+import { Widgets } from "./Widgets";
 import { useAuth } from "@/hooks/use-auth";
 import { LayoutBox } from "./StudioLayout";
 import { Painted } from "./Appearance";
@@ -60,6 +61,7 @@ function Img({ s, src, className, eager, a = noA }: { s: PageSection; src: strin
 function Section({ s, src, first, sel, imageSrc }: { s: PageSection; src?: string | undefined; first: boolean; sel?: string | null | undefined; imageSrc?: (file: string) => string | undefined }) {
   const a: A = sel === undefined ? noA : (el) => (sel === el ? { "data-el": el, "data-on": "" } : { "data-el": el });
   if (isHomeKind(s.kind)) return <HomeBlock s={s} a={sel === undefined ? undefined : a} imageSrc={imageSrc} />;
+  if(s.kind==="text" && s.settings?.["studioCells"])return <Widgets s={s} imageSrc={imageSrc}/>;
   const imgLeft = s.layout === "left";
   switch (s.kind) {
     case "hero":
