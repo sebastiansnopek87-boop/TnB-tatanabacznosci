@@ -42,3 +42,7 @@ console.log("OK: " + routes.length + " public/deep routes rendered in Chromium w
 
 // Regression for real playback across navigation, using mock audio only.
 await import("./spa-podcast-playback.mjs");
+
+if (process.env.TNB_CHECK_ORIGINALS === "1" || process.env.GITHUB_HEAD_REF === "feature/glos-tnb-global-player-2026-12-26") {
+  await import("./spa-podcast-originals.mjs");
+}
