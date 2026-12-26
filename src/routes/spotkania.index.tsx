@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { CalendarDays, MapPin, Video, MessageCircle } from "lucide-react";
-import { PageShell } from "@/components/tnb/PageShell";
+import { PageHeading, PageShell } from "@/components/tnb/PageShell";
 import { listMeetings } from "@/lib/api/meetings";
 import { MeetingBadges } from "@/components/meetings/MeetingBadges";
 import { fmtWhen, isPast, meetingImage, regState, type PublicMeeting } from "@/lib/meetings";
@@ -33,15 +33,9 @@ function Meetings() {
 
   return (
     <PageShell>
-      <section className="border-b border-border/60 px-5 py-14 lg:px-14 lg:py-20">
-        <p className="eyebrow text-gold">Spotkajmy się naprawdę</p>
-        <h1 className="mt-4 font-display text-[2.6rem] font-semibold uppercase leading-none tracking-[0.02em] text-foreground sm:text-[3.4rem]">Spotkania TNB</h1>
-        <p className="mt-6 max-w-2xl text-[0.95rem] leading-[1.75] text-foreground/80">
-          Zapraszamy do rozmowy i wspólnie spędzonego czasu — przy ekranie, w terenie albo w cztery oczy. Wybierz formę, która jest Ci najbliższa.
-        </p>
-      </section>
+      <PageHeading eyebrow="Spotkajmy się naprawdę" title="Spotkania TNB" intro="Zapraszamy do rozmowy i wspólnie spędzonego czasu — przy ekranie, w terenie albo w cztery oczy. Wybierz formę, która jest Ci najbliższa." />
 
-      <div className="mx-auto max-w-[1200px] space-y-14 px-5 py-12 lg:px-14">
+      <div className="mx-auto max-w-[1200px] space-y-14 px-5 pt-5 pb-12 lg:px-14 lg:pt-6">
         <div className="grid gap-5 md:grid-cols-3">
           {CATS.map((c) => (
             <div key={c.title} className="border border-border/60 bg-card p-6">

@@ -90,7 +90,7 @@ function ContactPage() {
   return (
     <PageShell>
       <PageHeading eyebrow={t.eyebrow} title={t.title} intro={t.intro} />
-      <div className={`grid gap-12 px-5 py-14 lg:px-14 lg:py-20 ${hasData ? "lg:grid-cols-[1.6fr_1fr]" : ""}`}>
+      <div className={`grid gap-12 px-5 pt-5 pb-14 lg:px-14 lg:pt-7 lg:pb-20 ${hasData ? "lg:grid-cols-[1.6fr_1fr]" : ""}`}>
         <section className="max-w-2xl">
           <h2 className="font-display text-[1.8rem] font-medium uppercase tracking-[0.02em] text-foreground">
             {t.formTitle}

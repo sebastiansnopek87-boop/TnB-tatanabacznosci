@@ -57,7 +57,7 @@ function PodcastPage() {
     requestAnimationFrame(()=>document.getElementById("ogladaj")?.scrollIntoView({block:"nearest"}));
   };
   return <PageShell>
-    <div className="mx-auto max-w-6xl px-4 pb-14 pt-7 sm:px-8 sm:pt-12">
+    <div className="mx-auto max-w-6xl px-4 pb-14 pt-5 sm:px-8 lg:pt-7">
       <header className="flex items-center justify-between gap-4">
         <h1 className="font-display text-4xl font-semibold tracking-tight sm:text-5xl">Głos <span className="text-gold">TnB</span></h1>
         {p.episode && <button type="button" className="inline-flex min-h-11 items-center gap-2 text-sm text-gold" onClick={()=>p.setMode("full")}><Headphones size={18}/>Odtwarzacz</button>}

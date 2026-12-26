@@ -38,7 +38,7 @@ function Articles() {
   return (
     <PageShell>
       <PageHeading eyebrow="Artykuły" title="Artykuły" intro="Myśli, doświadczenia i historie, którymi chcę się z Wami podzielić. To teksty redakcyjne — rozmawiać o nich możesz w Rozmowach społeczności." />
-      <div className="mx-auto max-w-[1200px] px-5 py-10 lg:px-14 lg:py-14">
+      <div className="mx-auto max-w-[1200px] px-5 pt-5 pb-10 lg:px-14 lg:pt-6 lg:pb-14">
         {items.length > 0 && (
           <div className="flex flex-col gap-4">
             <div className="relative max-w-md">
@@ -60,7 +60,7 @@ function Articles() {
         ) : shown.length === 0 ? (
           <p className="mt-10 text-sm text-muted-foreground">Brak artykułów pasujących do wyszukiwania.</p>
         ) : (
-          <div className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {shown.map((a) => <ArticleCard key={a.id} a={a} category={name(a.category)} />)}
           </div>
         )}

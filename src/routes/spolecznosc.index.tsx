@@ -84,7 +84,7 @@ function Community() {
       <PageHeading eyebrow="Rozmowy społeczności" title="Przy wspólnym ognisku" intro="Tu rozmowy tworzą członkowie społeczności: pytania, doświadczenia i wzajemne wsparcie ojców. Autorskie teksty Sebastiana znajdziesz w dziale Artykuły." />
       <p className="px-5 pt-4 text-sm lg:px-14"><Link to="/artykuly" className="text-gold underline">Przejdź do Artykułów →</Link></p>
 
-      <section className="border-b border-border/60 px-5 py-12 lg:px-14 lg:py-16">
+      <section className="border-b border-border/60 px-5 py-5 lg:px-14 lg:py-7">
         <div className="mx-auto grid max-w-[1200px] gap-6 sm:grid-cols-2 lg:grid-cols-4">
           {VALUES.map((v) => (
             <div key={v.t} className="border-t border-gold/40 pt-5">

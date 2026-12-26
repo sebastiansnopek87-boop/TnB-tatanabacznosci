@@ -119,17 +119,17 @@ function BookingPage() {
   const input = "w-full border border-border bg-surface-deep px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:border-gold focus:outline-none";
   return (
     <PageShell>
-      <section className="border-b border-border/60 px-5 py-14 lg:px-14 lg:py-20">
+      <section className="border-b border-border/60 px-5 py-5 lg:px-14 lg:py-7">
         <Link to="/spotkania" className="text-xs uppercase tracking-[0.14em] text-foreground/60 hover:text-gold">← Spotkania TNB</Link>
-        <p className="eyebrow mt-6 text-gold">Rozmowy 1:1</p>
-        <h1 className="mt-4 font-display text-[2.4rem] font-semibold uppercase leading-none tracking-[0.02em] text-foreground sm:text-[3.2rem]">Umów rozmowę</h1>
-        <div className="mt-8 max-w-2xl space-y-4 text-[0.98rem] leading-[1.8] text-foreground/85">{INTRO.map((p, i) => <p key={i}>{p}</p>)}</div>
+        <p className="eyebrow mt-3 text-gold">Rozmowy 1:1</p>
+        <h1 className="mt-2 font-display text-[2.4rem] font-semibold uppercase leading-none tracking-[0.02em] text-foreground sm:text-[3.2rem]">Umów rozmowę</h1>
+        <div className="mt-3 max-w-2xl space-y-4 text-[0.98rem] leading-[1.8] text-foreground/85">{INTRO.map((p, i) => <p key={i}>{p}</p>)}</div>
         <ul className="mt-8 grid max-w-3xl gap-3 sm:grid-cols-2">
           {FACTS.map(({ icon: I, t }) => <li key={t} className="flex items-center gap-3 border border-border/60 bg-card px-4 py-3 text-sm text-foreground"><I className="h-4 w-4 shrink-0 text-gold" />{t}</li>)}
         </ul>
       </section>
 
-      <div className="mx-auto max-w-[1000px] px-5 py-12 lg:py-16">
+      <div className="mx-auto max-w-[1000px] px-5 pt-5 pb-12 lg:pt-7 lg:pb-16">
         {err && <p role="alert" className="mb-6 border border-destructive/60 bg-destructive/10 p-4 text-sm text-foreground">{err}</p>}
 
         {step === "pick" && (

@@ -70,7 +70,7 @@ function Section({ s, src, first, sel, imageSrc }: { s: PageSection; src?: strin
         const textColumn = src ? (imgLeft ? "lg:col-start-2" : "lg:col-start-1") : "";
         const photoColumn = imgLeft ? "lg:col-start-1" : "lg:col-start-2";
         return (
-          <section className="relative overflow-hidden border-b border-gold/20 bg-gradient-to-br from-card/70 via-background to-background px-5 py-10 sm:px-8 sm:py-14 lg:px-14 lg:py-20">
+          <section className="relative overflow-hidden border-b border-gold/20 bg-gradient-to-br from-card/70 via-background to-background px-5 py-5 sm:px-8 lg:px-14 lg:py-7">
             <div className={`mx-auto grid max-w-6xl gap-6 sm:gap-8 ${src ? "lg:grid-cols-[minmax(0,1.08fr)_minmax(0,1fr)] lg:gap-x-16 lg:gap-y-5" : ""}`}>
               <div className={`min-w-0 lg:self-end lg:row-start-1 ${textColumn}`}>
                 <Eyebrow t={s.eyebrow} a={a} format={s.textFormats?.["eyebrow"]} />
@@ -87,12 +87,12 @@ function Section({ s, src, first, sel, imageSrc }: { s: PageSection; src?: strin
         );
       }
       return (
-        <section className="border-b border-border/60 px-5 py-14 lg:px-14 lg:py-24">
+        <section className="border-b border-border/60 px-5 py-5 lg:px-14 lg:py-7">
           <div className={`mx-auto grid max-w-6xl items-center gap-10 ${src ? "lg:grid-cols-[1.1fr_1fr] lg:gap-16" : ""}`}>
             <div className={`min-w-0 ${src && imgLeft ? "lg:order-2" : ""}`}>
               <Eyebrow t={s.eyebrow} a={a} format={s.textFormats?.["eyebrow"]} />
-              {s.heading && <h1 {...a("heading")} className="mt-5 font-display text-[2.3rem] font-semibold leading-[1.08] text-foreground sm:text-[3.2rem] lg:text-[3.6rem]"><RichText format={s.textFormats?.["heading"]} fallback={s.heading} inline /></h1>}
-              {s.body && <div className="mt-8 max-w-xl"><Paragraphs text={s.body} a={a} format={s.textFormats?.["body"]} /></div>}
+              {s.heading && <h1 {...a("heading")} className="mt-2 font-display text-[2.3rem] font-semibold leading-[1.08] text-foreground sm:text-[3.2rem] lg:text-[3.6rem]"><RichText format={s.textFormats?.["heading"]} fallback={s.heading} inline /></h1>}
+              {s.body && <div className="mt-4 max-w-xl"><Paragraphs text={s.body} a={a} format={s.textFormats?.["body"]} /></div>}
               <Buttons s={s} a={a} />
             </div>
             {src && <Img a={a} s={s} src={src} eager className="aspect-[4/5] max-h-[640px] border border-border/60 sm:aspect-[4/3] lg:aspect-[4/5]" />}
