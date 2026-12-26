@@ -1,3 +1,7 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { studioMenu, targetFor } from "@/lib/studio";
+import { LayoutTools, ResizeHandle, StudioView } from "../StudioLayout";
+import { MenuTools } from "./MenuTools";
 import { Appearance } from "../Appearance";
 import { usePendingEdits } from "@/components/admin/usePendingEdits";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -45,6 +49,7 @@ export function VisualBuilder({ id, onClose, onFormView }: { id: string; onClose
   const [past, setPast] = useState<PageDraft[]>([]); const [future, setFuture] = useState<PageDraft[]>([]);
   const last = useRef({ key: "", t: 0 });
   const [sel, setSel] = useState<Sel | null>(null);
+  const cache=useQueryClient();
   const [device, setDevice] = useState<Device>("desktop");
   const [viewer, setViewer] = useState<PreviewViewer>("guest");
   const [left, setLeft] = useState<"elements" | "structure" | null>("elements");
@@ -145,6 +150,13 @@ export function VisualBuilder({ id, onClose, onFormView }: { id: string; onClose
   }
   async function publish() {
     if (!d || !meta) return;
+    if (targetFor(d.slug)?.[0]==="menu") {
+      const links=studioMenu(d.sections);
+      const total=d.sections.filter(s=>!s.hidden).reduce((n,s)=>n+s.items.length,0);
+      if(!links.length || links.length!==total || d.sections.some(s=>!s.hidden && s.kind!=="home_quicknav")) {
+        toast.error("Menu wymaga skrótów z nazwą i unikalnym adresem do modułu lub podstrony. Usuń inne sekcje.");return;
+      }
+    }
     const legal = isLegalKey(meta.system_key);
     const expectedDigest = legal ? await legalDigest(d) : undefined;
     if (legal && legalConfirmation !== JSON.stringify(d)) return;
@@ -153,6 +165,7 @@ export function VisualBuilder({ id, onClose, onFormView }: { id: string; onClose
     try {
       await pubFn({ data: { id, ...(legal && expectedDigest ? { legalConfirmed: true, expectedDigest } : {}) } });
       setMeta((m) => m && d ? { ...m, status: "published", live: d } : m);
+      void cache.invalidateQueries({queryKey:["studio-layout"]});
       const live = await getPublicPage({ data: meta.system_key ? {key:meta.system_key} : {slug:d.slug} }).catch(() => null);
       const images = (sections: PageSection[]) => sections.filter(x => !x.hidden).flatMap(x => [x.image,...x.items.map(it => it.image)]).filter(Boolean);
       if (live?.id === id && JSON.stringify(images(live.sections)) === JSON.stringify(images(d.sections)))
@@ -204,9 +217,10 @@ export function VisualBuilder({ id, onClose, onFormView }: { id: string; onClose
   }
 
   const insert = (at: number, kind: SectionKind) => {
+    if ((d?.sections.length??0)>=40) {toast.error("Limit 40 sekcji na stronie.");return;}
     if (!canInsert(kind, at)) { toast.error("Otwarcie strony można wstawić tylko na samej górze."); return; }
-    setSections((a) => [...a.slice(0, at), isHomeKind(kind) ? newHomeSection(kind) : newSection(kind), ...a.slice(at)]);
-    setSel({ i: at, el: "section" }); setPlacing(null); if (window.innerWidth >= 1024) setRightOpen(true);
+    setSections((a) => [...a.slice(0, at), kind==="home_quicknav" ? {...newSection(kind),items:[{title:"Głos TnB",body:"",href:"/podcast"}]} : isHomeKind(kind) ? newHomeSection(kind) : newSection(kind), ...a.slice(at)]);
+    setSel({ i: at, el: "section" }); setPlacing(null); setRightOpen(true);
   };
   // Templates are inserted as independent copies (new ids, own image files) — never linked.
   const insertTemplate = async (at: number, t: BuilderTemplate) => {
@@ -221,8 +235,11 @@ export function VisualBuilder({ id, onClose, onFormView }: { id: string; onClose
   };
   const move = (from: number, to: number) => {
     if (to < 0 || !d || to >= d.sections.length || from === to) return;
+    const order=d.sections.slice();
+    order.splice(to,0,...order.splice(from,1));
+    if(order.some((s,i)=>!canInsert(s.kind,i))) {toast.error("Otwarcie musi pozostać na początku.");return;}
     setSections((o) => { const a = [...o]; const [x] = a.splice(from, 1); a.splice(to, 0, x!); return a; });
-    setSel((s) => (s && s.i === from ? { ...s, i: to } : s));
+    setSel({i:to,el:"section"});
   };
   const duplicate = (i: number) => { setSections((a) => [...a.slice(0, i + 1), { ...structuredClone(a[i]!), id: newSection().id }, ...a.slice(i + 1)]); setSel({ i: i + 1, el: "section" }); };
   const remove = (i: number) => { if (!confirm("Usunąć tę sekcję? Możesz to cofnąć przyciskiem „Cofnij”.")) return; setSections((a) => a.filter((_, j) => j !== i)); setSel(null); };
@@ -259,7 +276,7 @@ export function VisualBuilder({ id, onClose, onFormView }: { id: string; onClose
   );
   const unpublished = !same(d, meta.live) || meta.status !== "published";
   const system = meta.system_key ? SYSTEM_PAGES[meta.system_key] : null;
-  const blocks = BLOCKS.filter((b) => (isHomeKind(b.kind) ? meta.system_key === "home" : true)).filter((b) => !q || (SECTION_KINDS[b.kind] + b.desc).toLowerCase().includes(q.toLowerCase()));
+  const blocks = BLOCKS.filter((b) => (targetFor(d.slug)?.[0]==="menu" ? b.kind==="home_quicknav" : !isHomeKind(b.kind) || !isLegalKey(meta.system_key))).filter((b) => !q || (SECTION_KINDS[b.kind] + b.desc).toLowerCase().includes(q.toLowerCase()));
   const selSection = sel ? d.sections[sel.i] : undefined;
   const timeStr = saveState.at ? new Date(saveState.at).toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" }) : null;
 
@@ -375,14 +392,20 @@ export function VisualBuilder({ id, onClose, onFormView }: { id: string; onClose
               Uwaga: sekcja {overflow.map((x) => x + 1).join(", ")} wychodzi poza ekran w tym widoku.
             </div>
           )}
-          <div className="absolute bottom-3 left-1/2 z-10 -translate-x-1/2 border border-border/60 bg-background/90 px-3 py-1 text-[0.65rem] uppercase tracking-wide text-muted-foreground">Podgląd symulowany: {viewer === "user" ? "zalogowany użytkownik" : "niezalogowany odwiedzający"}</div>
+          <div className="absolute bottom-3 left-1/2 z-10 -translate-x-1/2 border border-border/60 bg-background/90 px-3 py-1 text-[0.65rem] uppercase tracking-wide text-muted-foreground">{targetFor(d.slug) ? "Układ: "+targetFor(d.slug)?.[1]+" · " : ""}Podgląd symulowany: {viewer === "user" ? "zalogowany użytkownik" : "niezalogowany odwiedzający"}</div>
           <Frame width={WIDTH[device]} onOverflow={onOverflow}>
             <PreviewContext.Provider value={{ viewer, editing: true }}>
+            <StudioView.Provider value={device}>
             <PageView eyebrow="Tata Na Baczności" title={d.title || "(bez tytułu)"} intro={d.intro} sections={d.sections} imageSrc={(f) => urls[f]}
-              edit={{ sel, zone, onSelect: (s, locked) => {
-                if (locked) { toast.message("Nagłówek i stopka nie są jeszcze edytowalne wizualnie — działają normalnie."); return; }
+              edit={{ sel, zone, handle:i=>{
+                const section=d.sections[i];
+                if(!section || isLegalKey(meta.system_key) || targetFor(d.slug)?.[0]==="menu")return null;
+                return <ResizeHandle s={section} device={device} change={settings=>setSections(rows=>rows.map((row,j)=>i===j?{...row,settings}:row),"resize:"+section.id)}/>;
+              }, onSelect: (s, locked) => {
+                if (locked) { toast.message("Menu zmienisz w Strony → Menu i układy modułów. Stopkę skonfigurujesz w ustawieniach platformy."); return; }
                 setSel(s); if (s) { setRightOpen(true); setLeft((l) => (window.innerWidth < 1024 ? null : l)); }
               } }} />
+            </StudioView.Provider>
             </PreviewContext.Provider>
           </Frame>
         </main>
@@ -406,7 +429,9 @@ export function VisualBuilder({ id, onClose, onFormView }: { id: string; onClose
                     <Button size="icon" variant="ghost" aria-label="Usuń sekcję" onClick={() => remove(sel.i)}><Trash2 className="h-4 w-4" /></Button>
                     <Button size="sm" variant="outline" onClick={() => setSaveTpl(true)}><BookmarkPlus className="mr-1 h-4 w-4" />Zapisz jako szablon</Button>
                   </div>
-                  <Appearance section={selSection} change={settings => setSections(a => a.map((x,j) => j === sel.i ? {...x,settings} : x), sel.i + ":appearance")} />
+                  {selSection.kind==="home_quicknav" && <MenuTools items={selSection.items} change={items=>setSections(rows=>rows.map((row,j)=>j===sel.i?{...row,items}:row))}/>}
+                  {!isLegalKey(meta.system_key) && targetFor(d.slug)?.[0]!=="menu" && <LayoutTools s={selSection} slug={d.slug} device={device} change={settings=>setSections(rows=>rows.map((row,j)=>j===sel.i?{...row,settings}:row),"layout:"+selSection.id+device)}/>}
+                  {targetFor(d.slug)?.[0]!=="menu" && <Appearance section={selSection} change={settings => setSections(a => a.map((x,j) => j === sel.i ? {...x,settings} : x), sel.i + ":appearance")} />}
                   {isHomeKind(selSection.kind) ? <HomeInspector s={selSection} el={sel.el} busy={saveState.busy} urls={urls}
                     onPatch={(patch, key) => setSections((a) => a.map((x, j) => (j === sel.i ? { ...x, ...patch } : x)), key && `${sel.i}:${key}`)}
                     onSelectEl={(el) => setSel({ i: sel.i, el })} onUpload={(f) => upload(sel.i, f)} onUploadItem={(k, f) => uploadItem(sel.i, k, f)} /> :

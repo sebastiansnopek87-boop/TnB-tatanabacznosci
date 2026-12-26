@@ -32,11 +32,11 @@ export const canInsert = (kind: SectionKind, at: number) => (kind !== "hero" && 
 export const COVERAGE: { area: string; ok: boolean; note: string }[] = [
   { area: "Strony CMS (O TNB, Moja historia, /strony/…)", ok: true, note: "Treść, kolejność, zdjęcia, przyciski, ukrywanie sekcji, szkic, wersje i publikacja." },
   { area: "Strona główna", ok: true, note: "Wszystkie sekcje między nagłówkiem a stopką: teksty, zdjęcia, linki, kolejność, ukrywanie i odstępy. Treści artykułów i rozmów pochodzą z ich modułów." },
-  { area: "Nagłówek i menu", ok: false, note: "Stałe w kodzie. Proponowany etap 40.4." },
-  { area: "Stopka", ok: false, note: "Stała w kodzie. Proponowany etap 40.4." },
+  { area: "Menu główne", ok: true, note: "Strony → Menu i układy modułów. Edytuj skróty i opublikuj układ menu." },
+  { area: "Stopka", ok: false, note: "Dane marki i kontaktu w ustawieniach platformy." },
   { area: "Strony prawne", ok: true, note: "Treść i wersje w CMS; publikacja wymaga treści i osobnego zatwierdzenia dokumentu." },
   { area: "Artykuły", ok: false, note: "Te same bloki, edycja w „Artykuły” (formularz)." },
-  { area: "Biblioteka, Podcast, Spotkania, Rozmowy 1:1", ok: false, note: "Treść w swoich modułach panelu; logika (płatności, zapisy, dostęp) nie jest edytowalna wizualnie." },
+  { area: "Biblioteka, Podcast, Spotkania, Rozmowy 1:1", ok: false, note: "W kreatorze możesz dodać sekcje nad i pod modułem. Logika modułu pozostaje niezależna." },
   { area: "Rozmowy społeczności, Moje TNB", ok: false, note: "Dane użytkowników i uprawnienia — tylko moderacja w panelu." },
   { area: "Formularze i komunikaty systemowe", ok: false, note: "Pola i walidacja w kodzie; treść e-maili w „Szablony wiadomości”." },
 ];

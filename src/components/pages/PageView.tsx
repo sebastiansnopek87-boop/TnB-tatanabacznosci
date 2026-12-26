@@ -1,4 +1,5 @@
 import { useAuth } from "@/hooks/use-auth";
+import { LayoutBox } from "./StudioLayout";
 import { Painted } from "./Appearance";
 import type { MouseEvent, ReactNode } from "react";
 import { PageHeading, PageShell } from "@/components/tnb/PageShell";
@@ -16,7 +17,7 @@ type Props = {
 };
 // Visual Builder hooks: only set inside the admin builder; public rendering is unchanged.
 export type Sel = { i: number; el: string };
-export type EditApi = { sel: Sel | null; onSelect: (s: Sel | null, locked?: boolean) => void; zone?: (at: number) => ReactNode };
+export type EditApi = { handle?: (i:number)=>ReactNode; sel: Sel | null; onSelect: (s: Sel | null, locked?: boolean) => void; zone?: (at: number) => ReactNode };
 type A = (el: string) => Record<string, string>;
 const noA: A = () => ({});
 
@@ -235,7 +236,7 @@ export function PageView({ eyebrow, title, intro, sections: raw, imageSrc, previ
   const all = normalizeSections(raw);
   const visible = all.filter((s) => !s.hidden);
   const sections = edit ? all : status === "signed-out" ? visible : visible.map(memberSection);
-  const hasHero = sections[0]?.kind === "hero" || sections.some((s) => isHomeKind(s.kind));
+  const hasHero = sections[0]?.kind === "hero" || (sections.some((s) => isHomeKind(s.kind)) && (!title || sections[0]?.kind==="home_cinematic" || sections[0]?.kind==="home_hero"));
   const onClick = (e: MouseEvent<HTMLDivElement>) => {
     if (!edit) return;
     const t = e.target as HTMLElement;
@@ -256,11 +257,12 @@ export function PageView({ eyebrow, title, intro, sections: raw, imageSrc, previ
         {sections.map((s, i) => edit ? (
           <div key={s.id}>
             <div data-sec={i} {...(edit.sel?.i === i && edit.sel.el === "section" ? { "data-sec-on": "" } : {})} className={s.hidden ? "opacity-40" : ""}>
-              <Painted s={s}><Section s={s} first={i === 0 && !hasHero} src={s.image ? imageSrc(s.image) : undefined} sel={edit.sel?.i === i ? edit.sel.el : null} imageSrc={imageSrc} /></Painted>
+              <LayoutBox s={s}><Painted s={s}><Section s={s} first={i === 0 && !hasHero} src={s.image ? imageSrc(s.image) : undefined} sel={edit.sel?.i === i ? edit.sel.el : null} imageSrc={imageSrc} /></Painted></LayoutBox>
+              {edit.sel?.i===i && edit.handle?.(i)}
             </div>
             {edit.zone?.(i + 1)}
           </div>
-        ) : <Painted s={s} key={s.id}><Section s={s} first={i === 0 && !hasHero} src={s.image ? imageSrc(s.image) : undefined} imageSrc={imageSrc} /></Painted>)}
+        ) : <LayoutBox s={s} key={s.id}><Painted s={s}><Section s={s} first={i === 0 && !hasHero} src={s.image ? imageSrc(s.image) : undefined} imageSrc={imageSrc} /></Painted></LayoutBox>)}
       </div>
     </PageShell>
     </div>
@@ -269,6 +271,7 @@ export function PageView({ eyebrow, title, intro, sections: raw, imageSrc, previ
 
 // Sections only, without the page shell — used inside article pages.
 export function PageSections({ sections: raw, imageSrc }: { sections: PageSection[]; imageSrc: (file: string) => string | undefined }) {
-  const sections = normalizeSections(raw).filter((s) => !s.hidden);
-  return <>{sections.map((s, i) => <Section key={s.id} s={s} first={i === 0} src={s.image ? imageSrc(s.image) : undefined} />)}</>;
+  const {status}=useAuth();
+  const sections = normalizeSections(raw).filter((s) => !s.hidden).map(s=>status==="signed-out"?s:memberSection(s));
+  return <>{sections.map((s, i) => <LayoutBox key={s.id} s={s}><Painted s={s}><Section s={s} first={i === 0} src={s.image ? imageSrc(s.image) : undefined} imageSrc={imageSrc} /></Painted></LayoutBox>)}</>;
 }

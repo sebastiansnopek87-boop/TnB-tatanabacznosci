@@ -11,6 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { errMsg } from "@/components/admin/format";
 import { PageView } from "@/components/pages/PageView";
 import { SectionsEditor } from "@/components/pages/SectionsEditor";
+import { StudioStart } from "@/components/pages/builder/StudioStart";
 import { VisualBuilder } from "@/components/pages/builder/VisualBuilder";
 import {
   adminSaveDraft, adminCheckSlug, adminCreatePageUpload, adminGetPage, adminListPages, adminPageImageUrls, adminSavePage, adminSetPageStatus,
@@ -49,6 +50,7 @@ function PagesAdmin() {
         <h1 className="font-display text-3xl font-semibold uppercase">Strony</h1>
         <Button onClick={() => { setNewLegal(null); setEditing("new"); }}><Plus className="mr-1 h-4 w-4" />Nowa podstrona</Button>
       </div>
+      {list.data && <StudioStart pages={list.data} open={setVisual}/>}
       <p className="mt-2 text-sm text-muted-foreground">Kliknij „Edytuj wizualnie”, a następnie wybierz element na stronie. W panelu „Wygląd sekcji” ustawisz kolory, krój pisma i zaokrąglenia. Zapisany szkic zobaczą odwiedzający dopiero po publikacji.</p>
       {list.isLoading && <p className="mt-6 text-sm text-muted-foreground">Wczytywanie…</p>}
       {list.error && <p className="mt-6 text-sm text-destructive">{errMsg(list.error)}</p>}

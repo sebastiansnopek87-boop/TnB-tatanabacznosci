@@ -4,7 +4,9 @@ import { toast } from "sonner";
 import { ArrowUpRight, Menu, Search, UserRound, X } from "lucide-react";
 import { createPortal } from "react-dom";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
-import { useQueryClient } from "@tanstack/react-query";
+import { studioMenu,studioSlug } from "@/lib/studio";
+import { getPublicPage } from "@/lib/api/pages";
+import { useQuery,useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import logo from "@/assets/logo-384.webp";
@@ -37,6 +39,10 @@ export function SiteHeader() {
   const brand = useBrand();
   const slogan = getBrandSlogan(brand);
   const [open, setOpen] = useState(false);
+  const slug=studioSlug("menu");
+  const {data:menuPage}=useQuery({queryKey:["studio-layout",slug],queryFn:()=>getPublicPage({data:{slug}}),enabled:open,staleTime:60000,retry:false});
+  const custom=menuPage?.slug===slug && !menuPage.system_key ? studioMenu(menuPage.sections).filter(item=>visiblePath(item.to,"menu")) : [];
+  const navigation=custom.length ? custom : NAV.filter(item=>visiblePath(item.to,"menu"));
   const [searchOpen, setSearchOpen] = useState(false);
   const menuRef = useRef<HTMLButtonElement>(null);
   const searchRef = useRef<HTMLButtonElement>(null);
@@ -161,8 +167,8 @@ export function SiteHeader() {
               <p id="tnb-menu-title" className="mb-4 text-[10px] uppercase text-menu-gold/75 sm:mb-5">Odkryj TNB</p>
               <div className="grid gap-7 lg:grid-cols-[minmax(0,1fr)_210px] lg:gap-12">
                 <nav aria-label="Menu główne" className="grid min-w-0 content-start gap-x-8 sm:grid-cols-2">
-                  {NAV.filter(item => visiblePath(item.to, "menu")).map((item, index) => (
-                    <Link key={item.label} to={item.to} onClick={() => setOpen(false)} aria-current={isActive(item.to) ? "page" : undefined}
+                  {navigation.map((item, index) => (
+                    <Link key={item.to} to={item.to} onClick={() => setOpen(false)} aria-current={isActive(item.to) ? "page" : undefined}
                       className={`group grid min-h-[56px] min-w-0 grid-cols-[24px_minmax(0,1fr)_20px] items-center gap-3 border-b border-menu-gold/20 py-3 transition-colors hover:bg-menu-gold/5 hover:text-menu-gold focus-visible:bg-menu-gold/5 focus-visible:outline-2 focus-visible:outline-menu-gold focus-visible:outline-offset-4 sm:min-h-[72px] ${isActive(item.to) ? "text-menu-gold" : "text-foreground"}`}>
                       <span aria-hidden="true" className="font-sans text-xs text-menu-gold/70 lg:text-[13px]">{String(index + 1).padStart(2, "0")}</span>
                       <span className="min-w-0 break-words font-display text-2xl font-normal leading-tight tracking-normal sm:text-[28px] lg:text-[32px]">{item.label}</span>

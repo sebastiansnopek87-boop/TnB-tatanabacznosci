@@ -34,6 +34,7 @@ try {
     const reply = json => route.fulfill({json,headers});
     if (req.method() === "OPTIONS") return reply({});
     if (url.pathname.endsWith("/auth/v1/user")) { console.log("fixture account"); return reply(user); }
+    if (url.pathname.endsWith("/articles") || url.pathname.endsWith("/article_categories")) return reply([]);
     if (url.pathname.endsWith("/rpc/community_alerts")) return reply([]);
     if (url.pathname.endsWith("/rpc/has_role")) return reply(true);
     if (url.pathname.endsWith("/platform_settings")) return reply(settings);
@@ -59,7 +60,11 @@ try {
       case "getPlatformSettings": return reply({settings,canEdit:true,email:{}});
       case "getBrandSettings": return reply({settings:settings.brand_settings,canEdit:true});
       case "saveBrandSettings": settings.brand_settings = body.settings; return reply({ok:true});
-      case "getPublicPage": return reply({...record,slug:body.data.key,sections:[{
+      case "getPublicPage":
+        if(body.data.slug==="tnb-uklad-menu")return reply({...record,slug:body.data.slug,sections:[{...record.sections[0],kind:"home_quicknav",items:[{title:"Zobacz podcast",href:"/podcast",body:""}]}]});
+        if(body.data.slug==="tnb-uklad-artykuly")return reply({...record,slug:body.data.slug,sections:[{...record.sections[0],heading:"Nad listą artykułów"},{...record.sections[0],id:"s2",heading:"Pod listą artykułów",settings:{studioSlot:"below"}}]});
+        if(body.data.slug)return reply(null);
+        return reply({...record,slug:body.data.key,sections:[{
         ...record.sections[0], kind:"cta", heading:"Twój pierwszy krok",
         body:"Zajrzyj do społeczności. Jeśli zechcesz uczestniczyć aktywnie, możesz założyć konto.",
         buttons:[{label:"Przeczytaj artykuły",href:"/artykuly"},{label:"Załóż konto",href:"/auth?tryb=rejestracja"},{label:"Poznaj społeczność",href:"/spolecznosc"}]
@@ -148,6 +153,28 @@ try {
   assert.equal(record.draft.sections[0].settings.tnbFont,"serif");
   await page.getByText("Edytuj wizualnie",{exact:true}).click();
   await page.frameLocator("iframe").locator(".tnbFont").first().waitFor({state:"attached"});
+  const frame=page.frameLocator("iframe");
+  await frame.getByText("Nagłówek",{exact:true}).first().click();
+  await page.getByText(/Układ i rozmiar/).click();
+  const width=page.getByRole("slider",{name:"Szerokość",exact:true});
+  await width.press("ArrowLeft");
+  await frame.locator(".studiowidth").waitFor();
+  await page.getByRole("button",{name:"Telefon",exact:true}).click();
+  await width.press("ArrowLeft");
+  await page.getByText("Zapisz szkic",{exact:true}).click();
+  await page.getByText(/Zapisano wersję roboczą/).first().waitFor();
+  const styles=record.draft.sections[0].settings;
+  assert.equal(JSON.parse(styles.layoutdesktop).width,99);
+  assert.equal(JSON.parse(styles.layoutphone).width,98);
+  assert.equal(record.sections[0].settings,undefined);
+  console.log("OK: independent desktop and mobile section widths, draft only");
+  await page.goto(base+"/o-tnb");
+  await page.getByRole("button",{name:"Menu",exact:true}).click();
+  await page.getByRole("link",{name:/Zobacz podcast/i}).waitFor();
+  await page.goto(base+"/artykuly");
+  await page.getByText("Nad listą artykułów",{exact:true}).first().waitFor();
+  await page.getByText("Pod listą artykułów",{exact:true}).first().waitFor();
+  console.log("OK: published menu and module slots");
   assert.deepEqual(errors,[]);
   console.log("OK: admin header override, independent unsaved fields, reload, CMS draft and visual appearance");
 } catch (error) { console.error(errors,page.url(),(await page.locator("body").innerText()).slice(0,600)); throw error; } finally { await browser.close(); }
