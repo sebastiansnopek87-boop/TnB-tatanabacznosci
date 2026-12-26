@@ -34,6 +34,7 @@ try {
     const reply = json => route.fulfill({json,headers});
     if (req.method() === "OPTIONS") return reply({});
     if (url.pathname.endsWith("/auth/v1/user")) { console.log("fixture account"); return reply(user); }
+    if (url.pathname.endsWith("/rpc/community_alerts")) return reply([]);
     if (url.pathname.endsWith("/rpc/has_role")) return reply(true);
     if (url.pathname.endsWith("/platform_settings")) return reply(settings);
     if (url.pathname.startsWith("/storage/v1/object/upload/sign/")) {
