@@ -56,7 +56,8 @@ try {
   assert.equal(await bar.getByRole("button",{name:"Pokaż odtwarzacz"}).isVisible(),true);
   await page.getByRole("button",{name:"Menu",exact:true}).click();
   await page.getByRole("dialog").getByRole("link",{name:"Biblioteka",exact:true}).click();
-  await page.waitForURL("**/biblioteka");
+  await page.waitForURL(url => url.pathname.replace(/\/$/, "") === "/biblioteka", {waitUntil:"domcontentloaded"}).catch((error)=>{console.error("Actual URL after navigation:",page.url());throw error;});
+  await page.getByRole("heading",{name:"Biblioteka TNB",exact:true}).waitFor();
   await page.waitForFunction(()=>document.querySelector("audio")===window.__testAudio&&!window.__testAudio.paused);
   await bar.getByRole("button",{name:"Pokaż odtwarzacz"}).click();
   await bar.getByRole("button",{name:"Rozwiń odtwarzacz"}).click();
