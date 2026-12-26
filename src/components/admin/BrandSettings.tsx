@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
-import logo from "@/assets/logo.png";
+import logo from "@/assets/logo-384.webp";
 
 // Branding = public data only: logo, favicon, og_image, header_image, header_size,
 // site_name, slogan, show_slogan, public_title, public_description, site_url. Secrets stay in the secure store.
@@ -50,7 +50,7 @@ function ImageField({ label, hint, accept, value, preview, busy, canEdit, onPick
         <div className="flex flex-wrap gap-2">
           {canEdit && <Button type="button" variant="outline" disabled={busy} onClick={() => ref.current?.click()}>{busy ? "Przesyłanie…" : "Wybierz plik"}</Button>}
           {canEdit && value && <Button type="button" variant="outline" disabled={busy} onClick={onClear} aria-label={`Usuń ${label}`}><X className="h-4 w-4" />Usuń</Button>}
-          <input ref={ref} type="file" accept={accept} className="hidden" aria-label={`Plik: ${label}`} onChange={(e) => { const f = e.target.files?.[0]; if (f) onPick(f); if (ref.current) ref.current.value = ""; }} />
+          <input ref={ref} type="file" disabled={!canEdit || busy} accept={accept} className="hidden" aria-label={`Plik: ${label}`} onChange={(e) => { const f = e.target.files?.[0]; if (f) onPick(f); if (ref.current) ref.current.value = ""; }} />
         </div>
       </div>
     </div>
@@ -101,7 +101,7 @@ export function BrandSettings({ canEdit }: { canEdit: boolean }) {
   };
   const header = f.header_image ? previews["header_image"] ?? brandImageUrl(f.header_image)
     : previews["logo"] ?? brandImageUrl(f.logo);
-  const size = ({small:48,medium:74,large:92,very_large:110} as Record<string,number>)[f.header_size] ?? 74;
+  const size = ({small:48,medium:92,large:112,very_large:132} as Record<string,number>)[f.header_size] ?? 92;
 
   async function upload(key: string, file: File) {
     setBusy(true);
@@ -117,7 +117,7 @@ export function BrandSettings({ canEdit }: { canEdit: boolean }) {
   }
 
   async function onSave() {
-    if (!f || busy || saving || !dirty) return;
+    if (!canEdit || !f || busy || saving || !dirty) return;
     setSaving(true); setProblem("");
     try {
       const before = read((await getBrandSettings()).settings);
@@ -170,8 +170,8 @@ export function BrandSettings({ canEdit }: { canEdit: boolean }) {
 
       <div className="space-y-2 rounded-lg border border-border p-3">
         <p className="text-xs uppercase tracking-wider text-gold">Podgląd nagłówka na telefonie</p>
-        <div className="flex items-center gap-3"><img src={header ?? logo} width={size} height={size} className="shrink-0 object-contain" alt="Znak w nagłówku" />
-          <div className="min-w-0 break-words font-display font-semibold uppercase">{f.site_name || "Tata Na Baczności"}{f.show_slogan && <small className="block">{f.slogan}</small>}</div>
+        <div className="flex items-center gap-3"><img src={header ?? logo} width={Math.min(size,56)} height={Math.min(size,74)} className="shrink-0 object-contain" alt="Znak w nagłówku" />
+          <div className="min-w-0 break-words font-display text-sm font-bold uppercase text-copper">{f.site_name || "Tata Na Baczności"}{f.show_slogan && <small className="block">{f.slogan}</small>}</div>
         </div>
         <p className="text-sm">{f.header_image ? "Osobny obraz zasłania logo w nagłówku. Zmiana logo nie zmieni tego obrazu." : "Nagłówek korzysta z głównego logo."}</p>
         {f.header_image && canEdit && <Button disabled={ro} type="button" variant="outline" onClick={() => set("header_image", "")}>Użyj logo także w nagłówku</Button>}
@@ -204,9 +204,10 @@ export function BrandSettings({ canEdit }: { canEdit: boolean }) {
         <p className="text-xs text-muted-foreground">Tytuł i opis widoczne w wynikach wyszukiwania oraz przy udostępnianiu strony głównej. Podstrony zachowują własne tytuły i opisy.</p>
         <div className="space-y-2"><Label htmlFor="bs-name">Nazwa witryny (napis obok logo w lewym górnym rogu)</Label>
           <Input id="bs-name" disabled={ro} value={f.site_name} maxLength={200} onChange={(e) => set("site_name", e.target.value)} placeholder="Tata Na Baczności" />
+          <p className="text-xs text-muted-foreground">Podgląd znaku i nazwy na komputerze</p>
           <div className="flex items-center gap-3 border border-border/60 bg-surface-deep p-3">
             <img src={header ?? logo} alt="" style={{ width: size, height: size }} className="shrink-0 object-contain" />
-            <span className="text-copper font-display text-xl font-bold uppercase tracking-[0.12em]">{f.site_name || "Tata Na Baczności"}</span>
+            <span className="min-w-0 break-words text-copper font-display text-[1.45rem] font-bold uppercase">{f.site_name || "Tata Na Baczności"}</span>
           </div></div>
         <div className="space-y-2"><Label htmlFor="bs-title">Publiczny tytuł strony głównej</Label>
           <Input id="bs-title" disabled={ro} value={f.public_title} maxLength={200} onChange={(e) => set("public_title", e.target.value)} placeholder="np. Tata Na Baczności — Ojcostwo to służba" /></div>

@@ -20,12 +20,12 @@ try {
     if (url.origin === base) return route.continue();
     if (!url.hostname.endsWith(".supabase.co")) return route.abort();
     project = url.hostname.split(".")[0];
-    const headers = {"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"*","Access-Control-Allow-Methods":"GET,POST,OPTIONS,PUT"};
+    const headers = {"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info, accept-profile, x-supabase-api-version","Access-Control-Allow-Methods":"GET,POST,OPTIONS,PUT"};
     const reply = json => route.fulfill({json,headers});
     if (req.method() === "OPTIONS") return reply({});
     if (url.pathname.endsWith("/auth/v1/user")) return reply(user);
     if (url.pathname.endsWith("/rpc/has_role")) return reply(true);
-    if (url.pathname.endsWith("/platform_settings")) return reply([settings]);
+    if (url.pathname.endsWith("/platform_settings")) return reply(settings);
     if (req.resourceType() === "image") return route.fulfill({contentType:"image/svg+xml",body:'<svg xmlns="http://www.w3.org/2000/svg" width="50" height="50"/>'});
     const body = req.postData() && req.headers()["content-type"]?.includes("json") ? req.postDataJSON() : {};
     switch(body?.action) {
@@ -41,7 +41,7 @@ try {
       default: return reply(null);
     }
   });
-  await Promise.all([page.waitForRequest(r => r.url().includes("/platform_settings")),page.goto(base+"/auth")]);
+  await Promise.all([page.waitForResponse(r => r.url().includes("/platform_settings")),page.goto(base+"/auth")]);
   assert.ok(project);
   await page.evaluate(({project,user})=>localStorage.setItem("sb-"+project+"-auth-token", JSON.stringify({
     access_token:"isolated-fixture",refresh_token:"fixture",expires_at:Math.floor(Date.now()/1000)+3600,user
@@ -76,4 +76,4 @@ try {
   await page.frameLocator("iframe").locator(".tnbFont").first().waitFor({state:"attached"});
   assert.deepEqual(errors,[]);
   console.log("OK: admin header override, independent unsaved fields, reload, CMS draft and visual appearance");
-} catch (error) { console.error(errors); throw error; } finally { await browser.close(); }
+} catch (error) { console.error(errors,page.url(),(await page.locator("body").innerText()).slice(0,600)); throw error; } finally { await browser.close(); }

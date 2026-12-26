@@ -1,3 +1,4 @@
+import { PrelaunchIntro } from "./PrelaunchIntro";
 import { useRef, useState, type FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, CheckCircle2, Loader2, Mail } from "lucide-react";
@@ -37,26 +38,7 @@ export function PrelaunchPage({ message, platformName }: { message: string; plat
       <div aria-hidden className="absolute inset-0 -z-20 bg-[radial-gradient(ellipse_at_78%_18%,rgba(160,119,66,0.2),transparent_42%),radial-gradient(ellipse_at_12%_88%,rgba(160,119,66,0.12),transparent_38%)]" />
       <div aria-hidden className="absolute inset-0 -z-10 opacity-[0.08]" style={{ backgroundImage: "linear-gradient(rgba(255,255,255,.12) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.12) 1px, transparent 1px)", backgroundSize: "48px 48px" }} />
       <div className="mx-auto grid w-full max-w-6xl items-center gap-14 lg:grid-cols-[1.05fr_.95fr] lg:gap-20">
-        <section className="max-w-2xl">
-          <div className="flex items-center gap-4">
-            <img src={logoSrc} alt="Logo Tata Na Baczności" className="h-20 w-20 object-contain sm:h-24 sm:w-24" />
-            <div>
-              <p className="font-display text-lg font-semibold uppercase tracking-[0.12em] text-[#c49a61] sm:text-2xl">{brand?.site_name || platformName}</p>
-              {brand?.slogan && <p className="mt-1 text-xs uppercase tracking-[0.16em] text-[#c5b9a5]">{brand.slogan}</p>}
-            </div>
-          </div>
-          <p className="mt-16 text-xs font-semibold uppercase tracking-[0.28em] text-[#c49a61]">Przedpremiera · Tata Na Baczności</p>
-          <h1 className="mt-5 max-w-xl font-display text-5xl font-semibold uppercase leading-[0.98] tracking-[0.015em] sm:text-7xl">
-            {brand?.public_title || <>Tu powstaje <span className="text-[#c49a61]">coś ważnego.</span></>}
-          </h1>
-          <p className="mt-8 max-w-xl whitespace-pre-line text-base leading-8 text-[#d1c9bb] sm:text-lg">
-            {message || brand?.public_description || "Pracujemy nad miejscem, w którym będzie można znaleźć prawdziwe rozmowy o ojcostwie, rodzinie, odpowiedzialności i życiu. Jeszcze chwila cierpliwości."}
-          </p>
-          <div className="mt-10 flex items-center gap-3 text-sm text-[#c49a61]">
-            <span className="h-px w-12 bg-[#a77d49]" />
-            <span className="uppercase tracking-[0.18em]">Pracujemy nad uruchomieniem</span>
-          </div>
-        </section>
+        <PrelaunchIntro brand={brand} platformName={platformName} message={message} logoSrc={logoSrc} />
 
         <section className="border border-[#a77d49]/45 bg-[#211f1a]/90 p-6 shadow-2xl shadow-black/30 sm:p-9">
           <div className="flex items-center gap-3 text-[#c49a61]">

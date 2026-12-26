@@ -1,3 +1,6 @@
+import { PrelaunchIntro } from "@/components/tnb/PrelaunchIntro";
+import { brandSrc, useBrand } from "@/hooks/use-brand-settings";
+import logo from "@/assets/logo-384.webp";
 import { getNotificationOverview } from "@/lib/api/notifications";
 import { usePendingEdits } from "@/components/admin/usePendingEdits";
 import { createFileRoute, Link } from "@tanstack/react-router";
@@ -40,7 +43,8 @@ function Section({ title, hint, children }: { title: string; hint?: string; chil
   );
 }
 
-function PrelaunchSettings({ initialEnabled, initialMessage }: { initialEnabled: boolean; initialMessage: string }) {
+function PrelaunchSettings({ initialEnabled, initialMessage, name }: { initialEnabled: boolean; initialMessage: string; name: string }) {
+  const brand = useBrand();
   const qc = useQueryClient();
   const [enabled, setEnabled] = useState(initialEnabled);
   const [message, setMessage] = useState(initialMessage);
@@ -58,9 +62,14 @@ function PrelaunchSettings({ initialEnabled, initialMessage }: { initialEnabled:
       return;
     }
     if (enabled && !initialEnabled && !window.confirm("Włączyć stronę przedpremierową? Goście zobaczą zapowiedź zamiast platformy. Administratorzy zachowają dostęp do pełnej strony.")) return;
+    if (!enabled && initialEnabled && !window.confirm("Otworzyć platformę dla wszystkich odwiedzających? Strona przedpremierowa zniknie.")) return;
     setBusy(true);
     try {
       await setPrelaunchSettings({ data: { enabled, message } });
+      const verified = await getPlatformSettings();
+      if (verified.settings.maintenance_enabled !== enabled || verified.settings.maintenance_message.trim() !== message.trim()) throw new Error("Nie potwierdzono ustawień zapowiedzi.");
+      qc.setQueryData(["admin-platform-settings"], verified);
+      setMessage(verified.settings.maintenance_message);
       toast.success(enabled ? "Strona przedpremierowa została włączona." : "Strona przedpremierowa została wyłączona.");
       await qc.invalidateQueries({ queryKey: ["admin-platform-settings"] });
       await qc.invalidateQueries({ queryKey: ["platform-settings-public"] });
@@ -85,7 +94,13 @@ function PrelaunchSettings({ initialEnabled, initialMessage }: { initialEnabled:
         <Textarea id="prelaunch-message" disabled={busy} rows={4} maxLength={500} value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Napisz krótko, co powstaje i dlaczego warto tu wrócić." />
         <p className="text-xs text-muted-foreground">{message.length}/500 znaków</p>
       </div>
-      <Button type="button" disabled={busy} onClick={save}>{busy ? "Zapisywanie…" : "Zapisz i zastosuj ustawienia"}</Button>
+      <details className="rounded border border-border p-3">
+        <summary className="cursor-pointer text-sm font-medium text-gold">Podgląd zapowiedzi z zapisanym logo</summary>
+        <div className="mt-4 overflow-hidden rounded bg-[#171613] p-5 text-[#f4f0e7]">
+          <PrelaunchIntro brand={brand} platformName={name} message={message} logoSrc={brandSrc(brand?.logo) || logo}/>
+        </div>
+      </details>
+      <Button type="button" disabled={busy || (enabled === initialEnabled && message === initialMessage)} onClick={save}>{busy ? "Zapisywanie…" : "Zapisz i zastosuj ustawienia"}</Button>
     </Section>
   );
 }
@@ -157,7 +172,7 @@ function PlatformSettings() {
       <p className="text-sm text-muted-foreground">Każda sekcja ma własny zapis. Teksty, zdjęcia i wygląd podstron zmienisz w <Link className="text-gold underline" to="/admin/strony">edytorze stron</Link>.</p>
       <BrandSettings canEdit={!ro} />
 
-      <div id="premiera"><PrelaunchSettings initialEnabled={data.settings.maintenance_enabled} initialMessage={data.settings.maintenance_message} /></div>
+      <div id="premiera"><PrelaunchSettings name={data.settings.platform_name} initialEnabled={data.settings.maintenance_enabled} initialMessage={data.settings.maintenance_message} /></div>
 
       <div id="moduly"><ModuleVisibilitySettings value={data.settings.module_visibility} canEdit={!ro} /></div>
       <div id="efekty"><VisualEffectsSettings value={data.settings.visual_effects} canEdit={!ro} /></div>
