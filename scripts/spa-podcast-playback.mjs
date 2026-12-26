@@ -65,6 +65,9 @@ try {
   assert.equal(await banner.count(),0);
   assert.deepEqual(external,[]);
   console.log("OK: cookie banner and preferences 320/390/768/1440, refusal persists");
+  await page.locator("footer").getByText("Ustawienia cookies",{exact:true}).first().click();
+  await settingsDialog.getByRole("checkbox",{name:/Wznawianie podcastów/}).check();
+  await settingsDialog.getByText("Zapisz wybór").click();
   const nav = page.getByRole("navigation",{name:"Wybierz rodzaj materiału"});
   await nav.getByRole("button",{name:"Podcasty",exact:true}).waitFor();
   assert.equal(await nav.getByRole("button",{name:"Muzyka"}).count(),0);
@@ -125,7 +128,8 @@ try {
       await settingsDialog.getByText("Zapisz wybór").click();
       await film.locator("iframe").waitFor({state:"attached"});
       await page.locator("footer").getByText("Ustawienia cookies",{exact:true}).first().click();
-      await settingsDialog.getByText("Tylko niezbędne").click();
+      await settingsDialog.getByRole("checkbox",{name:/YouTube/}).uncheck();
+      await settingsDialog.getByText("Zapisz wybór").click();
       assert.equal(await film.locator("iframe").count(),0);
       console.log("OK: YouTube blocked before opt-in and removed after withdrawal");
     }
