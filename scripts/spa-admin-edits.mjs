@@ -10,15 +10,15 @@ const settings = { platform_name:"TnB", maintenance_enabled:false, maintenance_m
 const record = {id:user.id, slug:"test", title:"Opublikowana", intro:"", status:"published", updated_at:stamp, system_key:null,
   sections:[{id:"s1",kind:"text",heading:"Nagłówek",body:"Treść",image:null,items:[],buttons:[]}],seo_title:"",seo_description:""};
 const errors = [];
+const page = await browser.newPage({serviceWorkers:"block"});
 try {
-  const page = await browser.newPage({serviceWorkers:"block"});
   page.setDefaultTimeout(7500);
   page.on("pageerror", e => errors.push(e.message));
   let project;
   await page.route("**/*", async route => {
     const req = route.request(), url = new URL(req.url());
     if (url.origin === base) return route.continue();
-    if (!url.hostname.endsWith(".supabase.co")) return route.abort();
+    if (!url.pathname.match(/^\/(rest|functions|auth|storage)\/v1\//)) return route.abort();
     project = url.hostname.split(".")[0];
     const headers = {"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info, accept-profile, x-supabase-api-version","Access-Control-Allow-Methods":"GET,POST,OPTIONS,PUT"};
     const reply = json => route.fulfill({json,headers});
@@ -28,6 +28,7 @@ try {
     if (url.pathname.endsWith("/platform_settings")) return reply(settings);
     if (req.resourceType() === "image") return route.fulfill({contentType:"image/svg+xml",body:'<svg xmlns="http://www.w3.org/2000/svg" width="50" height="50"/>'});
     const body = req.postData() && req.headers()["content-type"]?.includes("json") ? req.postDataJSON() : {};
+    console.log("fixture",url.pathname,body?.action ?? req.method());
     switch(body?.action) {
       case "getPlatformSettings": return reply({settings,canEdit:true,email:{}});
       case "getBrandSettings": return reply({settings:settings.brand_settings,canEdit:true});
@@ -38,12 +39,12 @@ try {
         record.draft = body.data.draft;
         record.draft_updated_at = new Date().toISOString();
         return reply({savedAt:record.draft_updated_at});
-      default: return reply(null);
+      default: return reply({});
     }
   });
   await Promise.all([page.waitForResponse(r => r.url().includes("/platform_settings")),page.goto(base+"/auth")]);
   assert.ok(project);
-  await page.evaluate(({project,user})=>localStorage.setItem("sb-"+project+"-auth-token", JSON.stringify({
+  await page.addInitScript(({project,user})=>localStorage.setItem("sb-"+project+"-auth-token", JSON.stringify({
     access_token:"isolated-fixture",refresh_token:"fixture",expires_at:Math.floor(Date.now()/1000)+3600,user
   })),{project,user});
   await page.goto(base+"/admin/ustawienia");
@@ -54,19 +55,22 @@ try {
   await page.getByText("Użyj logo także w nagłówku",{exact:true}).click();
   assert.match(await header.getAttribute("src"),/main.png/);
   await page.getByText("Zapisz wygląd marki",{exact:true}).click();
-  await page.getByText("Zapis potwierdzony w ustawieniach publicznych.").first().waitFor();
+  await page.getByText("Wyświetlasz zapisaną wersję marki",{exact:true}).waitFor();
+  assert.equal(settings.brand_settings.header_image,"");
   assert.equal(await page.locator("#pn").inputValue(),"Niezapisany tekst");
+  console.log("reload",page.url());
   await page.reload();
   await header.waitFor();
   assert.match(await header.getAttribute("src"),/main.png/);
   await page.goto(base+"/admin/strony");
   await page.getByText("Formularz",{exact:true}).click();
-  const title = page.getByLabel("Tytuł strony",{exact:true});
+  const title = page.getByRole("textbox",{name:"Tytuł strony",exact:true});
   await title.fill("Nowy szkic");
   await page.getByText("Wygląd sekcji",{exact:true}).click();
   await page.getByLabel("Krój pisma").selectOption("serif");
   await page.getByText("Zapisz szkic",{exact:true}).click();
   await page.getByText(/Szkic zapisany. Aby pokazać/).first().waitFor();
+  console.log("reload",page.url());
   await page.reload();
   await page.getByText("Formularz",{exact:true}).click();
   assert.equal(await title.inputValue(),"Nowy szkic");
