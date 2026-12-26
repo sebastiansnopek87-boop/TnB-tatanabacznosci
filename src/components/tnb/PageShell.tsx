@@ -1,12 +1,21 @@
-import type { ReactNode } from "react";
+import { lazy,Suspense,type ReactNode } from "react";
 import { SiteHeader } from "./SiteHeader";
 import { SiteFooter } from "./SiteFooter";
 
+import { useRouterState } from "@tanstack/react-router";
+import { layouts } from "@/lib/studio";
+const ModuleLayout=lazy(()=>import("./ModuleLayout").then(m=>({default:m.ModuleLayout})));
 export function PageShell({ children }: { children: ReactNode }) {
+  const path=useRouterState({select:s=>s.location.pathname}).replace(/^\/|\/$/g,"");
+  const enabled=layouts.some(([key])=>key!=="menu"&&key===path);
   return (
     <div className="flex min-h-screen flex-col bg-background">
       <SiteHeader />
-      <main className="flex-1">{children}</main>
+      <main className="flex-1">
+        {enabled && <Suspense fallback={null}><ModuleLayout path={path} below={false}/></Suspense>}
+        {children}
+        {enabled && <Suspense fallback={null}><ModuleLayout path={path} below/></Suspense>}
+      </main>
       <SiteFooter />
     </div>
   );

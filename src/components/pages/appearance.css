@@ -5,3 +5,22 @@
 .tnbFont :is(h1,h2,h3,h4,p,li,blockquote,figcaption,a,button) { font-family: var(--tnbFont) !important; }
 .tnbSize :is(p,li,blockquote,figcaption) { font-size: var(--tnbSize) !important; line-height: 1.55; }
 .tnbRadius :is(img,a,button) { border-radius: var(--tnbRadius) !important; }
+
+/* Only explicitly enabled properties override the original block layout. */
+.studio-box { min-width:0; max-width:100%; overflow-wrap:anywhere; }
+.studio-box.studiowidth { width:var(--studiowidth); }
+.studio-box.studioalign { margin-inline: var(--studioleft) var(--studioright); }
+.studio-box.studiohide { display:none; }
+.studio-box.studioround { border-radius:var(--studioround); overflow:clip; }
+.studioheight section { min-height:var(--studioheight); }
+.studiopad section { padding-block:var(--studiopad) !important; }
+.studioside section { padding-inline:min(var(--studioside),20%) !important; }
+.studiogap .grid { gap:var(--studiogap) !important; }
+.studiocolumns :is(.cinematic-scenes,section>.grid,.mt-12.grid) { grid-template-columns:repeat(var(--studiocolumns),minmax(0,1fr)) !important; }
+.studioheading :is(h1,h2,h3) { font-size:var(--studioheading) !important; }
+.studio-box:is(.studiox,.studioy) img { object-position:var(--studiox,50%) var(--studioy,50%) !important; }
+.studiobrightness img { filter:brightness(var(--studiobrightness)); }
+.studio-cell[data-over] { outline:2px solid var(--color-gold); }
+.studio-cell { grid-column:span var(--wide,12); }
+@media (max-width:1023px) { .studio-cell { grid-column:span var(--middle,12); } }
+@media (max-width:639px) { .studio-cell { grid-column:span var(--small,12); } }
