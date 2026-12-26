@@ -62,6 +62,12 @@ type PublicEpisode = {
   featured: boolean; sort_order?: number; published_at: string | null; updated_at: string;
 };
 type EpisodeDetail = PublicEpisode & { description: string };
+type EpisodeRow = Omit<EpisodeDetail, "has_cover" | "has_audio" | "has_external" | "subtitle"> & {
+  subtitle: string | null;
+  cover_path: string | null;
+  audio_path: string | null;
+  external_url: string | null;
+};
 type EpisodeMedia =
   | { allowed: true; src: string | null; external: string | null }
   | { allowed: false; reason: "login" | "premium" };
@@ -134,7 +140,7 @@ async function existingPaths(db: Db, paths: Array<string | null | undefined>): P
   return present;
 }
 
-function toPublic(episode: any, present: Set<string>): EpisodeDetail {
+function toPublic(episode: EpisodeRow, present: Set<string>): EpisodeDetail {
   return {
     id: episode.id,
     slug: episode.slug,
@@ -145,8 +151,8 @@ function toPublic(episode: any, present: Set<string>): EpisodeDetail {
     description: episode.description,
     category: episode.category,
     access: episode.access,
-    has_cover: present.has(episode.cover_path),
-    has_audio: present.has(episode.audio_path),
+    has_cover: !!episode.cover_path && present.has(episode.cover_path),
+    has_audio: !!episode.audio_path && present.has(episode.audio_path),
     has_external: !!episode.external_url,
     duration_seconds: episode.duration_seconds,
     featured: episode.featured,
@@ -203,7 +209,7 @@ async function listEpisodes(db: Db): Promise<PublicEpisode[]> {
     .limit(300);
   if (error) throw new HttpError(500, "Nie udało się pobrać odcinków.");
   const present = await existingPaths(db, (data ?? []).flatMap((episode) => [episode.audio_path, episode.cover_path]));
-  return (data ?? []).map((episode: any) => {
+  return (data ?? []).map((episode) => {
     const { description: _description, ...rest } = toPublic(episode, present);
     return rest;
   });

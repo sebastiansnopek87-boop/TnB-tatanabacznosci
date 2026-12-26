@@ -16,6 +16,8 @@ type Playback = {
   savedPosition: (episode: PublicEpisode) => number;
 };
 const Context = createContext<Playback | null>(null);
+// The hook and its provider intentionally share one context.
+// eslint-disable-next-line react-refresh/only-export-components
 export function usePodcastPlayback() {
   const value = useContext(Context);
   if (!value) throw new Error("Brak odtwarzacza Głosu TnB.");
@@ -57,17 +59,19 @@ export function PodcastPlaybackProvider({ children, account }: { children: React
     setTime(0); setDuration(0); setMode("mini");
   }, [persist]);
 
+  const invalidate = useCallback(() => { generation.current++; }, []);
+
   useEffect(() => {
     alive.current = true;
     const a = audio.current;
     const save = () => persist();
     window.addEventListener("pagehide", save);
     return () => {
-      alive.current = false; generation.current++;
+      alive.current = false; invalidate();
       persist(); a?.pause(); a?.removeAttribute("src"); a?.load();
       window.removeEventListener("pagehide", save);
     };
-  }, [persist]);
+  }, [persist, invalidate]);
 
   const play = useCallback(async (token: number) => {
     const a = audio.current;
