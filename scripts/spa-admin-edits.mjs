@@ -58,6 +58,11 @@ try {
       case "getPlatformSettings": return reply({settings,canEdit:true,email:{}});
       case "getBrandSettings": return reply({settings:settings.brand_settings,canEdit:true});
       case "saveBrandSettings": settings.brand_settings = body.settings; return reply({ok:true});
+      case "getPublicPage": return reply({...record,slug:body.data.key,sections:[{
+        ...record.sections[0], kind:"cta", heading:"Twój pierwszy krok",
+        body:"Zajrzyj do społeczności. Jeśli zechcesz uczestniczyć aktywnie, możesz założyć konto.",
+        buttons:[{label:"Przeczytaj artykuły",href:"/artykuly"},{label:"Załóż konto",href:"/auth?tryb=rejestracja"},{label:"Poznaj społeczność",href:"/spolecznosc"}]
+      }]});
       case "adminListPages": return reply([record]);
       case "adminGetPage": return reply(record);
       case "adminSaveDraft":
@@ -69,9 +74,22 @@ try {
   });
   await Promise.all([page.waitForResponse(r => r.url().includes("/platform_settings")),page.goto(base+"/auth")]);
   assert.ok(project);
+  const cta = page.locator("section").filter({hasText:"Twój pierwszy krok"}).last();
+  const signup = cta.getByRole("link",{name:/załóż konto/i});
+  await page.goto(base+"/o-tnb");
+  await signup.waitFor();
+  assert.match(await cta.innerText(), /możesz założyć konto/i);
   await page.addInitScript(({project,user})=>localStorage.setItem("sb-"+project+"-auth-token", JSON.stringify({
     access_token:"isolated-fixture",refresh_token:"fixture",expires_at:Math.floor(Date.now()/1000)+3600,user
   })),{project,user});
+  for (const path of ["/o-tnb","/moja-historia"]) {
+    await page.goto(base+path);
+    await page.getByText("Wyloguj",{exact:true}).first().waitFor({state:"attached"});
+    await cta.getByRole("link",{name:/poznaj społeczność/i}).waitFor();
+    assert.equal(await cta.locator("a").count(),2);
+    assert.doesNotMatch(await cta.innerText(), /załóż konto|założyć konto/i);
+  }
+  console.log("OK: guest registration visible, signed-in CMS registration hidden on both pages");
   await page.goto(base+"/admin/ustawienia");
   const header = page.getByAltText("Znak w nagłówku");
   await header.waitFor();
