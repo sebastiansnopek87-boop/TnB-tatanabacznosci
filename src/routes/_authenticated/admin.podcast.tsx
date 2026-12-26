@@ -1,3 +1,4 @@
+import { usePendingEdits } from "@/components/admin/usePendingEdits";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -89,15 +90,17 @@ function Editor({ id, onClose, onSaved }: { id: string | null; onClose: () => vo
   const prevFn = adminPreviewAudio;
   const qc = useQueryClient();
   const cats = useQuery({ queryKey: ["library-categories"], queryFn: listCategories });
+  const [dirty, setDirty] = useState(false);
   const [f, setF] = useState<Form>(EMPTY); const [slugTouched, setSlugTouched] = useState(!!id);
   const cur = useQuery({ queryKey: ["admin-episode", id], queryFn: () => getFn({ data: { id: id! } }), enabled: !!id });
   const preview = useQuery({ queryKey: ["admin-episode-audio", id, cur.data?.audio_path], queryFn: () => prevFn({ data: { id: id! } }), enabled: !!cur.data?.audio_path });
   useEffect(() => {
+    if (dirty) return;
     const e = cur.data; if (!e) return;
     setF({ subtitle: e.subtitle ?? "", number: e.episode_number ? String(e.episode_number) : "", script: e.script ?? "", title: e.title, slug: e.slug, summary: e.summary, description: e.description, category: e.category, access: e.access as EpAccess, external_url: e.external_url ?? "",
       duration: fmtDuration(e.duration_seconds) ?? "", featured: e.featured, sort_order: String(e.sort_order), published: toLocal(e.published_at) });
   }, [cur.data]);
-  const set = <K extends keyof Form>(k: K, v: Form[K]) => setF((p) => ({ ...p, [k]: v }));
+  const set = <K extends keyof Form>(k: K, v: Form[K]) => { setDirty(true); setF((p) => ({ ...p, [k]: v })); };
   const refresh = () => { qc.invalidateQueries({ queryKey: ["admin-episode", id] }); qc.invalidateQueries({ queryKey: ["admin-podcast"] }); qc.invalidateQueries({ queryKey: ["podcast"] }); };
 
   const save = useMutation({
@@ -112,7 +115,7 @@ function Editor({ id, onClose, onSaved }: { id: string | null; onClose: () => vo
         published_at: f.published ? new Date(f.published).toISOString() : null,
       } });
     },
-    onSuccess: (r) => { toast.success("Zapisano."); refresh(); qc.invalidateQueries({ queryKey: ["admin-episode", r.id] }); onSaved(r.id); },
+    onSuccess: (r) => { setDirty(false); toast.success("Zapisano."); refresh(); qc.invalidateQueries({ queryKey: ["admin-episode", r.id] }); onSaved(r.id); },
     onError: (e) => toast.error(errMsg(e)),
   });
   const upload = useMutation({
@@ -132,12 +135,15 @@ function Editor({ id, onClose, onSaved }: { id: string | null; onClose: () => vo
   });
   const remove = useMutation({ mutationFn: (kind: "audio" | "cover") => rmFn({ data: { id: id!, kind } }), onSuccess: () => { toast.success("Usunięto."); refresh(); }, onError: (e) => toast.error(errMsg(e)) });
 
+  const working = save.isPending || upload.isPending || remove.isPending;
+  usePendingEdits(dirty || working, "Odcinek");
+  if (id && cur.error && !cur.data) return <p role="alert" className="text-destructive">{errMsg(cur.error)}</p>;
   if (id && cur.isLoading) return <p className="text-sm text-muted-foreground">Ładowanie…</p>;
   return (
-    <div className="max-w-3xl space-y-5">
+    <fieldset disabled={working} className="min-w-0 max-w-3xl space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-display text-3xl font-semibold uppercase">{id ? "Edycja odcinka" : "Nowy odcinek"}</h1>
-        <Button variant="outline" onClick={onClose}>← Wróć do listy</Button>
+        <Button variant="outline" onClick={() => { if (!dirty || confirm("Porzucić niezapisane zmiany?")) onClose(); }}>← Wróć do listy</Button>
       </div>
       {cur.data && <p className="text-xs text-muted-foreground">Status: {EP_STATUS[cur.data.status as EpStatus]} · publikację zmienisz na liście odcinków.</p>}
       <Label className="grid gap-1.5"><span>Tytuł *</span><Input value={f.title} maxLength={200} onChange={(e) => { set("title", e.target.value); if (!slugTouched) set("slug", slugify(e.target.value)); }} /></Label>
@@ -192,7 +198,7 @@ function Editor({ id, onClose, onSaved }: { id: string | null; onClose: () => vo
           </>
         )}
       </div>
-    </div>
+      {dirty && <p className="sticky bottom-0 border-t border-gold/40 bg-background py-2 text-sm text-gold" role="status">Niezapisane zmiany formularza</p>}
+    </fieldset>
   );
 }
-

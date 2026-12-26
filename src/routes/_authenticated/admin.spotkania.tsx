@@ -1,3 +1,4 @@
+import { usePendingEdits } from "@/components/admin/usePendingEdits";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -101,9 +102,11 @@ const toBase64 = (f: File) => new Promise<string>((res, rej) => { const r = new 
 
 function Editor({ id, onClose, onSaved }: { id: string | null; onClose: () => void; onSaved: (id: string) => void }) {
   const qc = useQueryClient();
+  const [dirty, setDirty] = useState(false);
   const [f, setF] = useState<Form>(EMPTY); const [slugTouched, setSlugTouched] = useState(!!id);
   const cur = useQuery({ queryKey: ["admin-meeting", id], queryFn: () => adminGetMeeting({ data: { id: id! } }), enabled: !!id });
   useEffect(() => {
+    if (dirty) return;
     const m = cur.data; if (!m) return;
     setF({ title: m.title, slug: m.slug, kind: m.kind as MeetingKind, summary: m.summary, description: m.description, rules: m.rules, starts: toLocal(m.starts_at), ends: toLocal(m.ends_at),
       location: m.location, location_public: m.location_public, capacity: m.capacity ? String(m.capacity) : "", registration_open: m.registration_open,
@@ -113,7 +116,7 @@ function Editor({ id, onClose, onSaved }: { id: string | null; onClose: () => vo
       meeting_point: m.meeting_point, preparation: m.preparation, org_notes: m.org_notes, join_open_minutes: String(m.join_open_minutes), user_can_cancel: m.user_can_cancel,
       recording_url: m.recording_url ?? "", recording_access: m.recording_access as Form["recording_access"] });
   }, [cur.data]);
-  const set = <K extends keyof Form>(k: K, v: Form[K]) => setF((p) => ({ ...p, [k]: v }));
+  const set = <K extends keyof Form>(k: K, v: Form[K]) => { setDirty(true); setF((p) => ({ ...p, [k]: v })); };
 
   const save = useMutation({
     mutationFn: () => {
@@ -131,24 +134,27 @@ function Editor({ id, onClose, onSaved }: { id: string | null; onClose: () => vo
         user_can_cancel: f.user_can_cancel, recording_url: f.recording_url, recording_access: f.recording_access,
       } });
     },
-    onSuccess: (r) => { toast.success("Zapisano."); qc.invalidateQueries({ queryKey: ["admin-meetings"] }); qc.invalidateQueries({ queryKey: ["admin-meeting", r.id] }); qc.invalidateQueries({ queryKey: ["meetings"] }); onSaved(r.id); },
+    onSuccess: (r) => { setDirty(false); toast.success("Zapisano."); qc.invalidateQueries({ queryKey: ["admin-meetings"] }); qc.invalidateQueries({ queryKey: ["admin-meeting", r.id] }); qc.invalidateQueries({ queryKey: ["meetings"] }); onSaved(r.id); },
     onError: (e) => toast.error(errMsg(e)),
   });
   const upload = useMutation({
     mutationFn: async (file: File) => adminUploadMeetingImage({ data: { id: id!, name: file.name, type: file.type, base64: await toBase64(file) } }),
-    onSuccess: () => { toast.success("Grafika dodana."); qc.invalidateQueries({ queryKey: ["admin-meeting", id] }); }, onError: (e) => toast.error(errMsg(e)),
+    onSuccess: () => { toast.success("Grafika dodana."); qc.invalidateQueries({ queryKey: ["admin-meeting", id] }); qc.invalidateQueries({ queryKey: ["meetings"] }); qc.invalidateQueries({ queryKey: ["admin-meetings"] }); }, onError: (e) => toast.error(errMsg(e)),
   });
-  const removeImg = useMutation({ mutationFn: () => adminRemoveMeetingImage({ data: { id: id! } }), onSuccess: () => { toast.success("Grafika usunięta."); qc.invalidateQueries({ queryKey: ["admin-meeting", id] }); }, onError: (e) => toast.error(errMsg(e)) });
+  const removeImg = useMutation({ mutationFn: () => adminRemoveMeetingImage({ data: { id: id! } }), onSuccess: () => { toast.success("Grafika usunięta."); qc.invalidateQueries({ queryKey: ["admin-meeting", id] }); qc.invalidateQueries({ queryKey: ["meetings"] }); qc.invalidateQueries({ queryKey: ["admin-meetings"] }); }, onError: (e) => toast.error(errMsg(e)) });
 
+  const working = save.isPending || upload.isPending || removeImg.isPending;
+  usePendingEdits(dirty || working, "Spotkanie");
+  if (id && cur.error && !cur.data) return <p role="alert" className="text-destructive">{errMsg(cur.error)}</p>;
   if (id && cur.isLoading) return <p className="text-sm text-muted-foreground">Ładowanie…</p>;
   const sw = (k: "location_public" | "registration_open" | "requires_login" | "requires_approval" | "is_outdoor" | "user_can_cancel", label: string) => (
     <label className="flex items-center justify-between gap-3 border border-border/60 p-3 text-sm"><span>{label}</span><Switch checked={f[k]} onCheckedChange={(v) => set(k, v)} /></label>
   );
   return (
-    <div className="max-w-3xl space-y-5">
+    <fieldset disabled={working} className="min-w-0 max-w-3xl space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-display text-3xl font-semibold uppercase">{id ? "Edycja spotkania" : "Nowe spotkanie"}</h1>
-        <Button variant="outline" onClick={onClose}>← Wróć do listy</Button>
+        <Button variant="outline" onClick={() => { if (!dirty || confirm("Porzucić niezapisane zmiany?")) onClose(); }}>← Wróć do listy</Button>
       </div>
       {cur.data && <p className="text-xs text-muted-foreground">Status: {MEETING_STATUS[cur.data.status as MeetingStatus]} · publikację zmienisz na liście spotkań.</p>}
       <Label className="grid gap-1.5"><span>Tytuł *</span><Input value={f.title} maxLength={200} onChange={(e) => { set("title", e.target.value); if (!slugTouched) set("slug", slugify(e.target.value)); }} /></Label>
@@ -231,7 +237,8 @@ function Editor({ id, onClose, onSaved }: { id: string | null; onClose: () => vo
           </div>
         )}
       </div>
-    </div>
+      {dirty && <p className="sticky bottom-0 border-t border-gold/40 bg-background py-2 text-sm text-gold" role="status">Niezapisane zmiany formularza</p>}
+    </fieldset>
   );
 }
 

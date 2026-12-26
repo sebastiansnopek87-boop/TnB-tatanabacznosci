@@ -1,3 +1,4 @@
+import { usePendingEdits } from "@/components/admin/usePendingEdits";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent } from "react";
@@ -19,12 +20,14 @@ function EmailSettings() {
   const save = updateEmailSettings;
   const qc = useQueryClient();
   const { data, error } = useQuery({ queryKey: ["admin-email-settings"], queryFn: () => get() });
+  const [dirty, setDirty] = useState(false);
+  usePendingEdits(dirty, "Ustawienia e-mail");
   const [f, setF] = useState<Form | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
   useEffect(() => {
-    if (data) setF({
+    if (data && !dirty) setF({
       notification_recipient: data.notification_recipient ?? "", sender_name: data.sender_name, sender_local_part: data.sender_local_part,
       sender_domain: data.sender_domain ?? "", admin_inbox_url: data.admin_inbox_url ?? "",
       contact_notifications_enabled: data.contact_notifications_enabled, newsletter_notifications_enabled: data.newsletter_notifications_enabled,
@@ -37,7 +40,7 @@ function EmailSettings() {
     if (!f) return;
     setBusy(true); setErr(null);
     try {
-      await save({ data: f });
+      await save({ data: f }); setDirty(false);
       toast.success("Ustawienia zapisane.");
       qc.invalidateQueries({ queryKey: ["admin-email-settings"] });
     } catch (e) {
@@ -50,12 +53,13 @@ function EmailSettings() {
 
   if (error) return <p className="text-sm text-destructive">{errMsg(error)}</p>;
   if (!f) return <p className="text-sm text-muted-foreground">Ładowanie…</p>;
-  const set = <K extends keyof Form>(k: K, v: Form[K]) => setF({ ...f, [k]: v });
+  const set = <K extends keyof Form>(k: K, v: Form[K]) => { setDirty(true); setF({ ...f, [k]: v }); };
 
   return (
-    <form onSubmit={onSubmit} className="max-w-2xl space-y-6">
+    <div className="max-w-2xl space-y-6">
       <h1 className="font-display text-3xl font-semibold uppercase">Ustawienia e-mail</h1>
       <ProviderSection />
+      <form onSubmit={onSubmit}><fieldset disabled={busy} className="min-w-0 space-y-6">
       <div className="space-y-2"><Label htmlFor="rcpt">Adres odbiorcy powiadomień</Label>
         <Input id="rcpt" type="email" value={f.notification_recipient} onChange={(e) => set("notification_recipient", e.target.value)} placeholder="np. kontakt@twojadomena.pl" /></div>
       <div className="grid gap-4 sm:grid-cols-2">
@@ -80,7 +84,7 @@ function EmailSettings() {
         <Button type="submit" disabled={busy}>{busy ? "Zapisywanie…" : "Zapisz ustawienia"}</Button>
         <span className="text-xs text-muted-foreground">Ostatnia zmiana: {fmtDate(data?.updated_at)}</span>
       </div>
-    </form>
+    </fieldset></form></div>
   );
 }
 

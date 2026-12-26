@@ -1,3 +1,4 @@
+import { usePendingEdits } from "@/components/admin/usePendingEdits";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -109,6 +110,7 @@ function Editor({ id, cats, onClose, onSaved }: { id: string | null; cats: { slu
   const urlFn = adminLibraryFileUrl;
   const [premarked, setPremarked] = useState(false);
   const qc = useQueryClient();
+  const [dirty, setDirty] = useState(false);
   const [f, setF] = useState<Form>(EMPTY);
   const [slugTouched, setSlugTouched] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -116,17 +118,18 @@ function Editor({ id, cats, onClose, onSaved }: { id: string | null; cats: { slu
   const cur = useQuery({ queryKey: ["admin-library-item", id], queryFn: () => getFn({ data: { id: id! } }), enabled: !!id });
 
   useEffect(() => {
+    if (dirty) return;
     if (!cur.data) return;
     const { item: i, content: c } = cur.data;
     setF({ id: i.id, title: i.title, slug: i.slug, summary: i.summary, category: i.category, kind: i.kind as Kind, access: i.access as Access, status: i.status as Status, author_name: i.author_name, body: c.body ?? "", external_url: c.external_url ?? "", price: i.price_amount != null ? String(i.price_amount / 100).replace(".", ",") : "", purchasable: !!i.purchasable, payment_product_id: i.payment_product_id ?? "", delivery_method: (i.delivery_method ?? "email_link") as Delivery, free_delivery: (i.free_delivery ?? "direct") as FreeDelivery });
     setSlugTouched(true);
   }, [cur.data]);
 
-  const set = <K extends keyof Form>(k: K, v: Form[K]) => setF((p) => ({ ...p, [k]: v, ...(k === "title" && !slugTouched ? { slug: slugify(String(v)) } : {}) }));
+  const set = <K extends keyof Form>(k: K, v: Form[K]) => { setDirty(true); setF((p) => ({ ...p, [k]: v, ...(k === "title" && !slugTouched ? { slug: slugify(String(v)) } : {}) })); };
 
   const save = useMutation({
     mutationFn: (status: Status) => saveFn({ data: { ...f, status } }),
-    onSuccess: (r, st) => {
+    onSuccess: (r, st) => { setDirty(false);
       setErr(null); toast.success(st === "published" ? "Materiał opublikowany." : st === "draft" ? "Szkic zapisany." : "Zapisano.");
       qc.invalidateQueries({ queryKey: ["admin-library"] }); qc.invalidateQueries({ queryKey: ["library"] });
       qc.invalidateQueries({ queryKey: ["admin-library-item", r.id] });
@@ -167,8 +170,10 @@ function Editor({ id, cats, onClose, onSaved }: { id: string | null; cats: { slu
     try { const r = await urlFn({ data: { id: f.id, which, download } }); window.open(r.url, "_blank", "noopener"); } catch (e) { toast.error(errMsg(e)); }
   }
 
+  const working = save.isPending || !!uploading;
+  usePendingEdits(dirty || working, "Materiał");
   if (id && cur.isLoading) return <p className="text-sm text-muted-foreground">Ładowanie materiału…</p>;
-  if (id && cur.error) return <p className="text-sm text-destructive">{errMsg(cur.error)}</p>;
+  if (id && cur.error && !cur.data) return <p className="text-sm text-destructive">{errMsg(cur.error)}</p>;
   const needsFile = f.kind !== "link";
   const c = cur.data?.content;
   const wm = (c?.watermark_status ?? "none") as string;
@@ -176,8 +181,8 @@ function Editor({ id, cats, onClose, onSaved }: { id: string | null; cats: { slu
   const needsUrl = f.kind === "link" || f.kind === "video" || f.kind === "audio";
 
   return (
-    <div className="max-w-3xl">
-      <button onClick={onClose} className="text-sm text-gold hover:underline">← Wróć do listy</button>
+    <fieldset disabled={working} className="min-w-0 max-w-3xl">
+      <button onClick={() => { if (!dirty || confirm("Porzucić niezapisane zmiany?")) onClose(); }} className="text-sm text-gold hover:underline">← Wróć do listy</button>
       <div className="mt-3 flex flex-wrap items-center gap-3">
         <h1 className="font-display text-3xl font-semibold uppercase">{f.id ? "Edycja materiału" : "Nowy materiał"}</h1>
         {f.id && <Badge variant="outline">{STATUS[f.status]}</Badge>}
@@ -273,7 +278,8 @@ function Editor({ id, cats, onClose, onSaved }: { id: string | null; cats: { slu
           {f.id && f.status !== "archived" && <Button variant="outline" disabled={save.isPending} onClick={() => save.mutate("archived")}>Archiwizuj</Button>}
         </div>
       </div>
-    </div>
+      {dirty && <p className="sticky bottom-0 border-t border-gold/40 bg-background py-2 text-sm text-gold" role="status">Niezapisane zmiany formularza</p>}
+    </fieldset>
   );
 }
 

@@ -42,7 +42,7 @@ const GROUPS: Array<{ title: string; items: NavItem[] }> = [
     { to: "/admin/biblioteka", label: "Biblioteka i materiały premium" },
     { to: "/admin/podcast", label: "Głos TNB (podcast, wideo)" },
     { to: "/admin/asystent-ai", label: "Asystent redakcyjny AI" },
-    // "Treści strony" (/admin/tresci) hidden until the feature exists; route kept.
+    { to: "/admin/tresci", label: "Co chcesz zmienić?" },
   ] },
   { title: "Komunikacja i sprzedaż", items: [
     { to: "/admin/wiadomosci", label: "Wiadomości kontaktowe" },
