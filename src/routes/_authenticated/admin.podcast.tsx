@@ -149,7 +149,7 @@ function Editor({ id, onClose, onSaved }: { id: string | null; onClose: () => vo
       <div className="grid gap-4 sm:grid-cols-3">
         <div className="grid gap-1.5"><Label>Kategoria</Label>
           <Select value={f.category} onValueChange={(v) => set("category", v)}><SelectTrigger><SelectValue /></SelectTrigger>
-            <SelectContent>{(cats.data ?? []).map((c) => <SelectItem key={c.slug} value={c.slug}>{c.name}</SelectItem>)}</SelectContent></Select></div>
+            <SelectContent>{!cats.data?.some(c=>c.slug==="muzyka") && <SelectItem value="muzyka">Muzyka</SelectItem>}{(cats.data ?? []).map((c) => <SelectItem key={c.slug} value={c.slug}>{c.name}</SelectItem>)}</SelectContent></Select></div>
         <div className="grid gap-1.5"><Label>Dostęp</Label>
           <Select value={f.access} onValueChange={(v) => set("access", v as EpAccess)}><SelectTrigger><SelectValue /></SelectTrigger>
             <SelectContent>{(Object.keys(EP_ACCESS) as EpAccess[]).map((k) => <SelectItem key={k} value={k}>{EP_ACCESS[k]}</SelectItem>)}</SelectContent></Select></div>

@@ -1,5 +1,6 @@
+import { createPortal } from "react-dom";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, ChevronUp, Heart, Minimize2, Headphones, Pause, Play, RotateCcw, RotateCw, X, SkipForward, ListMusic } from "lucide-react";
+import { ChevronDown, PictureInPicture2, Heart, Minimize2, Headphones, Pause, Play, RotateCcw, RotateCw, X, SkipForward, ListMusic } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import { getEpisodeMedia } from "@/lib/api/podcast";
 import { coverUrl, fmtDuration, type PublicEpisode } from "@/lib/podcast";
@@ -14,6 +15,7 @@ type Playback = Pick<ReturnType<typeof useListener>, "favorites" | "toggleFavori
   start: (episode: PublicEpisode, catalogue?: PublicEpisode[]) => Promise<void>;
   toggle: () => void; seek: (time: number) => void; setSpeed: (speed: number) => void;
   setMode: (mode: Mode) => void; stop: () => void; next: () => void;
+  pause: () => void; sleep: number; setSleep: (value: number) => void;
   savedPosition: (episode: PublicEpisode) => number;
 };
 const Context = createContext<Playback | null>(null);
@@ -27,6 +29,13 @@ export function usePodcastPlayback() {
 
 export function PodcastPlaybackProvider({ children, account }: { children: ReactNode; account: string }) {
   const audio = useRef<HTMLAudioElement>(null);
+  const [sleep, setSleep] = useState(0);
+  const pause = useCallback(()=>audio.current?.pause(),[]);
+  useEffect(()=>{
+    if(sleep<=0) return;
+    const timer=window.setTimeout(()=>{pause();setSleep(0);},Math.max(0,sleep-Date.now()));
+    return ()=>window.clearTimeout(timer);
+  },[sleep,pause]);
   const current = useRef<PublicEpisode | null>(null);
   const generation = useRef(0);
   const alive = useRef(true);
@@ -53,7 +62,7 @@ export function PodcastPlaybackProvider({ children, account }: { children: React
   const stop = useCallback(() => {
     generation.current++;
     persist();
-    current.current = null;
+    setSleep(0); current.current = null;
     const a = audio.current;
     if (a) { a.pause(); a.removeAttribute("src"); a.load(); }
     queueRef.current = []; setQueue([]);
@@ -161,7 +170,7 @@ export function PodcastPlaybackProvider({ children, account }: { children: React
   }, [start]);
 
   useEffect(() => {
-    if (!("mediaSession" in navigator)) return;
+    if (!("mediaSession" in navigator) || !episode) return;
     const session = navigator.mediaSession;
     if (episode && !error) {
       try {
@@ -188,7 +197,14 @@ export function PodcastPlaybackProvider({ children, account }: { children: React
     };
   }, [episode, playing, error, queue.length, next, seek, stop, toggle]);
 
-  const value: Playback = { favorites, toggleFavorite, localOnly, storageError, episode, playing, busy, error, time, duration, speed, mode, queue, start, toggle, seek, setSpeed, setMode, stop, next, savedPosition };
+  useEffect(()=>{
+    if(!navigator.mediaSession?.setPositionState) return;
+    try {
+      if(!episode || !duration || error) navigator.mediaSession.setPositionState();
+      else navigator.mediaSession.setPositionState({duration,playbackRate:speed,position:Math.max(0,Math.min(time,duration))});
+    } catch { /* OS-specific limitations */ }
+  },[episode,duration,time,speed,error]);
+  const value: Playback = { pause, sleep, setSleep, favorites, toggleFavorite, localOnly, storageError, episode, playing, busy, error, time, duration, speed, mode, queue, start, toggle, seek, setSpeed, setMode, stop, next, savedPosition };
   return <Context.Provider value={value}>
     <audio ref={audio} preload="metadata"
       onPlaying={() => { if (current.current && audio.current?.getAttribute("src")) { setPlaying(true); setError(null); } }}
@@ -206,9 +222,10 @@ export function PodcastPlaybackProvider({ children, account }: { children: React
       onDurationChange={(event) => { if (Number.isFinite(event.currentTarget.duration)) setDuration(event.currentTarget.duration); }}
       onTimeUpdate={(event) => {
         const a = event.currentTarget; setTime(a.currentTime);
+        if(sleep>0 && Date.now()>=sleep){a.pause();setSleep(0);}
         if (Date.now() - lastSave.current > 5000) { persist(false); lastSave.current = Date.now(); }
       }}
-      onEnded={() => { persist(); setPlaying(false); next(); }}
+      onEnded={() => { persist(); setPlaying(false); if (sleep===-1 || (sleep>0 && Date.now()>=sleep)) setSleep(0); else next(); }}
       onError={() => {
         if (current.current && audio.current?.getAttribute("src")) {
           setPlaying(false); setError("Nie udało się odtworzyć pliku. Ponów próbę.");
@@ -217,6 +234,7 @@ export function PodcastPlaybackProvider({ children, account }: { children: React
     />
     {children}
     <GlobalPodcastPlayer />
+
   </Context.Provider>;
 }
 
@@ -240,6 +258,7 @@ export function EpisodePlayButton({ episode, catalogue, className = "" }: { epis
 const timeLabel = (t: number) => fmtDuration(t) ?? "0:00";
 function GlobalPodcastPlayer() {
   const p = usePodcastPlayback();
+  const [slot,setSlot] = useState<HTMLDivElement|null>(null);
   if (!p.episode) return null;
   const e = p.episode;
   const iconButton = "flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-foreground hover:bg-gold/15 focus-visible:outline-2 focus-visible:outline-gold";
@@ -249,28 +268,36 @@ function GlobalPodcastPlayer() {
     aria-label={p.playing ? "Pauza" : "Odtwórz"} disabled={p.busy} onClick={p.toggle}>{p.playing ? <Pause /> : <Play />}</button>;
 
   return <>
-    <div aria-hidden="true" className={p.mode === "small" ? "h-20" : "h-36 sm:h-32"} />
+    <div aria-hidden="true" className="h-28" />
     <aside aria-label="Globalny odtwarzacz Głos TnB" className="fixed inset-x-0 bottom-0 z-40 pointer-events-none px-3 sm:px-6" style={{ paddingBottom: "max(12px, env(safe-area-inset-bottom))" }}>
-      {p.mode === "small" ? <div className="pointer-events-auto ml-auto flex w-fit items-center gap-1 rounded-full border border-gold/50 bg-surface-deep p-1 shadow-xl">
-        <button type="button" className={iconButton} onClick={() => p.setMode("mini")} aria-label="Pokaż odtwarzacz"><Headphones className="text-gold" /></button>
+      {p.mode === "small" ? <div className="pointer-events-auto -mr-3 ml-auto flex w-fit flex-col items-center rounded-l-3xl border border-r-0 border-gold/40 bg-surface-deep p-1 shadow-xl sm:-mr-6">
+        <button type="button" className={iconButton} onClick={() => p.setMode("mini")} aria-label="Pokaż odtwarzacz"><Headphones className="text-gold" size={19}/></button>
         {playButton}
-        <button type="button" className={iconButton} aria-label="Zakończ odtwarzanie" onClick={p.stop}><X /></button>
-      </div> : <div className={"pointer-events-auto mx-auto overflow-hidden rounded-2xl border border-gold/40 bg-surface-deep shadow-2xl " + (p.mode === "full" ? "max-h-[80dvh] max-w-lg overflow-y-auto p-4 sm:p-6" : "max-w-3xl p-3")}>
-        <div className="flex items-center gap-2">
-          {p.mode === "mini" && <PodcastArtwork episode={e} className="hidden h-12 w-12 shrink-0 rounded-lg object-cover sm:block" />}
-          <div className="min-w-0 flex-1">
-            <Link to="/podcast/$slug" params={{ slug: e.slug }} className="line-clamp-2 text-sm font-semibold hover:text-gold" onClick={() => p.setMode("mini")}>{e.title}</Link>
-            <p className="truncate text-xs text-muted-foreground">{p.busy ? "Ładowanie nagrania…" : p.playing ? "Teraz odtwarzane" : "Głos TnB"}</p>
-          </div>
-          {p.mode === "mini" && playButton}
-          <button type="button" className={iconButton} aria-label={p.mode === "full" ? "Zmniejsz odtwarzacz" : "Rozwiń odtwarzacz"} onClick={() => p.setMode(p.mode === "full" ? "mini" : "full")}>{p.mode === "full" ? <ChevronDown /> : <ChevronUp />}</button>
-          <button type="button" className={iconButton} aria-label="Schowaj odtwarzacz" onClick={() => p.setMode("small")}><Minimize2 className="h-4 w-4" /></button>
-          <button type="button" className={iconButton} aria-label="Zakończ odtwarzanie" onClick={p.stop}><X /></button>
+      </div> : p.mode==="mini" ? <div className="pointer-events-auto relative mx-auto max-w-3xl overflow-hidden rounded-2xl border border-gold/25 bg-[#161715] text-[#faf6ef] shadow-2xl">
+        <div className="h-1 bg-white/10"><div className="h-full bg-gold" style={{width:(p.duration?Math.min(100,p.time/p.duration*100):0)+"%"}}/></div>
+        <div className="flex items-center gap-1 p-2 sm:gap-3 sm:px-4">
+          <button type="button" className="flex min-h-12 min-w-0 flex-1 items-center gap-2 text-left" aria-label="Rozwiń odtwarzacz" onClick={()=>p.setMode("full")}>
+            <PodcastArtwork episode={e} className="h-10 w-10 shrink-0 rounded-lg object-cover sm:h-12 sm:w-12"/>
+            <span className="min-w-0"><span className="block truncate text-sm font-medium">{e.title}</span><span className="block truncate text-xs tabular-nums text-[#c5beb0]">{p.busy?"Ładowanie…":timeLabel(p.time)+" / "+timeLabel(p.duration)}</span></span>
+          </button>
+          {playButton}
+          {p.queue.length>0 && <button type="button" aria-label="Następny" onClick={p.next} className={iconButton+" hidden sm:flex"}><SkipForward size={18}/></button>}
+          <button type="button" className={iconButton} aria-label="Schowaj odtwarzacz" onClick={()=>p.setMode("small")}><Minimize2 size={17}/></button>
+          <button type="button" className={iconButton} aria-label="Zakończ odtwarzanie" onClick={p.stop}><X size={19}/></button>
         </div>
-        {p.mode === "full" && <PodcastArtwork episode={e} className="mx-auto mt-4 aspect-square w-36 rounded-2xl object-cover sm:w-48" />}
+        {p.error && <p role="status" className="px-3 pb-2 text-sm text-gold">{p.error}</p>}
+      </div> : <div className="pointer-events-auto mx-auto max-h-[85dvh] max-w-lg overflow-y-auto rounded-3xl border border-gold/30 bg-surface-deep p-4 shadow-2xl sm:p-6">
+        <div className="flex items-center justify-between gap-2">
+          <button type="button" className={iconButton} aria-label="Zmniejsz odtwarzacz" onClick={()=>p.setMode("mini")}><ChevronDown/></button>
+          <span className="flex-1 text-center text-sm text-gold">Głos TnB</span>
+          <button type="button" className={iconButton} aria-label="Schowaj odtwarzacz" onClick={()=>p.setMode("small")}><Minimize2 size={16}/></button>
+          <button type="button" className={iconButton} aria-label="Zakończ odtwarzanie" onClick={p.stop}><X size={19}/></button>
+        </div>
+        <PodcastArtwork episode={e} className="mx-auto my-4 aspect-square w-36 rounded-2xl object-cover shadow-xl sm:w-48" />
+        <Link to="/podcast/$slug" params={{ slug:e.slug }} onClick={()=>p.setMode("mini")} className="mx-auto block max-w-sm text-center text-lg font-semibold leading-snug">{e.title}</Link>
         <div className="mt-1">{progress}<div className="flex justify-between text-xs tabular-nums text-muted-foreground"><span>{timeLabel(p.time)}</span><span>{p.duration ? timeLabel(p.duration) : "--:--"}</span></div></div>
         {p.error && <p role="status" className="mt-2 text-sm text-gold">{p.error}</p>}
-        {p.mode === "full" && <>
+        <>
           <div className="mt-4 flex items-center justify-center gap-5">
             <button type="button" className={iconButton} disabled={!p.duration} aria-label="Cofnij 15 sekund" onClick={() => p.seek(p.time - 15)}><RotateCcw className="h-4 w-4" /><span className="text-xs">15</span></button>
             {playButton}
@@ -281,10 +308,19 @@ function GlobalPodcastPlayer() {
             <label className="flex items-center gap-2 text-xs text-muted-foreground">Prędkość <select aria-label="Prędkość odtwarzania" className="rounded border border-border bg-background p-2 text-foreground" value={p.speed} onChange={(event) => p.setSpeed(Number(event.target.value))}>{[0.75,1,1.25,1.5,2].map((s) => <option key={s} value={s}>{s}×</option>)}</select></label>
             {!!p.queue.length && <button type="button" onClick={p.next} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-border px-3 text-xs hover:text-gold"><SkipForward className="h-4 w-4" /> Następny</button>}
           </div>
+          <div ref={setSlot}/>
+          <label className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-sm">Wyłącznik czasowy
+            <select aria-label="Wyłącznik czasowy" className="min-h-11 rounded-lg bg-background px-2" value={p.sleep>0?"active":String(p.sleep)} onChange={event=>{const n=Number(event.target.value);p.setSleep(n>0?Date.now()+n*60000:n);}}>
+              <option value="0">Wyłączony</option><option value="-1">Po tym nagraniu</option>
+              {[10,20,30,60].map(n=><option key={n} value={n}>{n} min</option>)}
+              {p.sleep>0 && <option value="active" disabled>Do {new Date(p.sleep).toLocaleTimeString("pl-PL",{hour:"2-digit",minute:"2-digit"})}</option>}
+            </select>
+          </label>
           {!!p.queue.length && <div className="mt-4 border-t border-border pt-3"><p className="flex items-center gap-2 text-xs text-gold"><ListMusic className="h-4 w-4" /> Następne w kolejce</p><ol className="mt-2 space-y-2">{p.queue.slice(0,5).map((item) => <li key={item.id} className="truncate text-sm text-muted-foreground">{item.title}</li>)}</ol></div>}
-        </>}
+        </>
       </div>}
     </aside>
+    <FloatingPlayer slot={slot}/>
   </>;
 }
 
@@ -296,4 +332,57 @@ export function FavoriteButton({episode, label = false}: {episode: PublicEpisode
     aria-label={text + " • " + episode.title} aria-pressed={marked} title={text} onClick={() => toggleFavorite(episode.id)}>
     <Heart className="h-5 w-5" fill={marked ? "currentColor" : "none"} />{label && text}
   </button>;
+}
+type PopupAPI = {requestWindow(options:{width:number;height:number}):Promise<Window>};
+
+function FloatingPlayer({slot}:{slot:HTMLDivElement|null}) {
+  const p = usePodcastPlayback();
+  const api = (window as Window & {documentPictureInPicture?: PopupAPI}).documentPictureInPicture;
+  const [popup,setPopup] = useState<Window|null>(null);
+  const [failed,setFailed] = useState(false);
+  const mounted = useRef(true);
+  useEffect(()=>{
+    mounted.current = true;
+    return ()=>{mounted.current=false;};
+  },[]);
+  useEffect(()=>{
+    if(!popup) return;
+    const reset = ()=>setPopup(null);
+    popup.addEventListener("pagehide",reset);
+    return ()=>{popup.removeEventListener("pagehide",reset);popup.close();};
+  },[popup]);
+  if(!api || !p.episode || window.self!==window.top) return null;
+  const open = async()=>{
+    if(popup){setPopup(null);return;}
+    try {
+      const win=await api.requestWindow({width:362,height:178});
+      if(!mounted.current){win.close();return;}
+      win.document.title="Głos TnB";
+      win.document.body.style.cssText="margin:0;background:#151513;color:#faf6ec;font:14px system-ui";
+      setPopup(win);setFailed(false);
+    } catch {setFailed(true);}
+  };
+  return <>
+    {slot && createPortal(<div className="text-center">
+      <button type="button" className="inline-flex min-h-11 items-center gap-2 text-sm text-gold" onClick={()=>void open()}><PictureInPicture2 size={18}/>{popup?"Zamknij okno":"Otwórz w małym oknie"}</button>
+      {failed && <p role="status" className="text-sm">Przeglądarka nie otworzyła okna. Możesz nadal słuchać tutaj.</p>}
+    </div>,slot)}
+    {popup && createPortal(<div style={{padding:14}}>
+      <style>{'button{background:#292822;color:#f6e5c4;border:0;border-radius:22px;min-width:42px;height:42px;font:inherit;cursor:pointer} button:disabled{opacity:.5} input{accent-color:#d6b466}'}</style>
+      <div style={{display:"flex",alignItems:"center",gap:12}}>
+        <img src={coverUrl(p.episode)??microphone} alt="" width="44" height="44" style={{borderRadius:8,objectFit:"cover"}}/>
+        <div style={{minWidth:0}}><small style={{color:"#d6b466"}}>Głos TnB · {timeLabel(p.time)} / {timeLabel(p.duration)}</small>
+        <div style={{whiteSpace:"nowrap",textOverflow:"ellipsis",overflow:"hidden"}}>{p.episode.title}</div></div>
+      </div>
+      <input type="range" min="0" max={p.duration||0} value={Math.min(p.time,p.duration)} disabled={!p.duration} aria-label="Pozycja nagrania" onChange={event=>p.seek(Number(event.target.value))} style={{width:"100%",margin:"10px 0"}}/>
+      <div style={{display:"flex",justifyContent:"center",gap:10}}>
+        <button aria-label="Cofnij 15 sekund" onClick={()=>p.seek(p.time-15)}>−15</button>
+        <button disabled={p.busy} style={{background:"#d6b466",color:"#141414",padding:"0 16px"}} onClick={p.toggle}>{p.playing?"Pauza":"Odtwórz"}</button>
+        <button aria-label="Przewiń 30 sekund" onClick={()=>p.seek(p.time+30)}>+30</button>
+        {p.queue.length>0 && <button aria-label="Następny" onClick={p.next}><SkipForward size={15}/></button>}
+        <button aria-label="Zakończ odtwarzanie" onClick={p.stop}><X size={15}/></button>
+      </div>
+      {p.error && <p role="status">{p.error}</p>}
+    </div>,popup.document.body)}
+  </>;
 }

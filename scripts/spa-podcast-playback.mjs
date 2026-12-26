@@ -43,6 +43,10 @@ try {
     return route.fulfill({status:200,headers:{...cors,"content-type":"application/json"},body:JSON.stringify(value)});
   });
   await page.goto(new URL("/podcast",base).href);
+  const nav = page.getByRole("navigation",{name:"Wybierz rodzaj materiału"});
+  await nav.getByRole("button",{name:"Podcasty",exact:true}).waitFor();
+  assert.equal(await nav.getByRole("button",{name:"Muzyka"}).count(),0);
+  assert.equal(await page.locator("iframe").count(),0);
   await page.getByRole("button",{name:/Dodaj do ulubionych/}).click();
   await page.reload();
   await page.getByRole("button",{name:"Ulubione",exact:true}).click();
@@ -67,6 +71,11 @@ try {
   await page.waitForFunction(()=>document.querySelector("audio")===window.__testAudio&&!window.__testAudio.paused);
   await bar.getByRole("button",{name:"Pokaż odtwarzacz"}).click();
   await bar.getByRole("button",{name:"Rozwiń odtwarzacz"}).click();
+  const timer = bar.getByRole("combobox",{name:"Wyłącznik czasowy"});
+  await timer.selectOption("20");
+  assert.equal(await timer.inputValue(),"active");
+  await timer.selectOption("-1");
+  assert.equal(await timer.inputValue(),"-1");
   await bar.getByRole("combobox",{name:"Prędkość odtwarzania"}).selectOption("1.5");
   assert.equal(await page.locator("audio").evaluate(a=>a.playbackRate),1.5);
   await bar.getByRole("button",{name:"Przewiń 30 sekund"}).click();
