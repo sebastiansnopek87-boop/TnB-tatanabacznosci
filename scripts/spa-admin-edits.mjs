@@ -15,7 +15,16 @@ try {
   page.setDefaultTimeout(7500);
   page.on("pageerror", e => errors.push(e.message));
   page.on("console", event => { if (event.type() === "error") console.error("preview",event.text().slice(0,200)); });
-  let project;
+  let project, original, edited;
+  const sample = Buffer.from(await page.evaluate(()=>{
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 100;
+    const c = canvas.getContext("2d");
+    c.fillStyle="white"; c.fillRect(0,0,100,100);
+    c.fillStyle="#a67830"; c.beginPath(); c.arc(50,50,35,0,Math.PI*2); c.fill();
+    c.fillStyle="white"; c.fillRect(42,42,16,16);
+    return canvas.toDataURL().split(",")[1];
+  }),"base64");
   await page.route("**/*", async route => {
     const req = route.request(), url = new URL(req.url());
     if (url.origin === base) return route.continue();
@@ -27,10 +36,23 @@ try {
     if (url.pathname.endsWith("/auth/v1/user")) { console.log("fixture account"); return reply(user); }
     if (url.pathname.endsWith("/rpc/has_role")) return reply(true);
     if (url.pathname.endsWith("/platform_settings")) return reply(settings);
+    if (url.pathname.startsWith("/storage/v1/object/upload/sign/")) {
+      if(url.pathname.endsWith("/brand/edit.png")) edited=req.postDataBuffer();
+      else original=req.postDataBuffer();
+      return reply({ok:true});
+    }
+    if (url.pathname.endsWith("/tnb-brand") && req.method()==="GET")
+      return route.fulfill({headers,contentType:"image/png",body:url.searchParams.get("file")==="edit.png" ? edited : sample});
+    if (url.pathname.endsWith("/storage/v1/original")) return route.fulfill({headers,contentType:"image/png",body:original});
     if (req.resourceType() === "image") return route.fulfill({contentType:"image/svg+xml",body:'<svg xmlns="http://www.w3.org/2000/svg" width="50" height="50"/>'});
     const body = req.postData() && req.headers()["content-type"]?.includes("json") ? req.postDataJSON() : {};
     console.log("fixture",url.pathname,body?.action ?? req.method());
     switch(body?.action) {
+      case "createBrandUpload": return reply({bucket:"media",path:"brand/edit.png",token:"fixture"});
+      case "createMediaUpload": return reply({bucket:"media",path:"2026/12/"+body.data.name,token:"fixture"});
+      case "finalizeBrandUpload": case "finalizeMediaUpload": return reply({ok:true});
+      case "listMedia": return reply({rows:original ? [{bucket:"media",file:"tnb-oryginal-edit-test.png",path:"2026/12/tnb-oryginal-edit-test.png"}] : []});
+      case "getMediaDetail": return reply({preview:url.origin+"/storage/v1/original"});
       case "getNotificationOverview": return reply({provider:{connected:true},settings:{delivery_mode:"test"}});
       case "adminListTemplates": return reply([]);
       case "getPlatformSettings": return reply({settings,canEdit:true,email:{}});
@@ -65,6 +87,32 @@ try {
   await page.reload();
   await header.waitFor();
   assert.match(await header.getAttribute("src"),/main.png/);
+  await page.setViewportSize({width:390,height:844});
+  const edit = page.getByRole("button",{name:"Edytuj – Logo strony",exact:true});
+  await edit.click();
+  const dialog = page.getByRole("dialog",{name:"Logo strony"});
+  await dialog.getByText("Dopasuj okrągłe logo").click();
+  await dialog.getByText("Kwadrat",{exact:true}).click();
+  await page.waitForFunction(()=>{
+    const c=document.querySelector("dialog canvas")?.getContext("2d");
+    return c && c.getImageData(0,0,1,1).data[3]===0 && c.getImageData(256,256,1,1).data[3]===255;
+  });
+  assert.equal(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
+  await dialog.getByText("Koło",{exact:true}).click();
+  await dialog.getByText("Zastosuj kadr",{exact:true}).click();
+  await dialog.waitFor({state:"hidden"});
+  assert.deepEqual(original,sample);
+  assert.ok(edited && edited.length>100);
+  await page.getByText("Zapisz wygląd marki",{exact:true}).click();
+  await page.getByText("Wyświetlasz zapisaną wersję marki",{exact:true}).waitFor();
+  assert.equal(settings.brand_settings.logo,"brand/edit.png");
+  await page.reload();
+  await edit.click();
+  await page.getByText("Otwórz oryginał",{exact:true}).click();
+  await page.waitForFunction(()=>document.querySelector("dialog canvas")?.getContext("2d").getImageData(0,0,1,1).data[3]===255);
+  await dialog.getByText("Anuluj",{exact:true}).click();
+  console.log("OK: 390px logo crop, transparent border, enclosed white center, PNG save and original reload");
+  await page.setViewportSize({width:1280,height:800});
   await page.goto(base+"/admin/strony");
   await page.getByText("Formularz",{exact:true}).click();
   const title = page.locator("label").filter({hasText:/^Tytuł strony/}).locator("input");
