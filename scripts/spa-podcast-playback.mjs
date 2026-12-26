@@ -43,6 +43,12 @@ try {
     return route.fulfill({status:200,headers:{...cors,"content-type":"application/json"},body:JSON.stringify(value)});
   });
   await page.goto(new URL("/podcast",base).href);
+  await page.getByRole("button",{name:/Dodaj do ulubionych/}).click();
+  await page.reload();
+  await page.getByRole("button",{name:"Ulubione",exact:true}).click();
+  await page.getByRole("button",{name:/Usuń z ulubionych/}).click();
+  await page.getByText("Naciśnij serce przy odcinku, żeby zapisać go tutaj.").waitFor();
+  await page.locator("#odcinki").getByRole("button",{name:"Wszystkie",exact:true}).click();
   await page.getByRole("button",{name:"Odtwórz",exact:true}).first().click();
   const bar=page.getByRole("complementary",{name:"Globalny odtwarzacz Głos TnB"});
   await bar.waitFor();
@@ -68,5 +74,11 @@ try {
   await bar.getByRole("button",{name:"Zakończ odtwarzanie"}).click();
   await bar.waitFor({state:"detached"});
   assert.equal(await page.locator("audio").evaluate(a=>a.paused&&!a.getAttribute("src")),true);
+  await page.goto(new URL("/podcast",base).href);
+  await page.getByRole("button",{name:"Kontynuuj słuchanie",exact:true}).click();
+  await page.getByRole("button",{name:"Kontynuuj",exact:true}).click();
+  await page.waitForFunction(()=>{const a=document.querySelector("audio");return a&&!a.paused&&a.currentTime>=29;});
+  await bar.getByRole("button",{name:"Zakończ odtwarzanie"}).click();
+  console.log("OK: favorites retained, filtered and removed; playback resumes after navigation.");
   console.log("OK: actual audio plays, survives SPA navigation while collapsed, supports seek/speed, and stops.");
 } finally { await browser.close(); }

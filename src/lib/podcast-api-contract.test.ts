@@ -105,3 +105,18 @@ describe("podcast SPA contract", () => {
   });
 });
 
+
+describe("private listener settings", () => {
+  it("verifies the active account and sends no user id with a listener update", async () => {
+    const {saveListenerState,listenerState} = await import("./api/podcast");
+    getSession.mockResolvedValue({data:{session:{user:{id:"A"},access_token:"token"}},error:null});
+    await expect(saveListenerState(id,{kind:"position",value:15},"B")).rejects.toThrow("Zmieniono konto");
+    expect(invoke).not.toHaveBeenCalled();
+    await saveListenerState(id,{kind:"favorite",value:true},"A");
+    expect(invoke).toHaveBeenCalledWith("tnb-podcast",{body:{action:"saveListenerState",data:{id,change:{kind:"favorite",value:true}}},headers:{Authorization:"Bearer token"}});
+    invoke.mockResolvedValueOnce({data:[{episode_id:id,favorite:false,position_seconds:-1}],error:null});
+    await expect(listenerState("A")).rejects.toThrow("Nieprawidłowa");
+    invoke.mockResolvedValueOnce({data:[{episode_id:id,favorite:true,position_seconds:66}],error:null});
+    await expect(listenerState("A")).resolves.toEqual([{episode_id:id,favorite:true,position_seconds:66}]);
+  });
+});

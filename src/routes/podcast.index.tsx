@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { Clock, Headphones, Lock, Search, ArrowRight } from "lucide-react";
-import { EpisodePlayButton, PodcastArtwork, usePodcastPlayback } from "@/components/podcast/PodcastPlayback";
+import { FavoriteButton, EpisodePlayButton, PodcastArtwork, usePodcastPlayback } from "@/components/podcast/PodcastPlayback";
 import microphone from "@/assets/tnb-podcast-mikrofon.jpg";
 import { PageShell } from "@/components/tnb/PageShell";
 import { ChannelsSection, InstagramSection, StorySection, WatchSection } from "@/components/voice/VoiceSections";
@@ -117,11 +117,11 @@ function PodcastPage() {
 function PodcastCatalogue({ episodes, loading, failed, retry, grid }: { episodes: PublicEpisode[] | undefined; loading: boolean; failed: boolean; retry: () => void; grid: boolean }) {
   const playback = usePodcastPlayback();
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<"all" | "continue">("all");
+  const [filter, setFilter] = useState<"all" | "continue" | "favorites">("all");
   const catalogue = episodes ?? [];
   const ordered = [...catalogue].sort((a,b) => (a.sort_order ?? 0)-(b.sort_order ?? 0) || (a.episode_number ?? 0)-(b.episode_number ?? 0));
   const featured = catalogue.find((e) => e.featured) ?? ordered[0];
-  const visible = ordered.filter((e) => (!query || (e.title + " " + e.summary + " " + e.category).toLocaleLowerCase("pl").includes(query.trim().toLocaleLowerCase("pl"))) && (filter === "all" || playback.savedPosition(e) > 0));
+  const visible = ordered.filter((e) => (!query || (e.title + " " + e.summary + " " + e.category).toLocaleLowerCase("pl").includes(query.trim().toLocaleLowerCase("pl"))) && (filter === "all" || (filter === "favorites" ? playback.favorites.has(e.id) : playback.savedPosition(e) > 0)));
   return <section id="odcinki" className="mx-auto max-w-6xl scroll-mt-24 px-5 py-10 sm:px-8 lg:py-14" aria-labelledby="episodes-title">
     <h2 id="episodes-title" className="font-display text-3xl font-semibold text-foreground">Podcasty</h2>
     {loading ? <p className="mt-5 text-muted-foreground">Wczytywanie odcinków…</p> : failed ? <div className="mt-5 rounded-xl border border-border p-5"><p role="status">Nie udało się pobrać odcinków.</p><button type="button" onClick={retry} className="mt-3 text-gold underline">Spróbuj ponownie</button></div> : !catalogue.length ? <p className="mt-5 rounded-xl border border-border p-5 text-muted-foreground">Nie ma jeszcze opublikowanych podcastów.</p> : <>
@@ -140,13 +140,16 @@ function PodcastCatalogue({ episodes, loading, failed, retry, grid }: { episodes
       <div className="mt-8 flex flex-wrap items-center gap-3">
         <Chip active={filter === "all"} onClick={() => setFilter("all")}>Wszystkie</Chip>
         <Chip active={filter === "continue"} onClick={() => setFilter("continue")}>Kontynuuj słuchanie</Chip>
+        <Chip active={filter === "favorites"} onClick={() => setFilter("favorites")}>Ulubione</Chip>
         <label className="relative w-full sm:ml-auto sm:w-72"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" /><input value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Szukaj podcastu" placeholder="Szukaj podcastu…" className="w-full rounded-full border border-border bg-background py-3 pl-10 pr-4 text-sm focus:border-gold focus:outline-none" /></label>
       </div>
+      {playback.storageError ? <p role="status" className="mt-3 text-sm text-gold">Przeglądarka blokuje zapis na urządzeniu.</p> :
+        playback.localOnly && filter !== "all" && <p className="mt-3 text-xs text-muted-foreground">Ulubione i postęp są zapisywane tylko w tej przeglądarce.</p>}
       <div className={grid ? "mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3" : "mt-5 space-y-3"}>
-        {!visible.length && <p className="rounded-xl border border-border p-5 text-muted-foreground">Brak odcinków spełniających te warunki.</p>}
+        {!visible.length && <p className="rounded-xl border border-border p-5 text-muted-foreground">{!query && filter === "favorites" ? "Naciśnij serce przy odcinku, żeby zapisać go tutaj." : !query && filter === "continue" ? "Nie masz jeszcze rozpoczętych odcinków." : "Brak odcinków spełniających te warunki."}</p>}
         {visible.map((e) => <article key={e.id} className={"rounded-xl border border-border/60 bg-card p-4 " + (grid ? "flex flex-col gap-3" : "flex flex-wrap items-center gap-3 sm:flex-nowrap")}>
           <PodcastArtwork episode={e} className={grid ? "aspect-square w-full rounded-lg object-cover" : "h-20 w-20 shrink-0 rounded-lg object-cover"} />
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1 basis-[55%] sm:basis-0">
             <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
               {e.episode_number && <span className="text-gold">Odcinek {e.episode_number}</span>}
               {e.duration_seconds && <span>{fmtDuration(e.duration_seconds)}</span>}
@@ -157,6 +160,7 @@ function PodcastCatalogue({ episodes, loading, failed, retry, grid }: { episodes
             {playback.savedPosition(e) > 0 && <p className="mt-1 text-xs text-gold">Wysłuchano {fmtDuration(playback.savedPosition(e))}</p>}
             {!e.has_audio && !e.has_external && <p className="mt-1 text-xs text-muted-foreground">Nagranie obecnie niedostępne</p>}
           </div>
+          <FavoriteButton episode={e} />
           {e.access === "public" && e.has_audio ? <EpisodePlayButton episode={e} catalogue={ordered} /> : <Link to="/podcast/$slug" params={{slug:e.slug}} className="inline-flex min-h-11 items-center gap-2 text-sm text-gold">Szczegóły <ArrowRight className="h-4 w-4" /></Link>}
         </article>)}
       </div>

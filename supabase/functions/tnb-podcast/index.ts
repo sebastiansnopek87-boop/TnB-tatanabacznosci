@@ -105,8 +105,18 @@ const AttachFile = z.object({
 });
 const TargetFile = z.object({ id: z.string().uuid(), kind: z.enum(["audio", "cover"]) });
 
+const ListenerUpdate = z.object({
+  id: z.string().uuid(),
+  change: z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("favorite"), value: z.boolean() }),
+    z.object({ kind: z.literal("position"), value: z.number().int().min(0).max(86400) }),
+  ]),
+});
+
 const RequestSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("listEpisodes") }),
+  z.object({ action: z.literal("listenerState") }),
+  z.object({ action: z.literal("saveListenerState"), data: ListenerUpdate }),
   z.object({ action: z.literal("getEpisode"), data: z.object({ slug: z.string().regex(/^[a-z0-9-]{1,120}$/) }) }),
   z.object({ action: z.literal("getEpisodeMedia"), data: EpisodeId }),
   z.object({ action: z.literal("adminListEpisodes") }),
@@ -374,6 +384,27 @@ Deno.serve(async (req: Request) => {
     if (protectedActions.has(input.action)) user = await requireAdmin(db, req);
 
     switch (input.action) {
+      case "listenerState":
+      case "saveListenerState": {
+        const listener = await authenticatedUser(db, req);
+        if (!listener) throw new HttpError(401, "Zaloguj się, aby synchronizować podcasty.");
+        if (input.action === "listenerState") {
+          const { data, error } = await db.from("podcast_listener_state")
+            .select("episode_id, favorite, position_seconds").eq("user_id", listener.id).limit(1000);
+          if (error) throw new HttpError(503, "Synchronizacja podcastów niedostępna.");
+          return json(data ?? []);
+        }
+        const { id, change } = input.data;
+        const { data: target, error: lookupError } = await db.from("podcast_episodes")
+          .select("id").eq("id", id).eq("status", "published").maybeSingle();
+        if (lookupError) throw new HttpError(503, "Nie udało się sprawdzić odcinka.");
+        if (!target) throw new HttpError(404, "Brak odcinka.");
+        const patch = change.kind === "favorite" ? { favorite: change.value } : { position_seconds: change.value };
+        const { error } = await db.from("podcast_listener_state")
+          .upsert({ user_id: listener.id, episode_id: id, ...patch }, { onConflict: "user_id,episode_id", defaultToNull: false });
+        if (error) throw new HttpError(503, "Nie udało się zsynchronizować podcastu.");
+        return json({ ok: true });
+      }
       case "listEpisodes": return json(await listEpisodes(db));
       case "getEpisode": return json(await getEpisode(db, input.data.slug));
       case "getEpisodeMedia": return json(await getEpisodeMedia(db, req, input.data.id));

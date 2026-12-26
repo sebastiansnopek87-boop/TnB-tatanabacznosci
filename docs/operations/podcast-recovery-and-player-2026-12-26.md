@@ -1,6 +1,6 @@
 # Głos TnB — odzyskanie plików i odtwarzacz SPA (26.12.2026)
 
-## Potwierdzony stan (odczyt, bez zapisów bazy)
+## Stan przed przywróceniem (odczyt, bez zapisów bazy)
 W aktualnym projekcie Supabase są trzy opublikowane publiczne rekordy podcastu. Wszystkie mają ścieżki audio i okładki, a katalog podcast-files jest pusty. Nie ma adresów zewnętrznych. Pliki nie są częścią archiwalnej gałęzi backup/pre-spa-migration-2026-11-15; dostęp do starego projektu Supabase nadal jest odrzucony. Nie podmieniono ani nie skasowano żadnych nagrań; brak plików został potwierdzony również w panelu Storage.
 
 | Odcinek | Oczekiwany plik | Oczekiwana okładka |
@@ -18,7 +18,7 @@ Oryginały znaleziono w archiwum właściciela `TNB-multimedia-2026-12-19.zip` z
 | 2d90a316-eae4-4d27-b27f-62cc6d5b4e22 | 1610.031020 | 19320729 | 160653 |
 | 53b55c28-2e85-43c9-becd-1bacad7a2b43 | 1659.872653 | 19918829 | 160715 |
 
-Pliki są gotowe do przywrócenia pod istniejące ścieżki w prywatnym bucketcie `podcast-files`, bez edycji rekordów i bez nadpisywania. Upload do aktualnej instancji Storage wymaga odrębnej zgody zgodnie z zasadami operacyjnymi projektu. Po przesłaniu należy potwierdzić kompletność, rozmiary, dostęp i przewijanie. Brak pliku jest sygnalizowany; nie stosujemy nagrań demonstracyjnych w katalogu.
+Po zgodzie właściciela przesłano wszystkie sześć obiektów pod dotychczasowe ścieżki w prywatnym katalogu `podcast-files`. Potwierdzono zgodność rozmiarów i MIME w Storage. Nie zmieniano rekordów. W przebiegu GitHub Actions 51918726687 mobilny Chromium odtworzył każdy oryginalny MP3 przez publiczne API w lokalnej kompilacji SPA, wczytał każdą okładkę 1000 × 1000 i przewinął każdy odcinek. Dla trzeciego sprawdzono dalszy postęp po przejściu do Biblioteki. Test używa ustawień lokalnej powłoki bez trybu konserwacji. Nie zmienia ustawień serwera. Brak pliku jest sygnalizowany; nie stosujemy nagrań demonstracyjnych w katalogu.
 
 ## Kod przygotowany do testów
 - Jedna instancja audio ponad Outlet, niezależna od podstrony, reset przy zmianie użytkownika i przejściu do admina/wyłączeniu modułu; podgląd admina odrębny.
@@ -27,9 +27,8 @@ Pliki są gotowe do przywrócenia pod istniejące ścieżki w prywatnym bucketci
 - Dostęp do plików przez tnb-podcast; sprawdzanie rzeczywistych obiektów przez Storage przed zwracaniem has_audio/has_cover i przypisaniem. Podpisane URL nie trafiają do katalogu ani do lokalnego zapisu postępu.
 - Test jednostkowy i izolowany test Chromium z syntetycznym plikiem ciszy, bez ingerencji w produkcyjne dane.
 
-## Bramki wydania
-1. CI: build, TypeScript, lint, testy jednostkowe, izolowany scenariusz nawigacji z audio. W przebiegu 51868011645 kompilacja, test jednostkowy, testy Chromium (w tym kontynuacja audio po przejściu do Biblioteki) i sprawdzenie typów Edge Function zakończyły się poprawnie; lint zgłosił dwa błędy typów any, które poprawiono przed kolejnym przebiegiem.
-2. Osobna zgoda na wdrożenie zmienionej Edge Function i aplikacji w środowisku testowym.
-3. Odzyskanie i przesłanie oryginałów, kontrola audio/okładek oraz dostępu public/member/premium.
-4. Safari iOS i Chrome Android: ekran blokady, zmiana zakładek w SPA, przejście do tła, wygaśnięty URL, słuchawki i przerwanie systemowe.
-5. Dopiero wtedy wydanie publiczne. Historia między urządzeniami, ulubione zapisywane na koncie, transkrypcje, tryb offline i statystyki pozostają dalszym etapem.
+## Uruchomienie funkcji konta
+
+Ulubione i postęp gości działają lokalnie. Aby włączyć synchronizację na kontach, zastosować migrację 20261226093000_podcast_listener_state.sql w środowisku testowym i wdrożyć tnb-podcast przed frontendem. Dane są przypisane do użytkownika z tokenu. Tabela ma włączone RLS, bez bezpośredniego dostępu klienta. Przy niedostępnym API klient pozostaje w trybie lokalnym. Zmiany lokalne podczas awarii nie są scalane między urządzeniami.
+
+Weryfikacja przed wydaniem obejmuje odczyt na dwóch urządzeniach tego samego konta, izolację od drugiego konta, próbę bez sesji, premium i wylogowanie. W Safari iOS oraz Chrome Android sprawdzić ekran blokady, tło, słuchawki i przerwania systemowe. Test oryginałów można powtórzyć przez TNB_CHECK_ORIGINALS=1 z lokalnym serwerem preview i Chromium. Nie dodawać multimediów ani adresów podpisanych do repozytorium.

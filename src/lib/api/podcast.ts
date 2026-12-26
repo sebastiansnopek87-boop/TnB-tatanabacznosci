@@ -9,10 +9,11 @@ type PodcastErrorBody = { message?: unknown };
 async function invokePodcast<T>(
   action: string,
   data?: Record<string, unknown>,
-  options: { allowAnonymous?: boolean; allowNull?: boolean } = {},
+  options: { allowAnonymous?: boolean; allowNull?: boolean; account?: string } = {},
 ): Promise<T> {
   const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
   const accessToken = sessionData.session?.access_token;
+  if (options.account && options.account !== sessionData.session?.user?.id) throw new Error("Zmieniono konto.");
 
   if (sessionError && !options.allowAnonymous) {
     throw new Error("Nie udało się odczytać sesji. Zaloguj się ponownie.");
@@ -159,3 +160,17 @@ export function adminPreviewAudio({ data }: { data: { id: string } }): Promise<{
   return invokePodcast("adminPreviewAudio", data);
 }
 
+
+export type ListenerChange = { kind: "favorite"; value: boolean } | { kind: "position"; value: number };
+export type ListenerRow = { episode_id: string; favorite: boolean; position_seconds: number };
+export async function listenerState(account: string): Promise<ListenerRow[]> {
+  const rows = await invokePodcast<unknown>("listenerState", undefined, {account});
+  if (!Array.isArray(rows) || !rows.every(row => row && typeof row.episode_id === "string" &&
+    typeof row.favorite === "boolean" && Number.isInteger(row.position_seconds) &&
+    row.position_seconds >= 0 && row.position_seconds <= 86400)) throw new Error("Nieprawidłowa historia podcastów.");
+  return rows;
+}
+export async function saveListenerState(id: string, change: ListenerChange, account: string) {
+  const result = await invokePodcast<{ok?: boolean}>("saveListenerState", {id, change}, {account});
+  if (result?.ok !== true) throw new Error("Serwer nie potwierdził zapisu.");
+}
