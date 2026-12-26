@@ -92,26 +92,29 @@ function PodcastCatalogue({ music, episodes, loading, failed, retry, grid }: { m
   const ordered = [...catalogue].sort((a,b) => (a.sort_order ?? 0)-(b.sort_order ?? 0) || (a.episode_number ?? 0)-(b.episode_number ?? 0));
   const playable = ordered.filter(e=>e.has_audio && e.access==="public");
   const featured = playable.find(e=>e.id===playback.episode?.id) ?? playable.find(e=>playback.savedPosition(e)>0) ?? playable.find(e=>e.featured) ?? playable[0] ?? ordered[0];
-  const visible = ordered.filter((e) => (!query || (e.title + " " + e.summary + " " + e.category).toLocaleLowerCase("pl").includes(query.trim().toLocaleLowerCase("pl"))) && (filter === "all" || (filter === "favorites" ? playback.favorites.has(e.id) : playback.savedPosition(e) > 0)));
+  const showHero = !query && filter==="all" && !!featured;
+  const visible = ordered.filter(e=>!showHero || e.id!==featured?.id).filter((e) => (!query || (e.title + " " + e.summary + " " + e.category).toLocaleLowerCase("pl").includes(query.trim().toLocaleLowerCase("pl"))) && (filter === "all" || (filter === "favorites" ? playback.favorites.has(e.id) : playback.savedPosition(e) > 0)));
   return <section id="odcinki" className="scroll-mt-24" aria-labelledby="episodes-title">
     <h2 id="episodes-title" className="sr-only">{music ? "Muzyka" : "Podcasty"}</h2>
     {loading ? <p className="mt-5 text-muted-foreground">Wczytywanie odcinków…</p> : failed ? <div className="mt-5 rounded-xl border border-border p-5"><p role="status">Nie udało się pobrać odcinków.</p><button type="button" onClick={retry} className="mt-3 text-gold underline">Spróbuj ponownie</button></div> : !catalogue.length ? <p className="mt-5 rounded-xl border border-border p-5 text-muted-foreground">Nie ma jeszcze opublikowanych podcastów.</p> : <>
-      {featured && !query && filter === "all" && <div className="relative isolate mt-5 overflow-hidden rounded-3xl bg-[#141414] text-[#fcf7ed] sm:mt-7">
-        <img src={microphone} alt="" className="absolute inset-0 -z-20 h-full w-full object-cover object-center opacity-55"/>
+      {featured && showHero && <article className="relative isolate mt-5 overflow-hidden rounded-3xl bg-[#141414] text-[#fcf7ed] sm:mt-7">
+        <img src={microphone} alt="" aria-hidden="true" className="absolute inset-0 -z-20 h-full w-full object-cover object-center opacity-55"/>
         <div className="absolute inset-0 -z-10 bg-gradient-to-r from-[#0f1010] via-[#131313]/90 to-[#171715]/40"/>
         <div className="grid grid-cols-[76px_1fr] items-center gap-x-4 gap-y-4 p-5 sm:grid-cols-[174px_1fr] sm:gap-x-7 sm:p-9 lg:p-12">
           <PodcastArtwork episode={featured} className="aspect-square w-full rounded-xl object-cover shadow-xl sm:row-span-2 sm:rounded-2xl"/>
           <div className="min-w-0 max-w-xl">
             <p className="mb-2 text-xs font-medium text-gold">{playback.savedPosition(featured)>0 ? "Wróć do słuchania" : music ? "Muzyka TnB" : featured.featured ? "Wyróżniony odcinek" : "Na początek"}{featured.duration_seconds ? "  ·  "+fmtDuration(featured.duration_seconds) : ""}</p>
+            {featured.episode_number && <span className="sr-only">{music?"Utwór":"Odcinek"} {featured.episode_number}</span>}
             <h3 className="text-lg font-semibold leading-snug sm:text-3xl">{featured.title}</h3>
           </div>
           <div className="col-span-2 flex flex-wrap items-center gap-4 sm:col-span-1">
             {featured.access === "public" && featured.has_audio && <EpisodePlayButton episode={featured} catalogue={ordered} className="min-w-32"/>}
+            <FavoriteButton episode={featured} />
             <Link to="/podcast/$slug" params={{ slug: featured.slug }} className="inline-flex min-h-11 items-center gap-2 text-sm hover:text-gold">Szczegóły <ArrowRight size={15}/></Link>
           </div>
         </div>
-      </div>}
-      <div className="mt-8 flex flex-wrap items-center gap-3">
+      </article>}
+      <div className="mt-6 flex flex-wrap items-center gap-1.5 sm:gap-3">
         <Chip active={filter === "all"} onClick={() => setFilter("all")}>Wszystkie</Chip>
         <Chip active={filter === "continue"} onClick={() => setFilter("continue")}>Kontynuuj słuchanie</Chip>
         <Chip active={filter === "favorites"} onClick={() => setFilter("favorites")}>Ulubione</Chip>
@@ -120,7 +123,7 @@ function PodcastCatalogue({ music, episodes, loading, failed, retry, grid }: { m
       {playback.storageError ? <p role="status" className="mt-3 text-sm text-gold">Przeglądarka blokuje zapis na urządzeniu.</p> :
         playback.localOnly && filter !== "all" && <p className="mt-3 text-xs text-muted-foreground">Ulubione i postęp są zapisywane tylko w tej przeglądarce.</p>}
       <div className={grid ? "mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3" : "mt-5 space-y-3"}>
-        {!visible.length && <p className="rounded-xl border border-border p-5 text-muted-foreground">{!query && filter === "favorites" ? "Naciśnij serce przy odcinku, żeby zapisać go tutaj." : !query && filter === "continue" ? "Nie masz jeszcze rozpoczętych odcinków." : "Brak odcinków spełniających te warunki."}</p>}
+        {!visible.length && !showHero && <p className="rounded-xl border border-border p-5 text-muted-foreground">{!query && filter === "favorites" ? "Naciśnij serce przy odcinku, żeby zapisać go tutaj." : !query && filter === "continue" ? "Nie masz jeszcze rozpoczętych odcinków." : "Brak odcinków spełniających te warunki."}</p>}
         {visible.map((e) => <article key={e.id} className={"rounded-xl border border-border/60 bg-card p-4 " + (grid ? "flex flex-col gap-3" : "flex flex-wrap items-center gap-3 sm:flex-nowrap")}>
           <PodcastArtwork episode={e} className={grid ? "aspect-square w-full rounded-lg object-cover" : "h-20 w-20 shrink-0 rounded-lg object-cover"} />
           <div className="min-w-0 flex-1 basis-[55%] sm:basis-0">
@@ -145,7 +148,7 @@ function PodcastCatalogue({ music, episodes, loading, failed, retry, grid }: { m
 function Chip({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
     <button type="button" onClick={onClick} aria-pressed={active}
-      className={`min-h-11 rounded-full border px-3 py-2 text-sm ${active ? "border-gold bg-gold text-primary-foreground" : "border-border text-foreground/80 hover:border-gold hover:text-gold"}`}>
+      className={`min-h-11 rounded-full border px-2 py-2 text-xs sm:px-3 sm:text-sm ${active ? "border-gold bg-gold text-primary-foreground" : "border-border text-foreground/80 hover:border-gold hover:text-gold"}`}>
       {children}
     </button>
   );

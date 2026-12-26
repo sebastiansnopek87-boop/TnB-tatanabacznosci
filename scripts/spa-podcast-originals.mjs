@@ -36,7 +36,7 @@ try {
       stage="episode "+number+" cover";
       const card=page.locator("#odcinki article").filter({hasText:"Odcinek "+number}).first();
       await card.scrollIntoViewIfNeeded();
-      const img=card.locator("img");
+      const img=card.locator('img:not([aria-hidden="true"])');
       await page.waitForFunction(el=>el.complete && el.naturalWidth>0,await img.elementHandle());
       assert.equal(await img.evaluate(el=>el.naturalWidth===1000 && el.naturalHeight===1000 && el.src.includes("/tnb-assets")),true);
       stage="episode "+number+" play";
@@ -56,6 +56,7 @@ try {
         await page.getByRole("dialog").getByRole("link",{name:"Biblioteka",exact:true}).click();
         await page.getByRole("heading",{name:"Biblioteka TNB",exact:true}).waitFor();
         await page.waitForFunction(()=>document.querySelector("audio")===window.__playing&&!window.__playing.paused&&window.__playing.currentTime>window.__before+0.5);
+        await bar.getByRole("button",{name:"Pokaż odtwarzacz"}).click();
       }
       await bar.getByRole("button",{name:"Zakończ odtwarzanie"}).click();
       await bar.waitFor({state:"detached"});

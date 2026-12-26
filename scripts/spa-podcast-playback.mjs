@@ -22,6 +22,7 @@ const cors = { "access-control-allow-origin":"*", "access-control-allow-methods"
 const browser = await chromium.launch({headless:true});
 try {
   const page = await browser.newPage({ viewport:{width:390,height:844}, isMobile:true, hasTouch:true });
+  let withChannels = false;
   await page.route("**/*", async (route) => {
     const req = route.request(), url = new URL(req.url());
     if (url.origin === new URL(base).origin) return route.continue();
@@ -37,8 +38,12 @@ try {
     const action = req.method()==="POST" ? (req.postDataJSON()?.action ?? "") : "";
     let value = [];
     if (url.pathname.endsWith("/platform_settings")) value = settings;
-    else if (url.pathname.endsWith("/tnb-podcast")) value = action==="listEpisodes" ? [e] : action==="getEpisode" ? e : {allowed:true,src:signed,external:null};
+    else if (url.pathname.endsWith("/tnb-podcast")) value = action==="listEpisodes" ? (withChannels ? [e,{...e,category:"muzyka",id:"00000000-0000-4000-8000-000000000002",title:"Test muzyki",slug:"test-muzyki"}] : [e]) : action==="getEpisode" ? e : {allowed:true,src:signed,external:null};
     else if (url.pathname.endsWith("/tnb-voice") && action==="listInstagram") value={connected:false,username:null,profileUrl:null,items:[]};
+    else if (url.pathname.endsWith("/tnb-youtube") && action==="listVideos" && withChannels) value=[
+      {id:"1",source:"youtube",youtube_id:"abcdefghijk",title:"Test kanału",description:""},
+      {id:"2",source:"manual",external_url:"https://example.test/video",title:"Test wideo",description:""}
+    ];
     else if (url.pathname.endsWith("/tnb-youtube") && action==="getPublicChannel") value={url:null,title:null};
     return route.fulfill({status:200,headers:{...cors,"content-type":"application/json"},body:JSON.stringify(value)});
   });
@@ -87,6 +92,32 @@ try {
   await page.getByRole("button",{name:"Kontynuuj słuchanie",exact:true}).click();
   await page.getByRole("button",{name:"Kontynuuj",exact:true}).click();
   await page.waitForFunction(()=>{const a=document.querySelector("audio");return a&&!a.paused&&a.currentTime>=29;});
+  await bar.getByRole("button",{name:"Zakończ odtwarzanie"}).click();
+  withChannels=true;
+  await page.setViewportSize({width:1366,height:850});
+  await page.goto(new URL("/podcast",base).href);
+  for(const [name,title] of [["Muzyka","Test muzyki"],["Wideo","Test wideo"],["YouTube","Test kanału"],["Podcasty","Testowy odcinek audio"]]){
+    await nav.getByRole("button",{name,exact:true}).click();
+    await page.getByText(title,{exact:true}).first().waitFor();
+    for(const other of ["Test muzyki","Test wideo","Test kanału","Testowy odcinek audio"]){
+      if(other!==title) assert.equal(await page.getByText(other,{exact:true}).count(),0);
+    }
+  }
+  console.log("OK: podcast, music, manual video and YouTube catalogues are separate.");
+  await page.getByRole("button",{name:"Kontynuuj",exact:true}).first().click();
+  await bar.getByRole("button",{name:"Rozwiń odtwarzacz"}).click();
+  await page.waitForFunction(()=>!document.querySelector("audio").paused);
+  if(await page.evaluate(()=>!!window.documentPictureInPicture)){
+    await bar.getByRole("button",{name:"Otwórz w małym oknie"}).click();
+    await page.waitForFunction(()=>window.documentPictureInPicture.window?.document.body.innerText.includes("Pauza") || document.body.innerText.includes("Przeglądarka nie otworzyła okna"),undefined,{timeout:6000});
+    if(await page.evaluate(()=>!!window.documentPictureInPicture.window)){
+      await page.evaluate(()=>[...window.documentPictureInPicture.window.document.querySelectorAll("button")].find(b=>b.innerText==="Pauza").click());
+      await page.waitForFunction(()=>document.querySelector("audio").paused);
+      await bar.getByRole("button",{name:"Zamknij okno"}).click();
+      await page.waitForFunction(()=>!window.documentPictureInPicture.window);
+      console.log("OK: native Document PiP opened, paused source audio and closed.");
+    } else console.log("Document PiP denied by browser, fallback displayed.");
+  } else console.log("Document PiP unavailable in this test browser.");
   await bar.getByRole("button",{name:"Zakończ odtwarzanie"}).click();
   console.log("OK: favorites retained, filtered and removed; playback resumes after navigation.");
   console.log("OK: actual audio plays, survives SPA navigation while collapsed, supports seek/speed, and stops.");
