@@ -21,7 +21,7 @@ export function cells(s:PageSection):Tile[] {
     if(!Array.isArray(list))return [];
     return s.items.map((item,i)=>{
       const v=list[i];
-      if(!v || !Object.hasOwn(widgets,v.kind))return {item,cell:{kind:"text" as const,span:12}};
+      if(!v || typeof v.kind!=="string" || !Object.hasOwn(widgets,v.kind))return {item,cell:{kind:"text" as const,span:12}};
       return {item,cell:v};
     });
   }catch{return [];}
@@ -42,7 +42,7 @@ export function Widgets({s,imageSrc}:{s:PageSection;imageSrc:((file:string)=>str
       {rows.map(({cell:c,item:t},i)=>{
         const src=t.image?imageSrc?.(t.image):undefined;
         const href=t.href?.trim();
-        if(!drop && c.kind==="button" && href && (!visiblePath(href)|| (status!=="signed-out" && href.split("#")[0]?.startsWith("/auth?tryb=rejestracja"))))return null;
+        if(!drop && c.kind==="button" && href && ((href.startsWith("/") && !visiblePath(href))|| (status!=="signed-out" && href.split("#")[0]?.startsWith("/auth?tryb=rejestracja"))))return null;
         const wide=span(c.span,12);
         const size=c.size && Number.isInteger(c.size)?Math.max(12,Math.min(c.size,96)):undefined;
         return <div key={i} className="studio-cell min-w-0 whitespace-pre-line break-words" style={{"--wide":wide,"--middle":span(c.tablet,wide),"--small":span(c.phone,12),backgroundColor:color(c.bg),color:color(c.ink),textAlign:c.align==="center"||c.align==="right"?c.align:"left"} as React.CSSProperties}

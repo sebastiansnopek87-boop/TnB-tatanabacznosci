@@ -69,6 +69,11 @@ try {
         body:"Zajrzyj do społeczności. Jeśli zechcesz uczestniczyć aktywnie, możesz założyć konto.",
         buttons:[{label:"Przeczytaj artykuły",href:"/artykuly"},{label:"Załóż konto",href:"/auth?tryb=rejestracja"},{label:"Poznaj społeczność",href:"/spolecznosc"}]
       }]});
+      case "adminSavePage":
+        assert.equal(body.data.slug,"nowa-strona");
+        assert.equal(body.data.sections.length,0);
+        Object.assign(record,body.data,{id:user.id,status:"draft",draft:null});
+        return reply({id:user.id});
       case "adminListPages": return reply([record]);
       case "adminGetPage": return reply(record);
       case "adminSaveDraft":
@@ -180,6 +185,13 @@ try {
   assert.equal(record.draft.sections[1].items[0].href,"/o-tnb");
   assert.equal(record.sections.length,1);
   console.log("OK: inserted FAQ, edited content, added button and changed order");
+  await page.getByLabel("Nazwa strony",{exact:true}).fill("Nowa strona");
+  await page.getByLabel("Adres po /strony/").fill("nowa-strona");
+  await page.getByText("Utwórz szkic w kreatorze",{exact:true}).click();
+  await page.getByText("Elementy do łączenia",{exact:true}).waitFor();
+  assert.equal(record.status,"draft");
+  assert.equal(record.slug,"nowa-strona");
+  console.log("OK: created new draft and entered visual builder");
   console.log("OK: independent desktop and mobile section widths, draft only");
   await page.goto(base+"/o-tnb");
   await page.getByRole("button",{name:"Menu",exact:true}).click();

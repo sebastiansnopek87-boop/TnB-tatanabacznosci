@@ -12,7 +12,7 @@ export function StudioStart({pages,open}:{pages:PageListItem[];open:(id:string)=
   const [preset,setPreset]=useState("blank");
   async function create(name:string,address:string,path?:string) {
     if (busy) return;
-    if (!path && (targetFor(address) || pages.some(p=>p.slug===address))) return toast.error("Ten adres jest zajęty. Wybierz inny.");
+    if (!path && (targetFor(address) || pages.some(p=>p.slug===address))) { toast.error("Ten adres jest zajęty. Wybierz inny.");return; }
     setBusy(true);
     try {
       const sections = path ? initialLayout(path,name) : preset==="blank" ? [] :

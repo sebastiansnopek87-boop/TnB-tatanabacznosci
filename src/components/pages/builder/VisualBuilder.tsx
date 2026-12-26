@@ -53,6 +53,15 @@ export function VisualBuilder({ id, onClose, onFormView }: { id: string; onClose
   const last = useRef({ key: "", t: 0 });
   const [sel, setSel] = useState<Sel | null>(null);
   const cache=useQueryClient();
+  const [panels,setPanels]=useState({left:290,right:320});
+  function splitter(side:"left"|"right"){
+    const resize=(n:number)=>setPanels(old=>({...old,[side]:Math.min(440,Math.max(260,n))}));
+    return <div role="separator" aria-label={side==="left"?"Szerokość biblioteki":"Szerokość ustawień"} aria-orientation="vertical" aria-valuenow={panels[side]} aria-valuemin={260} aria-valuemax={440}
+      tabIndex={0} className="z-20 hidden w-2 shrink-0 cursor-col-resize touch-none bg-border/50 hover:bg-gold focus:bg-gold lg:block"
+      onKeyDown={e=>{if(e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();resize(panels[side]+(e.key==="ArrowRight"?10:-10)*(side==="left"?1:-1));}}}
+      onPointerDown={e=>e.currentTarget.setPointerCapture(e.pointerId)}
+      onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId))resize(side==="left"?e.clientX:window.innerWidth-e.clientX);}}/>;
+  }
   const [device, setDevice] = useState<Device>("desktop");
   const [viewer, setViewer] = useState<PreviewViewer>("guest");
   const [left, setLeft] = useState<"elements" | "structure" | null>("elements");
@@ -91,7 +100,7 @@ export function VisualBuilder({ id, onClose, onFormView }: { id: string; onClose
       setMeta({ system_key: p.system_key, status: p.status ?? "draft", live: pub });
       setD(p.draft ? { ...pub, ...pick({ ...pub, ...p.draft }) } : pub);
       setSaveState((s) => ({ ...s, at: p.draft_updated_at }));
-      if (typeof window !== "undefined" && window.innerWidth < 1024) { setLeft(null); setRightOpen(false); }
+      if (typeof window !== "undefined" && window.innerWidth < 1024) { setDevice(window.innerWidth<640?"phone":"tablet");setLeft(null); setRightOpen(false); }
     }).catch((e) => { toast.error(errMsg(e)); onClose(); });
     return () => { live = false; };
   }, [id, reload]);
@@ -171,9 +180,10 @@ export function VisualBuilder({ id, onClose, onFormView }: { id: string; onClose
       setMeta((m) => m && d ? { ...m, status: "published", live: d } : m);
       void cache.invalidateQueries({queryKey:["studio-layout"]});
       const live = await getPublicPage({ data: meta.system_key ? {key:meta.system_key} : {slug:d.slug} }).catch(() => null);
+      const config=(sections:PageSection[])=>sections.filter(s=>!s.hidden).map(s=>[s.id,s.kind,Object.entries(s.settings??{}).sort(),s.items.map(t=>[t.title,t.body,t.href??"",t.image??""])]);
       const images = (sections: PageSection[]) => sections.filter(x => !x.hidden).flatMap(x => [x.image,...x.items.map(it => it.image)]).filter(Boolean);
-      if (live?.id === id && JSON.stringify(images(live.sections)) === JSON.stringify(images(d.sections)))
-        toast.success("Publikacja potwierdzona. Lista grafik jest zgodna ze szkicem.");
+      if (live?.id === id && JSON.stringify(config(live.sections))===JSON.stringify(config(d.sections)) && JSON.stringify(images(live.sections)) === JSON.stringify(images(d.sections)))
+        toast.success("Publikacja potwierdzona. Układ, elementy i grafiki są zgodne ze szkicem.");
       else toast.warning("Zapisano publikację, ale nie potwierdzono jej w publicznym odczycie. Sprawdź stronę.");
       setModal(null);
     } catch (e) { toast.error(errMsg(e)); } finally { setSaveState((s) => ({ ...s, busy: false })); }
@@ -291,7 +301,7 @@ export function VisualBuilder({ id, onClose, onFormView }: { id: string; onClose
       {/* Top bar */}
       <div className="flex flex-wrap items-center gap-2 border-b border-border/60 bg-card/60 px-3 py-2">
         <Button size="sm" variant="ghost" disabled={saveState.busy} onClick={() => exit("list")}>← Strony</Button>
-        <Button size="icon" variant="ghost" aria-label="Panel elementów" onClick={() => setLeft((l) => (l ? null : "elements"))}><PanelLeft className="h-4 w-4" /></Button>
+        <Button size="icon" variant="ghost" aria-label="Panel elementów" onClick={() => {if(window.innerWidth<1024)setRightOpen(false);setLeft((l) => (l ? null : "elements"));}}><PanelLeft className="h-4 w-4" /></Button>
         <div className="min-w-0">
           <p className="truncate text-sm font-medium">{d.title || "(bez tytułu)"}</p>
           <p className="text-[0.65rem] uppercase tracking-wide text-muted-foreground">
@@ -316,13 +326,13 @@ export function VisualBuilder({ id, onClose, onFormView }: { id: string; onClose
         {meta.system_key !== "home" && <Button size="sm" variant="ghost" className="hidden sm:inline-flex" disabled={saveState.busy} onClick={() => exit("form")}>Widok formularza</Button>}
         <Button size="sm" variant="outline" disabled={saveState.busy} onClick={() => save(true)}>Zapisz szkic</Button>
         <Button size="sm" disabled={saveState.busy} onClick={() => { setLegalConfirmation(null); setModal("publish"); }}>Opublikuj</Button>
-        <Button size="icon" variant="ghost" aria-label="Panel ustawień" onClick={() => setRightOpen((r) => !r)}><PanelRight className="h-4 w-4" /></Button>
+        <Button size="icon" variant="ghost" aria-label="Panel ustawień" onClick={() => {if(window.innerWidth<1024)setLeft(null);setRightOpen((r) => !r);}}><PanelRight className="h-4 w-4" /></Button>
       </div>
 
       <div className="relative flex min-h-0 flex-1">
         {/* Left panel */}
         {left && (
-          <aside className="absolute inset-y-0 left-0 z-20 flex w-[290px] max-w-[85vw] flex-col border-r border-border/60 bg-card lg:static">
+          <aside style={{width:panels.left}} className="absolute inset-y-0 left-0 z-20 flex w-[290px] max-w-[85vw] flex-col border-r border-border/60 bg-card lg:static">
             <div className="flex border-b border-border/60">
               {([["elements", LayoutGrid, "Elementy"], ["structure", Layers, "Struktura"]] as const).map(([k, I, l]) => (
                 <button key={k} onClick={() => setLeft(k)} className={`flex flex-1 items-center justify-center gap-1.5 py-2.5 text-xs uppercase tracking-wide ${left === k ? "border-b-2 border-gold text-gold" : "text-muted-foreground"}`}><I className="h-3.5 w-3.5" />{l}</button>
@@ -402,6 +412,7 @@ export function VisualBuilder({ id, onClose, onFormView }: { id: string; onClose
           </aside>
         )}
 
+        {left && splitter("left")}
         {/* Preview */}
         <main className="relative flex min-w-0 flex-1 justify-center overflow-hidden bg-muted/20 p-0 sm:p-3">
           {overflow.length > 0 && (
@@ -409,7 +420,7 @@ export function VisualBuilder({ id, onClose, onFormView }: { id: string; onClose
               Uwaga: sekcja {overflow.map((x) => x + 1).join(", ")} wychodzi poza ekran w tym widoku.
             </div>
           )}
-          <div className="absolute bottom-3 left-1/2 z-10 -translate-x-1/2 border border-border/60 bg-background/90 px-3 py-1 text-[0.65rem] uppercase tracking-wide text-muted-foreground">{targetFor(d.slug) ? "Układ: "+targetFor(d.slug)?.[1]+" · " : ""}Podgląd symulowany: {viewer === "user" ? "zalogowany użytkownik" : "niezalogowany odwiedzający"}</div>
+          <div className="pointer-events-none absolute bottom-3 left-1/2 z-10 -translate-x-1/2 border border-border/60 bg-background/90 px-3 py-1 text-[0.65rem] uppercase tracking-wide text-muted-foreground">{targetFor(d.slug) ? "Układ: "+targetFor(d.slug)?.[1]+" · " : ""}Podgląd symulowany: {viewer === "user" ? "zalogowany użytkownik" : "niezalogowany odwiedzający"}</div>
           <Frame width={WIDTH[device]} onOverflow={onOverflow}>
             <PreviewContext.Provider value={{ viewer, editing: true }}>
             <CellDrop.Provider value={(section,at,data)=>{
@@ -445,9 +456,10 @@ export function VisualBuilder({ id, onClose, onFormView }: { id: string; onClose
           </Frame>
         </main>
 
+        {rightOpen && splitter("right")}
         {/* Right panel */}
         {rightOpen && (
-          <aside className="absolute inset-y-0 right-0 z-20 flex w-[320px] max-w-[90vw] flex-col border-l border-border/60 bg-card lg:static">
+          <aside style={{width:panels.right}} className="absolute inset-y-0 right-0 z-20 flex w-[320px] max-w-[90vw] flex-col border-l border-border/60 bg-card lg:static">
             <div className="flex items-center justify-between border-b border-border/60 px-3 py-2.5">
               <p className="text-xs uppercase tracking-wide text-gold">{selSection ? `${sel!.i + 1}. ${SECTION_KINDS[selSection.kind]}` : "Ustawienia strony"}</p>
               <button aria-label="Zamknij panel" onClick={() => setRightOpen(false)}><X className="h-4 w-4 text-muted-foreground" /></button>

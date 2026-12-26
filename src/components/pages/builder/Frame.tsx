@@ -14,6 +14,17 @@ header a,footer a,header button,footer button{cursor:not-allowed}
 `;
 
 export function Frame({ width, children, onOverflow }: { width: number | null; children: ReactNode; onOverflow: (idx: number[]) => void }) {
+  const host=useRef<HTMLDivElement>(null);
+  const [available,setAvailable]=useState(0);
+  useEffect(()=>{
+    const el=host.current;
+    if(!el)return;
+    const observer=new ResizeObserver(([box])=>{if(box)setAvailable(box.contentRect.width);});
+    observer.observe(el);
+    return ()=>observer.disconnect();
+  },[]);
+  const target=width??Math.max(1200,available);
+  const scale=available?Math.min(1,available/target):1;
   const ref = useRef<HTMLIFrameElement>(null);
   const [body, setBody] = useState<HTMLElement | null>(null);
   useEffect(() => {
@@ -40,7 +51,9 @@ export function Frame({ width, children, onOverflow }: { width: number | null; c
   }, [body, onOverflow]);
   return (
     <>
-    <iframe ref={ref} title="Podgląd strony w edytorze" className="h-full border-0 bg-background shadow-2xl transition-[width]" style={{ width: width ? `${width}px` : "100%" }} />
+    <div ref={host} className="flex h-full w-full justify-center overflow-hidden">
+    <iframe ref={ref} title="Podgląd strony w edytorze" className="shrink-0 origin-top border-0 bg-background shadow-2xl" style={{width:target,height:(100/scale)+"%",transform:"scale("+scale+")"}} />
+    </div>
     {body && createPortal(children, body)}
     </>
   );
