@@ -1,3 +1,4 @@
+import { useChoices, YoutubeConsent } from "@/components/tnb/CookieConsent";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, CheckCircle2 } from "lucide-react";
@@ -33,6 +34,7 @@ function useChannelUrl() {
 }
 
 export function WatchSection({ selected, autoplay }: { selected?: string | null; autoplay?: number } = {}) {
+  const { youtube } = useChoices();
   const v = useQuery({ queryKey: ["voice-videos"], queryFn: () => listVideos() });
   const channel = useChannelUrl();
   const [sel, setSel] = useState<string | null>(null);
@@ -50,10 +52,10 @@ export function WatchSection({ selected, autoplay }: { selected?: string | null;
         <div className="mt-8 grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_380px]">
           <div className="min-w-0">
             <div className="relative aspect-video w-full overflow-hidden border border-border/60 bg-surface-deep">
-              <iframe key={(cur.youtube_id ?? "") + (play ? "1" : "0")} title={cur.title}
+              <YoutubeConsent><iframe key={(cur.youtube_id ?? "") + (play ? "1" : "0")} title={cur.title}
                 src={`https://www.youtube-nocookie.com/embed/${cur.youtube_id ?? ""}?rel=0&modestbranding=1${play ? "&autoplay=1" : ""}`}
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                referrerPolicy="strict-origin-when-cross-origin" allowFullScreen className="absolute inset-0 h-full w-full" />
+                referrerPolicy="strict-origin-when-cross-origin" allowFullScreen className="absolute inset-0 h-full w-full" /></YoutubeConsent>
             </div>
             <h3 className="mt-5 break-words font-display text-2xl font-semibold uppercase leading-tight text-foreground">{cur.title}</h3>
             <p className="mt-2 text-[0.7rem] uppercase tracking-[0.12em] text-muted-foreground">{fmtDay(cur.published_at ?? cur.published_on)}{fmtLen(cur.duration_seconds) && ` · ${fmtLen(cur.duration_seconds)}`}</p>
@@ -69,7 +71,7 @@ export function WatchSection({ selected, autoplay }: { selected?: string | null;
                     <button type="button" aria-current={on ? "true" : undefined} onClick={() => { setSel(x.id); setPlay(true); }}
                       className={`flex w-full gap-3 border-l-2 p-3 text-left transition-colors ${on ? "border-gold bg-foreground/10" : "border-transparent hover:bg-foreground/5"}`}>
                       <span className="relative w-32 shrink-0">
-                        <img src={x.thumbnail_url || (x.youtube_id ? ytThumb(x.youtube_id) : "")} alt="" loading="lazy" className="aspect-video w-full object-cover" />
+                        {youtube ? <img src={x.thumbnail_url || (x.youtube_id ? ytThumb(x.youtube_id) : "")} alt="" loading="lazy" className="aspect-video w-full object-cover" /> : <span className="block aspect-video bg-surface-deep" />}
                         {fmtLen(x.duration_seconds) && <span className="absolute bottom-1 right-1 bg-surface-deep/90 px-1 text-[0.65rem] text-foreground">{fmtLen(x.duration_seconds)}</span>}
                       </span>
                       <span className="min-w-0">
@@ -159,6 +161,7 @@ export function ChannelsSection() {
 }
 
 export function InstagramSection() {
+  const { instagram } = useChoices();
   const q = useQuery({ queryKey: ["voice-instagram"], queryFn: () => listInstagram(), staleTime: 300_000 });
   const fallback = usePlatformSettings().data?.social_instagram;
   const d = q.data;
@@ -178,7 +181,7 @@ export function InstagramSection() {
           {items.map((m, i) => (
             <li key={m.id} className={`snap-start ${i >= 4 ? "sm:hidden lg:block" : ""}`}>
               <a href={m.permalink} target="_blank" rel="noopener noreferrer" aria-label={`Otwórz na Instagramie${m.caption ? `: ${m.caption.slice(0, 80)}` : ""}`} className="group relative block aspect-[4/5] overflow-hidden bg-card">
-                <img src={m.thumbnail_url!} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-[1.04]" />
+                {instagram ? <img src={m.thumbnail_url!} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-[1.04]" /> : <span className="grid h-full place-items-center text-sm">Instagram</span>}
                 <span aria-hidden className="absolute inset-0 bg-surface-deep/0 transition-colors duration-500 group-hover:bg-surface-deep/35" />
                 {m.product_type === "REELS" && <span className="absolute left-2 top-2 bg-surface-deep/75 px-1.5 py-0.5 text-[0.6rem] uppercase tracking-[0.2em] text-gold">Reel</span>}
               </a>

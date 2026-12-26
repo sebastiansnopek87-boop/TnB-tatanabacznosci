@@ -58,7 +58,10 @@ export function useListener(account: string) {
     return () => { active = false; remoteReady.current = false; };
   }, [account, flush]);
   useEffect(() => {
-    try { localStorage.setItem(localKey, JSON.stringify([...favorites])); }
+    try {
+      if (favorites.size) localStorage.setItem(localKey, JSON.stringify([...favorites]));
+      else localStorage.removeItem(localKey);
+    }
     catch { setStorageError(true); }
   }, [favorites,localKey]);
   const toggleFavorite = (id: string) => {

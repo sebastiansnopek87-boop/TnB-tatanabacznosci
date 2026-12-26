@@ -22,6 +22,8 @@ const cors = { "access-control-allow-origin":"*", "access-control-allow-methods"
 const browser = await chromium.launch({headless:true});
 try {
   const page = await browser.newPage({ viewport:{width:390,height:844}, isMobile:true, hasTouch:true });
+  const external = [];
+  page.on("request", r => {if (/fonts\.googleapis|youtube-nocookie|ytimg|cdninstagram/.test(r.url())) external.push(r.url());});
   let withChannels = false;
   await page.route("**/*", async (route) => {
     const req = route.request(), url = new URL(req.url());
@@ -48,6 +50,24 @@ try {
     return route.fulfill({status:200,headers:{...cors,"content-type":"application/json"},body:JSON.stringify(value)});
   });
   await page.goto(new URL("/podcast",base).href);
+  const banner = page.getByRole("region",{name:/Cookies i Twoja/});
+  const settingsDialog = page.getByRole("dialog",{name:"Ustawienia cookies"});
+  for(const [width,height] of [[320,568],[768,1024],[1440,900],[390,844]]){
+    await page.setViewportSize({width,height});
+    await banner.getByText("Dostosuj wybór").click();
+    for(const box of [banner,settingsDialog]) assert.ok(await box.evaluate(el=>el.scrollWidth<=el.clientWidth+1&&el.getBoundingClientRect().bottom<=innerHeight+1));
+    assert.equal(await settingsDialog.locator("input:checked").count(),0);
+    await settingsDialog.getByRole("button",{name:"Zamknij bez zmian"}).click();
+  }
+  await banner.getByText("Tylko niezbędne").click();
+  await page.reload();
+  await page.locator("footer").first().waitFor();
+  assert.equal(await banner.count(),0);
+  assert.deepEqual(external,[]);
+  console.log("OK: cookie banner and preferences 320/390/768/1440, refusal persists");
+  await page.locator("footer").getByText("Ustawienia cookies",{exact:true}).first().click();
+  await settingsDialog.getByRole("checkbox",{name:/Wznawianie podcastów/}).check();
+  await settingsDialog.getByText("Zapisz wybór").click();
   const nav = page.getByRole("navigation",{name:"Wybierz rodzaj materiału"});
   await nav.getByRole("button",{name:"Podcasty",exact:true}).waitFor();
   assert.equal(await nav.getByRole("button",{name:"Muzyka"}).count(),0);
@@ -99,6 +119,20 @@ try {
   for(const [name,title] of [["Muzyka","Test muzyki"],["Wideo","Test wideo"],["YouTube","Test kanału"],["Podcasty","Testowy odcinek audio"]]){
     await nav.getByRole("button",{name,exact:true}).click();
     await page.getByText(title,{exact:true}).first().waitFor();
+    if(name==="YouTube"){
+      await page.getByText(title,{exact:true}).first().click();
+      const film = page.locator("#ogladaj");
+      await film.getByText("Ustawienia cookies").click();
+      assert.deepEqual(external,[]);
+      await settingsDialog.getByRole("checkbox",{name:/YouTube/}).check();
+      await settingsDialog.getByText("Zapisz wybór").click();
+      await film.locator("iframe").waitFor({state:"attached"});
+      await page.locator("footer").getByText("Ustawienia cookies",{exact:true}).first().click();
+      await settingsDialog.getByRole("checkbox",{name:/YouTube/}).uncheck();
+      await settingsDialog.getByText("Zapisz wybór").click();
+      assert.equal(await film.locator("iframe").count(),0);
+      console.log("OK: YouTube blocked before opt-in and removed after withdrawal");
+    }
     for(const other of ["Test muzyki","Test wideo","Test kanału","Testowy odcinek audio"]){
       if(other!==title) assert.equal(await page.getByText(other,{exact:true}).count(),0);
     }
@@ -120,5 +154,14 @@ try {
   } else console.log("Document PiP unavailable in this test browser.");
   await bar.getByRole("button",{name:"Zakończ odtwarzanie"}).click();
   console.log("OK: favorites retained, filtered and removed; playback resumes after navigation.");
+  await page.locator("footer").getByText("Ustawienia cookies",{exact:true}).first().click();
+  await settingsDialog.getByText("Akceptuję wszystkie").click();
+  await page.locator('link[href*="fonts.googleapis.com"]').waitFor({state:"attached"});
+  await page.locator("footer").getByText("Ustawienia cookies",{exact:true}).first().click();
+  assert.equal(await settingsDialog.locator("input:checked").count(),4);
+  await settingsDialog.getByText("Tylko niezbędne").click();
+  await page.locator('link[href*="fonts.googleapis.com"]').waitFor({state:"detached"});
+  assert.equal(await page.evaluate(()=>Object.keys(localStorage).some(k=>k.startsWith("tnb-podcast-progress:"))),false);
+  console.log("OK: accept all, revoke fonts and erase device progress");
   console.log("OK: actual audio plays, survives SPA navigation while collapsed, supports seek/speed, and stops.");
 } finally { await browser.close(); }
