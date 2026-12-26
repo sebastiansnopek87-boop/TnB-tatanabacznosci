@@ -1,3 +1,4 @@
+import { choose, defaults } from "./cookie-preferences";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { readFileSync } from "node:fs";
 import { playableSource, readProgress, saveProgress } from "./podcast-playback";
@@ -19,7 +20,12 @@ describe("Głos TnB playback", () => {
     }
   });
   it("persists progress per episode and account, and clears completed progress", () => {
+    choose(defaults);
+    saveProgress("guest","a",19,100);
+    expect(localStorage.getItem("tnb-podcast-progress:v1:guest:a")).toBeNull();
+    choose({ ...defaults, progress:true });
     saveProgress("guest","a",31,100);
+    expect(localStorage.getItem("tnb-podcast-progress:v1:guest:a")).toBe("31");
     expect(readProgress("guest","a")).toBe(31);
     expect(readProgress("member","a")).toBe(0);
     expect(readProgress("guest","b")).toBe(0);

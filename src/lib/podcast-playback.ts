@@ -1,3 +1,4 @@
+import { snapshot } from "./cookie-preferences";
 import type { EpisodeMedia } from "./podcast";
 
 export function playableSource(media: Extract<EpisodeMedia, { allowed: true }>): string | null {
@@ -11,8 +12,10 @@ export function playableSource(media: Extract<EpisodeMedia, { allowed: true }>):
   }
   return null;
 }
+const temporary = new Map<string, number>();
 const key = (account: string, id: string) => "tnb-podcast-progress:v1:" + account + ":" + id;
 export function readProgress(account: string, id: string): number {
+  if (!snapshot()?.progress) return temporary.get(key(account,id)) ?? 0;
   try {
     const n = Number(localStorage.getItem(key(account, id)));
     return Number.isFinite(n) && n > 0 ? n : 0;
@@ -20,6 +23,11 @@ export function readProgress(account: string, id: string): number {
 }
 export function saveProgress(account: string, id: string, time: number, duration: number) {
   if (!Number.isFinite(time) || !Number.isFinite(duration) || duration <= 0) return;
+  if (!snapshot()?.progress) {
+    temporary.set(key(account,id), time < 5 || duration - time < 5 ? 0 : Math.floor(time));
+    return;
+  }
+  temporary.delete(key(account,id));
   try {
     if (time < 5 || duration - time < 5) localStorage.removeItem(key(account, id));
     else localStorage.setItem(key(account, id), String(Math.floor(time)));

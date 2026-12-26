@@ -1,3 +1,4 @@
+import { useChoices, YoutubeConsent } from "@/components/tnb/CookieConsent";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
@@ -71,7 +72,7 @@ function PodcastPage() {
         channel==="story" ? <StorySection/> :
         <section className="py-6">
           {selected && !p.playing && <div id="ogladaj" className="mb-6 scroll-mt-24">
-            <iframe title={selected.title} className="aspect-video w-full rounded-2xl bg-black" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen src={"https://www.youtube-nocookie.com/embed/"+selected.youtube_id+"?rel=0&autoplay=1"}/>
+            <YoutubeConsent><iframe title={selected.title} className="aspect-video w-full rounded-2xl bg-black" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen src={"https://www.youtube-nocookie.com/embed/"+selected.youtube_id+"?rel=0&autoplay=1"}/></YoutubeConsent>
             <button type="button" className="min-h-11 text-sm text-gold" onClick={()=>setVideo(null)}>Zamknij film</button>
           </div>}
           <label className="relative block max-w-sm"><Search size={17} className="absolute left-4 top-3.5 text-muted-foreground"/><input className="w-full rounded-full border border-border bg-card py-3 pl-11 pr-4 text-sm" aria-label="Szukaj materiału" placeholder="Szukaj w tej sekcji" value={q} onChange={event=>setQ(event.target.value)}/></label>
@@ -156,7 +157,8 @@ function Chip({ active, onClick, children }: { active: boolean; onClick: () => v
 
 function Card({ m, big, grid, onWatch }: { m: MediaItem; big?: boolean; grid?: boolean; onWatch: (id: string) => void }) {
   const d = fmtDuration(m.duration);
-  const thumb = m.thumb
+  const choices = useChoices();
+  const thumb = m.thumb && (m.source === "podcast" || (m.source === "instagram" ? choices.instagram : choices.youtube))
     ? <img src={m.thumb} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
     : <span className="flex h-full w-full items-center justify-center bg-surface-deep"><Headphones className="h-8 w-8 text-gold/60" /></span>;
   const body = (
@@ -189,4 +191,3 @@ export function Cover({ e, className }: { e: PublicEpisode; className: string })
     ? <img src={src} alt="" loading="lazy" className={`${className} border-b border-border/60 object-cover`} />
     : <div className={`${className} flex items-center justify-center border-b border-border/60 bg-surface-deep`}><Headphones className="h-10 w-10 text-gold/60" /></div>;
 }
-

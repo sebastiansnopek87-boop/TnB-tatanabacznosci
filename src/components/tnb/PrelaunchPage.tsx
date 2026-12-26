@@ -1,3 +1,4 @@
+import { CookieSettings } from "@/components/tnb/CookieConsent";
 import { PrelaunchIntro } from "./PrelaunchIntro";
 import { useRef, useState, type FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
@@ -73,6 +74,7 @@ export function PrelaunchPage({ message, platformName }: { message: string; plat
           <p className="mt-6 text-[11px] leading-5 text-[#82796d]">Twój adres wykorzystamy do potwierdzenia zapisu i jednorazowego powiadomienia o premierze. Zgodę możesz wycofać linkiem w wiadomości. Zapis nie oznacza zgody na newsletter.</p>
         </section>
       </div>
+      <div className="absolute bottom-2 left-5"><CookieSettings /></div>
       <Link to="/auth" search={{ admin: true }} className="absolute bottom-5 right-5 text-[10px] uppercase tracking-[0.16em] text-[#82796d] transition-colors hover:text-[#c49a61]">Logowanie</Link>
     </main>
   );

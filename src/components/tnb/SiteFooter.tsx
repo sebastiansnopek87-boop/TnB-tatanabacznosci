@@ -1,3 +1,4 @@
+import { CookieSettings } from "@/components/tnb/CookieConsent";
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, Mail, Phone } from "lucide-react";
 import logo from "@/assets/logo-384.webp";
@@ -137,6 +138,7 @@ export function SiteFooter() {
         )}
       </div>
       <div className="border-t border-border/60 px-5 py-6 text-[0.75rem] text-muted-foreground lg:px-14">
+        <CookieSettings />
         <p>© {year} {owner ?? "Tata Na Baczności"}. {copyright}</p>
         {(registry.length > 0 || address.length > 0) && (
           <p className="mt-2 leading-relaxed">
