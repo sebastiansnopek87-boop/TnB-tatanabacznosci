@@ -1,3 +1,4 @@
+import { useAuth } from "@/hooks/use-auth";
 import { Painted } from "./Appearance";
 import type { MouseEvent, ReactNode } from "react";
 import { PageHeading, PageShell } from "@/components/tnb/PageShell";
@@ -214,9 +215,26 @@ function Section({ s, src, first, sel, imageSrc }: { s: PageSection; src?: strin
 }
 
 // One renderer for public pages, the admin preview and the Visual Builder, so all look identical.
+// Keep the full CMS draft intact. Registration is opt-in for confirmed guests only.
+function memberSection(s: PageSection): PageSection {
+  const buttons = s.buttons.filter(({ href }) => {
+    const [path, query] = href.trim().replace(/#.*$/, "").split("?");
+    return path !== "/auth" || new URLSearchParams(query).get("tryb") !== "rejestracja";
+  });
+  const body = s.kind === "cta"
+    ? s.body.replace("Jeśli zechcesz uczestniczyć aktywnie, możesz założyć konto.", "").trim()
+    : s.body;
+  if (body === s.body) return { ...s, buttons };
+  const formats = { ...s.textFormats };
+  delete formats["body"];
+  return { ...s, buttons, body, textFormats: formats };
+}
+
 export function PageView({ eyebrow, title, intro, sections: raw, imageSrc, preview, edit }: Props) {
+  const { status } = useAuth();
   const all = normalizeSections(raw);
-  const sections = edit ? all : all.filter((s) => !s.hidden);
+  const visible = all.filter((s) => !s.hidden);
+  const sections = edit ? all : status === "signed-out" ? visible : visible.map(memberSection);
   const hasHero = sections[0]?.kind === "hero" || sections.some((s) => isHomeKind(s.kind));
   const onClick = (e: MouseEvent<HTMLDivElement>) => {
     if (!edit) return;
