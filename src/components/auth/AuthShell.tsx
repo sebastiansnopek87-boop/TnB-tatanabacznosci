@@ -1,3 +1,4 @@
+import { CookieSettings } from "@/components/tnb/CookieConsent";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import logo from "@/assets/logo-384.webp";
@@ -28,6 +29,7 @@ export function AuthShell({ step, title, lead, children, footer }: {
           {lead && <p className="mt-3 text-sm leading-relaxed text-muted-foreground">{lead}</p>}
           <div className="mt-7">{children}</div>
         </div>
+        <div className="mt-4 text-center"><CookieSettings /></div>
         {footer && <div className="mt-6 text-center text-xs text-muted-foreground">{footer}</div>}
       </div>
     </div>
