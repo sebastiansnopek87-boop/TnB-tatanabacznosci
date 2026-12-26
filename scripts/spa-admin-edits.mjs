@@ -14,6 +14,7 @@ const page = await browser.newPage({serviceWorkers:"block"});
 try {
   page.setDefaultTimeout(7500);
   page.on("pageerror", e => errors.push(e.message));
+  page.on("console", event => { if (event.type() === "error") console.error("preview",event.text().slice(0,200)); });
   let project;
   await page.route("**/*", async route => {
     const req = route.request(), url = new URL(req.url());
@@ -30,6 +31,8 @@ try {
     const body = req.postData() && req.headers()["content-type"]?.includes("json") ? req.postDataJSON() : {};
     console.log("fixture",url.pathname,body?.action ?? req.method());
     switch(body?.action) {
+      case "getNotificationOverview": return reply({provider:{connected:true},settings:{delivery_mode:"test"}});
+      case "adminListTemplates": return reply([]);
       case "getPlatformSettings": return reply({settings,canEdit:true,email:{}});
       case "getBrandSettings": return reply({settings:settings.brand_settings,canEdit:true});
       case "saveBrandSettings": settings.brand_settings = body.settings; return reply({ok:true});
@@ -64,10 +67,10 @@ try {
   assert.match(await header.getAttribute("src"),/main.png/);
   await page.goto(base+"/admin/strony");
   await page.getByText("Formularz",{exact:true}).click();
-  const title = page.getByRole("textbox",{name:"Tytuł strony",exact:true});
+  const title = page.locator("label").filter({hasText:/^Tytuł strony/}).locator("input");
   await title.fill("Nowy szkic");
   await page.getByText("Wygląd sekcji",{exact:true}).click();
-  await page.getByLabel("Krój pisma").selectOption("serif");
+  await page.locator("label").filter({hasText:"Krój pisma"}).locator("select").selectOption("serif");
   await page.getByText("Zapisz szkic",{exact:true}).click();
   await page.getByText(/Szkic zapisany. Aby pokazać/).first().waitFor();
   console.log("reload",page.url());

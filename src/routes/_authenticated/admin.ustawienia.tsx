@@ -264,7 +264,7 @@ function PlatformSettings() {
           <li>Nadawca: {em ? `${em.sender_name} <${em.sender_local_part}@${em.sender_domain || "…"}>` : "—"}</li>
           <li>Odbiorca powiadomień: {em?.notification_recipient ? "ustawiony" : "nieustawiony"}</li>
           <li>Powiadomienia o wiadomościach: {em?.contact_notifications_enabled ? "włączone" : "wyłączone"}; o zapisach do newslettera: {em?.newsletter_notifications_enabled ? "włączone" : "wyłączone"}</li>
-          <li>{!delivery.data ? "Status poczty do sprawdzenia w ustawieniach powiadomień." : !delivery.data.provider.connected ? "Dostawca poczty nie jest połączony." : delivery.data.settings.delivery_mode === "live" ? "Dostawca połączony. Włączona wysyłka rzeczywista." : "Dostawca połączony. Tryb testowy."}</li>
+          <li>{!delivery.data?.provider || !delivery.data.settings ? "Status poczty do sprawdzenia w ustawieniach powiadomień." : !delivery.data.provider.connected ? "Dostawca poczty nie jest połączony." : delivery.data.settings.delivery_mode === "live" ? "Dostawca połączony. Włączona wysyłka rzeczywista." : "Dostawca połączony. Tryb testowy."}</li>
         </ul>
         <Link to="/admin/ustawienia-email" className="text-sm text-gold underline">Przejdź do ustawień powiadomień</Link>
       </Section>
