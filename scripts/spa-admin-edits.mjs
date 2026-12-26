@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright");
 const base = "http://127.0.0.1:4173";
 const browser = await chromium.launch();
-const user = { id:"00000000-0000-4000-8000-000000000022", email:"editor@example.test", user_metadata:{}, app_metadata:{} };
+const user = { id:"00000000-0000-4000-8000-000000000022", email:"editor@example.test", email_confirmed_at:"2026-01-01T00:00:00Z", user_metadata:{}, app_metadata:{} };
 const stamp = new Date().toISOString();
 const settings = { platform_name:"TnB", maintenance_enabled:false, maintenance_message:"Zapowiedź",
   notice_enabled:false, updated_at:stamp, module_visibility:{}, brand_settings:{logo:"brand/main.png",header_image:"brand/header.png",show_slogan:false} };
@@ -23,7 +23,7 @@ try {
     const headers = {"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info, accept-profile, x-supabase-api-version","Access-Control-Allow-Methods":"GET,POST,OPTIONS,PUT"};
     const reply = json => route.fulfill({json,headers});
     if (req.method() === "OPTIONS") return reply({});
-    if (url.pathname.endsWith("/auth/v1/user")) return reply(user);
+    if (url.pathname.endsWith("/auth/v1/user")) { console.log("fixture account"); return reply(user); }
     if (url.pathname.endsWith("/rpc/has_role")) return reply(true);
     if (url.pathname.endsWith("/platform_settings")) return reply(settings);
     if (req.resourceType() === "image") return route.fulfill({contentType:"image/svg+xml",body:'<svg xmlns="http://www.w3.org/2000/svg" width="50" height="50"/>'});
