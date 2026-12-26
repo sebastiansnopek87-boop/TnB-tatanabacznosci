@@ -40,8 +40,8 @@ describe("Głos TnB playback", () => {
   });
   it("confirms storage objects before reporting availability or attaching paths", () => {
     const edge = readFileSync(new URL("../../supabase/functions/tnb-podcast/index.ts",import.meta.url),"utf8");
-    expect(edge).toContain("has_audio: present.has(episode.audio_path)");
-    expect(edge).toContain("has_cover: present.has(episode.cover_path)");
+    expect(edge).toContain("has_audio: !!episode.audio_path && present.has(episode.audio_path)");
+    expect(edge).toContain("has_cover: !!episode.cover_path && present.has(episode.cover_path)");
     expect(edge).toContain("createSignedUrls");
     expect(edge).toContain("existingPaths(db, [input.path])");
   });
