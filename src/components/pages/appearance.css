@@ -1,0 +1,7 @@
+.tnbBg, .tnbBg > section, .tnbBg > div > section { background-color: var(--tnbBg) !important; }
+.tnbInk :is(p,li,blockquote,figcaption) { color: var(--tnbInk) !important; }
+.tnbHeading :is(h1,h2,h3,h4), .tnbHeading :is(h1,h2,h3,h4) span { color: var(--tnbHeading) !important; }
+.tnbAlign :is(h1,h2,h3,h4,p,li,blockquote,figcaption) { text-align: var(--tnbAlign) !important; }
+.tnbFont :is(h1,h2,h3,h4,p,li,blockquote,figcaption,a,button) { font-family: var(--tnbFont) !important; }
+.tnbSize :is(p,li,blockquote,figcaption) { font-size: var(--tnbSize) !important; line-height: 1.55; }
+.tnbRadius :is(img,a,button) { border-radius: var(--tnbRadius) !important; }

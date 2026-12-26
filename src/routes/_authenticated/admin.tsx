@@ -147,20 +147,36 @@ function AdminNav() {
     const group = GROUPS.find((g) => g.items.some((i) => i.exact ? path === i.to : path === i.to || path.startsWith(i.to + "/")));
     if (group) setOpen((o) => ({ ...o, [group.title]: true }));
   }, [path]);
+  const [search, setSearch] = useState("");
+  const normalize = (v: string) => v.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/ł/g,"l");
+  const hints: Record<string,string> = {
+    "/admin/ustawienia": "logo favicon ikona marka nagłówek stopka kolory efekty widoczność zapowiedź premiera kontakt",
+    "/admin/strony": "zdjęcia grafiki strona główna historia tekst czcionka kolor sekcja przycisk",
+    "/admin/podcast": "nagrania odcinki muzyka youtube audio",
+    "/admin/multimedia": "pliki zdjęcia",
+    "/admin/artykuly": "blog wpisy",
+  };
+  const term = normalize(search.trim());
+  const results = GROUPS.map(g => g.items.filter(n => normalize([g.title,n.label,hints[n.to]].join(" ")).includes(term)));
   const icons = [LayoutDashboard, Users, FileText, Mail, Settings];
   return (
     <nav className="mt-7 divide-y divide-border" aria-label="Menu panelu">
+      <input type="search" aria-label="Szukaj w panelu" value={search} onChange={e => setSearch(e.target.value)}
+        placeholder="Szukaj, np. logo" className="mb-3 min-h-11 w-full rounded-md border border-border bg-background px-3 text-base" />
+      {results.every(items => !items.length) && <p role="status" className="py-3 text-sm">Brak wyników. Spróbuj krótszej nazwy.</p>}
       {GROUPS.map((g, index) => {
-        const on = open[g.title] ?? true;
+        const items = results[index] ?? [];
+        if (!items.length) return null;
+        const on = !!term || (open[g.title] ?? true);
         const Icon = icons[index] ?? Settings;
         return (
           <div key={g.title} className="py-4 first:pt-0">
-            <Button variant="ghost" aria-expanded={on} aria-controls={`admin-group-${index}`} onClick={() => setOpen((o) => ({ ...o, [g.title]: !on }))}
+            <Button variant="ghost" disabled={!!term} aria-expanded={on} aria-controls={`admin-group-${index}`} onClick={() => setOpen((o) => ({ ...o, [g.title]: !on }))}
               className="h-auto min-h-11 w-full justify-start gap-3 whitespace-normal px-2 py-2 text-left text-sm font-semibold leading-snug text-foreground hover:bg-admin-hover hover:text-foreground">
               <Icon className="text-admin-copper" aria-hidden /><span className="min-w-0 flex-1">{g.title}</span><ChevronDown className={`transition-transform motion-reduce:transition-none ${on ? "" : "-rotate-90"}`} aria-hidden />
             </Button>
             {on && <div id={`admin-group-${index}`} className="mt-2 flex flex-col gap-1">
-              {g.items.map((n) => <Link key={n.to} to={n.to} activeOptions={{ exact: true }} aria-current={isActive(n) ? "page" : undefined}
+              {items.map((n) => <Link key={n.to} to={n.to} activeOptions={{ exact: true }} aria-current={isActive(n) ? "page" : undefined}
                 className={`flex min-h-11 items-center gap-2 rounded border-l-[3px] py-2 pl-8 pr-2 text-sm leading-snug focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${isActive(n) ? "border-gold bg-admin-hover font-semibold text-gold" : "border-transparent text-admin-label hover:bg-admin-hover hover:text-foreground"}`}>
                 <span className="min-w-0 flex-1">{n.label}</span>{isActive(n) && <ChevronRight className="size-4 shrink-0" aria-hidden />}
               </Link>)}

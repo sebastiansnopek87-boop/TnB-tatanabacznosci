@@ -1,3 +1,4 @@
+import { usePendingEdits } from "@/components/admin/usePendingEdits";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent } from "react";
@@ -44,6 +45,7 @@ function PrelaunchSettings({ initialEnabled, initialMessage }: { initialEnabled:
   const [message, setMessage] = useState(initialMessage);
   const [busy, setBusy] = useState(false);
 
+  usePendingEdits(enabled !== initialEnabled || message !== initialMessage || busy, "Strona przedpremierowa");
   useEffect(() => {
     setEnabled(initialEnabled);
     setMessage(initialMessage);
@@ -75,11 +77,11 @@ function PrelaunchSettings({ initialEnabled, initialMessage }: { initialEnabled:
           <Label htmlFor="prelaunch-enabled">Pokaż stronę przedpremierową odwiedzającym</Label>
           <p className="text-xs text-muted-foreground">{enabled ? "Włączona — publiczna część platformy jest ukryta." : "Wyłączona — publiczna część platformy jest dostępna."}</p>
         </div>
-        <Switch id="prelaunch-enabled" checked={enabled} onCheckedChange={setEnabled} />
+        <Switch id="prelaunch-enabled" disabled={busy} checked={enabled} onCheckedChange={setEnabled} />
       </div>
       <div className="space-y-2">
         <Label htmlFor="prelaunch-message">Opis widoczny na stronie zapowiedzi</Label>
-        <Textarea id="prelaunch-message" rows={4} maxLength={500} value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Napisz krótko, co powstaje i dlaczego warto tu wrócić." />
+        <Textarea id="prelaunch-message" disabled={busy} rows={4} maxLength={500} value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Napisz krótko, co powstaje i dlaczego warto tu wrócić." />
         <p className="text-xs text-muted-foreground">{message.length}/500 znaków</p>
       </div>
       <Button type="button" disabled={busy} onClick={save}>{busy ? "Zapisywanie…" : "Zapisz i zastosuj ustawienia"}</Button>
@@ -94,10 +96,12 @@ function PlatformSettings() {
   const { data, error } = useQuery({ queryKey: ["admin-platform-settings"], queryFn: () => get() });
   const [f, setF] = useState<Form | null>(null);
   const [busy, setBusy] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  usePendingEdits(dirty || busy, "Dane platformy");
   const [err, setErr] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!data) return;
+    if (!data || dirty || busy) return;
     const s = data.settings;
     setF({ platform_name: s.platform_name, contact_email: s.contact_email ?? "", support_email: s.support_email ?? "",
       notice_enabled: s.notice_enabled, maintenance_enabled: s.maintenance_enabled, maintenance_message: s.maintenance_message,
@@ -108,18 +112,24 @@ function PlatformSettings() {
       contact_phone: s.contact_phone ?? "", contact_hours: s.contact_hours ?? "",
       billing_same_as_company: s.billing_same_as_company ?? true, billing_name: s.billing_name ?? "", billing_nip: s.billing_nip ?? "", billing_address: s.billing_address ?? "",
       footer_description: s.footer_description ?? "", footer_copyright: s.footer_copyright ?? "", footer_show_contact: s.footer_show_contact ?? true });
-  }, [data]);
+  }, [data, dirty, busy]);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!f) return;
-    if (f.maintenance_enabled && !data?.settings.maintenance_enabled &&
-      !window.confirm("Włączyć tryb przedpremierowy? Wszyscy odwiedzający zobaczą stronę zapowiedzi zamiast platformy. Panel administratora i logowanie pozostaną dostępne.")) return;
+    if (!f || !dirty || busy) return;
     setBusy(true); setErr(null);
     try {
-      await save({ data: f });
-      toast.success("Zmiany zapisane.");
-      qc.invalidateQueries({ queryKey: ["admin-platform-settings"] });
+      const current = (await get()).settings;
+      const payload = { ...f, maintenance_enabled: current.maintenance_enabled, maintenance_message: current.maintenance_message };
+      await save({ data: payload });
+      const verified = await get();
+      for (const key of Object.keys(payload) as (keyof Form)[]) {
+        const normalize = (v: unknown) => typeof v === "string" ? v.trim() : v ?? "";
+        if (normalize(payload[key]) !== normalize(verified.settings[key])) throw new Error("Nie potwierdzono zapisu pola " + key);
+      }
+      qc.setQueryData(["admin-platform-settings"], verified);
+      setDirty(false);
+      toast.success("Zapisano dane platformy i stopki.");
       qc.invalidateQueries({ queryKey: ["platform-settings-public"] });
     } catch (e) {
       let text = errMsg(e);
@@ -131,27 +141,31 @@ function PlatformSettings() {
   if (error) return <p className="text-sm text-destructive">{errMsg(error)}</p>;
   if (!f || !data) return <p className="text-sm text-muted-foreground">Ładowanie…</p>;
   const ro = !data.canEdit;
-  const set = <K extends keyof Form>(k: K, v: Form[K]) => setF({ ...f, [k]: v });
+  const set = <K extends keyof Form>(k: K, v: Form[K]) => { setDirty(true); setF(old => old && ({ ...old, [k]: v })); };
   const em = data.email;
 
   return (
-    <form onSubmit={onSubmit} className="max-w-2xl space-y-6">
+    <div className="max-w-3xl space-y-6">
       <h1 className="font-display text-3xl font-semibold uppercase">Ustawienia platformy</h1>
       {ro && <p className="border border-gold/50 p-3 text-sm">Tryb podglądu. Zmieniać ustawienia może tylko superadministrator.</p>}
+      <nav className="flex flex-wrap gap-2 text-sm" aria-label="Sekcje ustawień">
+        {Object.entries({marka:"Logo i nagłówek",premiera:"Przed premierą",moduly:"Widoczność",efekty:"Efekty",dane:"Dane i stopka"}).map(([id,label]) =>
+          <Button key={id} type="button" variant="outline" onClick={() => document.getElementById(id)?.scrollIntoView({block:"start"})}>{label}</Button>)}
+      </nav>
+      <p className="text-sm text-muted-foreground">Każda sekcja ma własny zapis. Teksty, zdjęcia i wygląd podstron zmienisz w <Link className="text-gold underline" to="/admin/strony">edytorze stron</Link>.</p>
       <BrandSettings canEdit={!ro} />
 
-      <PrelaunchSettings initialEnabled={data.settings.maintenance_enabled} initialMessage={data.settings.maintenance_message} />
+      <div id="premiera"><PrelaunchSettings initialEnabled={data.settings.maintenance_enabled} initialMessage={data.settings.maintenance_message} /></div>
 
+      <div id="moduly"><ModuleVisibilitySettings value={data.settings.module_visibility} canEdit={!ro} /></div>
+      <div id="efekty"><VisualEffectsSettings value={data.settings.visual_effects} canEdit={!ro} /></div>
+      <form id="dane" onSubmit={onSubmit}><fieldset disabled={busy} className="min-w-0 space-y-6">
       <Section title="Pasek informacyjny" hint="Opcjonalny komunikat wyświetlany nad właściwą stroną, gdy tryb przedpremierowy jest wyłączony.">
         <div className="flex items-center justify-between gap-4">
           <Label htmlFor="notice-enabled">Pokaż pasek informacyjny</Label>
           <Switch id="notice-enabled" disabled={ro} checked={f.notice_enabled} onCheckedChange={(v) => set("notice_enabled", v)} />
         </div>
       </Section>
-
-      <ModuleVisibilitySettings value={data.settings.module_visibility} canEdit={!ro} />
-
-      <VisualEffectsSettings value={data.settings.visual_effects} canEdit={!ro} />
 
       <Section title="Podstawowe informacje" hint="Nazwa pojawia się w stopce strony i na ekranie przerwy technicznej.">
         <div className="space-y-2"><Label htmlFor="pn">Nazwa platformy</Label>
@@ -241,9 +255,9 @@ function PlatformSettings() {
 
       {err && <p className="text-sm text-destructive">{err}</p>}
       <div className="flex flex-wrap items-center gap-4">
-        {!ro && <Button type="submit" disabled={busy}>{busy ? "Zapisywanie…" : "Zapisz zmiany"}</Button>}
+        {!ro && <Button type="submit" disabled={busy || !dirty}>{busy ? "Zapisywanie…" : "Zapisz dane platformy i stopki"}</Button>}
         <span className="text-xs text-muted-foreground">Ostatnia zmiana: {fmtDate(data.settings.updated_at)}</span>
       </div>
-    </form>
+    </fieldset></form></div>
   );
 }

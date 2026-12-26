@@ -1,3 +1,4 @@
+import { Painted } from "./Appearance";
 import type { MouseEvent, ReactNode } from "react";
 import { PageHeading, PageShell } from "@/components/tnb/PageShell";
 import { isHomeKind, normalizeSections, publicButtons, type PageSection } from "@/lib/pages";
@@ -237,11 +238,11 @@ export function PageView({ eyebrow, title, intro, sections: raw, imageSrc, previ
         {sections.map((s, i) => edit ? (
           <div key={s.id}>
             <div data-sec={i} {...(edit.sel?.i === i && edit.sel.el === "section" ? { "data-sec-on": "" } : {})} className={s.hidden ? "opacity-40" : ""}>
-              <Section s={s} first={i === 0 && !hasHero} src={s.image ? imageSrc(s.image) : undefined} sel={edit.sel?.i === i ? edit.sel.el : null} imageSrc={imageSrc} />
+              <Painted s={s}><Section s={s} first={i === 0 && !hasHero} src={s.image ? imageSrc(s.image) : undefined} sel={edit.sel?.i === i ? edit.sel.el : null} imageSrc={imageSrc} /></Painted>
             </div>
             {edit.zone?.(i + 1)}
           </div>
-        ) : <Section key={s.id} s={s} first={i === 0 && !hasHero} src={s.image ? imageSrc(s.image) : undefined} imageSrc={imageSrc} />)}
+        ) : <Painted s={s} key={s.id}><Section s={s} first={i === 0 && !hasHero} src={s.image ? imageSrc(s.image) : undefined} imageSrc={imageSrc} /></Painted>)}
       </div>
     </PageShell>
     </div>

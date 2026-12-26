@@ -126,6 +126,16 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  useEffect(() => {
+    const refresh = (e: StorageEvent) => {
+      if (e.key === "tnb-brand-saved") {
+        void queryClient.invalidateQueries({ queryKey: ["platform-settings-public"] });
+        void queryClient.invalidateQueries({ queryKey: ["admin-brand-settings"] });
+      }
+    };
+    window.addEventListener("storage", refresh);
+    return () => window.removeEventListener("storage", refresh);
+  }, [queryClient]);
   const router = useRouter();
   const { user } = useAuth();
   const path = useRouterState({ select: (s) => s.location.pathname });

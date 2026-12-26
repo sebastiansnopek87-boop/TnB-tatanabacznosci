@@ -1,3 +1,4 @@
+import { usePendingEdits } from "./usePendingEdits";
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -16,6 +17,7 @@ export function VisualEffectsSettings({ value, canEdit }: { value: Partial<Visua
   const [error, setError] = useState<string | null>(null);
   const [replay, setReplay] = useState(0);
   const qc = useQueryClient();
+  usePendingEdits(busy || JSON.stringify(d) !== JSON.stringify(normalizeFx(value)), "Wygląd i widoczność");
   useEffect(() => { setD(normalizeFx(value)); }, [value]);
   const set = <K extends keyof VisualEffects>(k: K, v: VisualEffects[K]) => setD((p) => ({ ...p, [k]: v }));
   const off = !d.enabled || d.intensity === "off";
