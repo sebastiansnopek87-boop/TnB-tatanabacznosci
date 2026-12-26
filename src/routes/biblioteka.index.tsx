@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Search, Lock, Crown } from "lucide-react";
 import { AiRecommender } from "@/components/library/AiRecommender";
-import { PageShell } from "@/components/tnb/PageShell";
+import { PageHeading, PageShell } from "@/components/tnb/PageShell";
 import { ACCESS_FILTER, KINDS, accessLabel, coverSrc, fmtDay, listCategories, listLibrary, type Access, type Kind, type LibraryItem } from "@/lib/library";
 
 const searchSchema = z.object({
@@ -57,13 +57,9 @@ function Library() {
 
   return (
     <PageShell>
-      <section className="border-b border-border/60 px-5 py-14 lg:px-14 lg:py-20">
-        <p className="eyebrow text-gold">Wiedza dla ojców</p>
-        <h1 className="mt-4 font-display text-[2.6rem] font-semibold uppercase leading-none tracking-[0.02em] text-foreground sm:text-[3.4rem]">Biblioteka TNB</h1>
-        <p className="mt-6 max-w-2xl text-[0.95rem] leading-[1.75] text-foreground/80">{DESC}</p>
-      </section>
+      <PageHeading eyebrow="Wiedza dla ojców" title="Biblioteka TNB" intro={DESC} />
 
-      <div className="mx-auto max-w-[1200px] px-5 py-10 lg:px-14">
+      <div className="mx-auto max-w-[1200px] px-5 pt-5 pb-10 lg:px-14 lg:pt-6">
         <AiRecommender />
         <div className="space-y-5 border border-border/60 bg-surface-deep p-5 sm:p-6">
           <label className="relative block">

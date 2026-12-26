@@ -98,9 +98,8 @@ export function SiteHeader() {
   const solid = "bg-gold text-[0.72rem] uppercase tracking-[0.14em] text-primary-foreground transition-colors hover:bg-gold-bright";
 
   return (
-    <div className="shrink-0" style={{ height: "calc(86px + env(safe-area-inset-top, 0px))" }}>
-    <header className="fixed inset-x-0 top-0 z-40 bg-surface-deep/60 backdrop-blur-md">
-      <div className="flex items-center gap-2 px-3 sm:gap-6 sm:px-5 lg:px-10" style={{ height: "calc(86px + env(safe-area-inset-top, 0px))", paddingTop: "env(safe-area-inset-top, 0px)", boxSizing: "border-box" }}>
+    <header className="sticky top-0 z-40 shrink-0 bg-surface-deep/60 backdrop-blur-md">
+      <div className="flex items-center gap-2 px-3 sm:gap-6 sm:px-5 lg:px-10" style={{ minHeight: "calc(86px + env(safe-area-inset-top, 0px))", paddingTop: "env(safe-area-inset-top, 0px)", boxSizing: "border-box" }}>
         <Link to="/" aria-label="Tata Na Baczności — strona główna" className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3 lg:gap-4">
           <img
             src={imgSrc}
@@ -197,8 +196,7 @@ export function SiteHeader() {
           </div>
         </dialog>, document.body
       )}
-      {searchOpen && <div id="tnb-header-search" className="overflow-y-auto border-t border-border bg-surface-deep/95" style={{ maxHeight: "calc(100dvh - 86px - env(safe-area-inset-top, 0px))" }}><HeaderSearch onClose={() => setSearchOpen(false)} /></div>}
+      {searchOpen && <div id="tnb-header-search" className="absolute inset-x-0 top-full overflow-y-auto border-t border-border bg-surface-deep/95" style={{ maxHeight: "calc(100dvh - 86px - env(safe-area-inset-top, 0px))" }}><HeaderSearch onClose={() => setSearchOpen(false)} /></div>}
     </header>
-    </div>
   );
 }

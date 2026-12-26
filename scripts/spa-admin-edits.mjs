@@ -200,6 +200,21 @@ try {
   await page.getByText("Nad listą artykułów",{exact:true}).first().waitFor();
   await page.getByText("Pod listą artykułów",{exact:true}).first().waitFor();
   console.log("OK: published menu and module slots");
+  settings.maintenance_enabled = true;
+  await page.goto(base+"/artykuly");
+  await page.getByText(/^Tryb przedpremierowy jest włączony/).waitFor();
+  await page.getByRole("heading",{name:"Artykuły",exact:true}).waitFor();
+  for (const [width,height] of [[390,844],[1024,768],[1440,900]]) {
+    await page.setViewportSize({width,height});
+    const banner = await page.getByText(/^Tryb przedpremierowy jest włączony/).boundingBox();
+    const nav = await page.locator("header").first().boundingBox();
+    assert.ok(banner.y >= 0 && banner.y + banner.height <= nav.y + 1, "banner visible above navigation at "+width);
+    assert.equal(await page.locator("main").getByText("Artykuły",{exact:true}).count(),1);
+    const gap = await page.getByRole("heading",{name:"Artykuły",exact:true}).evaluate(el =>
+      el.getBoundingClientRect().top - el.parentElement.getBoundingClientRect().top);
+    assert.ok(gap <= 32, "compact heading at "+width);
+  }
+  console.log("OK: prelaunch message and compact heading at phone, tablet and desktop widths");
   assert.deepEqual(errors,[]);
   console.log("OK: admin header override, independent unsaved fields, reload, CMS draft and visual appearance");
 } catch (error) { console.error(errors,page.url(),(await page.locator("body").innerText()).slice(0,600)); throw error; } finally { await browser.close(); }
