@@ -46,3 +46,5 @@ await import("./spa-podcast-playback.mjs");
 if (process.env.TNB_CHECK_ORIGINALS === "1" || process.env.GITHUB_HEAD_REF === "feature/glos-tnb-global-player-2026-12-26") {
   await import("./spa-podcast-originals.mjs");
 }
+
+if (baseUrl === "http://127.0.0.1:4173") await import("./spa-admin-edits.mjs");

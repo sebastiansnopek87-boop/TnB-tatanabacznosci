@@ -51,7 +51,7 @@ function EmailSettings() {
     } finally { setBusy(false); }
   }
 
-  if (error) return <p className="text-sm text-destructive">{errMsg(error)}</p>;
+  if (error && !data) return <p className="text-sm text-destructive">{errMsg(error)}</p>;
   if (!f) return <p className="text-sm text-muted-foreground">Ładowanie…</p>;
   const set = <K extends keyof Form>(k: K, v: Form[K]) => { setDirty(true); setF({ ...f, [k]: v }); };
 
