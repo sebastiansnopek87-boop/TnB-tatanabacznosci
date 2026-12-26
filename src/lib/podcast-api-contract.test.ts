@@ -15,7 +15,7 @@ const id = "00000000-0000-4000-8000-000000000002";
 
 beforeEach(() => {
   invoke.mockReset().mockImplementation(async (_name: string, options: { body: { action: string } }) => ({
-    data: options.body.action === "listEpisodes" ? [] : options.body.action === "getEpisode" ? null : { ok: true }, error: null,
+    data: options.body.action === "listEpisodes" ? [] : options.body.action === "getEpisode" ? null : options.body.action === "getEpisodeMedia" ? { allowed: true, src: null, external: null } : { ok: true }, error: null,
   }));
   getSession.mockReset().mockResolvedValue({ data: { session: { access_token: "admin-token" } }, error: null });
 });
@@ -75,6 +75,15 @@ describe("podcast SPA contract", () => {
     await expect(adminListEpisodes()).rejects.toThrow("Brak uprawnień administratora.");
   });
 
+  it("rejects malformed or unsafe episode-media replies", async () => {
+    for (const bad of [{ok:true}, {allowed:true,src:"javascript:alert(1)",external:null}, {allowed:false,reason:"unexpected"}]) {
+      invoke.mockResolvedValueOnce({data:bad,error:null});
+      await expect(getEpisodeMedia({data:{id}})).rejects.toThrow("nieprawidłową odpowiedź");
+    }
+    invoke.mockResolvedValueOnce({data:{allowed:true,src:null,external:null},error:null});
+    await expect(getEpisodeMedia({data:{id}})).resolves.toEqual({allowed:true,src:null,external:null});
+  });
+
   it("keeps public/admin action boundaries and access-controlled audio behavior explicit", () => {
     const edge = readFileSync(new URL("../../supabase/functions/tnb-podcast/index.ts", import.meta.url), "utf8");
     const actions = [
@@ -93,5 +102,21 @@ describe("podcast SPA contract", () => {
     expect(edge).toContain('roleCheck(db, user.id, "admin")');
     expect(edge).toContain("createSignedUrl");
     expect(existsSync(new URL("./podcast.functions.ts", import.meta.url))).toBe(false);
+  });
+});
+
+
+describe("private listener settings", () => {
+  it("verifies the active account and sends no user id with a listener update", async () => {
+    const {saveListenerState,listenerState} = await import("./api/podcast");
+    getSession.mockResolvedValue({data:{session:{user:{id:"A"},access_token:"token"}},error:null});
+    await expect(saveListenerState(id,{kind:"position",value:15},"B")).rejects.toThrow("Zmieniono konto");
+    expect(invoke).not.toHaveBeenCalled();
+    await saveListenerState(id,{kind:"favorite",value:true},"A");
+    expect(invoke).toHaveBeenCalledWith("tnb-podcast",{body:{action:"saveListenerState",data:{id,change:{kind:"favorite",value:true}}},headers:{Authorization:"Bearer token"}});
+    invoke.mockResolvedValueOnce({data:[{episode_id:id,favorite:false,position_seconds:-1}],error:null});
+    await expect(listenerState("A")).rejects.toThrow("Nieprawidłowa");
+    invoke.mockResolvedValueOnce({data:[{episode_id:id,favorite:true,position_seconds:66}],error:null});
+    await expect(listenerState("A")).resolves.toEqual([{episode_id:id,favorite:true,position_seconds:66}]);
   });
 });

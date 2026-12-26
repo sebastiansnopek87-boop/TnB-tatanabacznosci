@@ -3,12 +3,13 @@ import { useQuery } from "@tanstack/react-query";
 import { Clock, ExternalLink, Headphones, Lock } from "lucide-react";
 import { PageLoadError } from "@/components/pages/PageLoadError";
 import { PageShell } from "@/components/tnb/PageShell";
-import { AudioPlayer } from "@/components/podcast/AudioPlayer";
+import { EpisodePlayButton, PodcastArtwork } from "@/components/podcast/PodcastPlayback";
+import { playableSource } from "@/lib/podcast-playback";
 import { EpisodeNavigation } from "@/components/podcast/EpisodeNavigation";
 import { useAuth } from "@/hooks/use-auth";
 import { getEpisode, getEpisodeMedia, listEpisodes } from "@/lib/api/podcast";
 import { listCategories } from "@/lib/library";
-import { EP_ACCESS, coverUrl, fmtDay, fmtDuration, type EpisodeDetail } from "@/lib/podcast";
+import { EP_ACCESS, fmtDay, fmtDuration, type EpisodeDetail, type PublicEpisode } from "@/lib/podcast";
 
 export const Route = createFileRoute("/podcast/$slug")({
   loader: async ({ params }) => {
@@ -50,15 +51,13 @@ function EpisodePage() {
       </div>
     </PageShell>
   );
-  const cover = coverUrl(e);
   const d = fmtDuration(e.duration_seconds);
   return (
     <PageShell>
       <article className="mx-auto max-w-[900px] px-5 py-12 lg:py-16">
         <Link to="/podcast" className="text-xs uppercase tracking-[0.14em] text-foreground/60 hover:text-gold">← Głos TNB</Link>
         <div className="mt-6 grid gap-6 sm:grid-cols-[180px_1fr] sm:items-end">
-          {cover ? <img src={cover} alt="" className="aspect-square w-40 border border-border/60 object-cover sm:w-full" />
-            : <div className="flex aspect-square w-40 items-center justify-center border border-border/60 bg-surface-deep sm:w-full"><Headphones className="h-10 w-10 text-gold/60" /></div>}
+          <PodcastArtwork episode={e} className="aspect-square w-40 rounded-2xl border border-border/60 object-cover sm:w-full" />
           <div className="min-w-0">
             <div className="flex flex-wrap gap-x-3 gap-y-1 text-[0.7rem] uppercase tracking-[0.12em] text-muted-foreground">
               <span className="text-gold">{cats.data?.find((c) => c.slug === e.category)?.name ?? e.category}</span>
@@ -71,20 +70,20 @@ function EpisodePage() {
           </div>
         </div>
         <div className="mt-8">
-          <p className="mb-3 inline-flex items-center gap-2 text-xs uppercase text-gold"><Headphones className="h-3 w-3" />Bieżący odcinek</p>
-          <Media key={e.id} e={e} />
+          <p className="mb-3 inline-flex items-center gap-2 text-xs uppercase text-gold"><Headphones className="h-3 w-3" />{e.category==="muzyka"?"Utwór":"Bieżący odcinek"}</p>
+          <Media key={e.id} e={e} episodes={episodes} />
         </div>
         {e.summary && <p className="mt-8 text-[1.05rem] leading-[1.75] text-foreground/90">{e.summary}</p>}
         <div className="mt-6 space-y-4 text-[0.95rem] leading-[1.8] text-foreground/80">
           {paras(e.description).map((p, i) => <p key={i} className="whitespace-pre-line break-words">{p}</p>)}
         </div>
-        <EpisodeNavigation current={e} episodes={episodes} unavailable={unavailable} />
+        <EpisodeNavigation current={e} episodes={episodes.filter((item: PublicEpisode)=>(item.category==="muzyka")===(e.category==="muzyka"))} unavailable={unavailable} />
       </article>
     </PageShell>
   );
 }
 
-function Media({ e }: { e: EpisodeDetail }) {
+function Media({ e, episodes }: { e: EpisodeDetail; episodes: PublicEpisode[] }) {
   const auth = useAuth();
   const uid = auth.status === "loading" ? undefined : auth.user?.id ?? null;
   const m = useQuery({
@@ -92,7 +91,9 @@ function Media({ e }: { e: EpisodeDetail }) {
     queryFn: () => getEpisodeMedia({ data: { id: e.id } }), staleTime: 60 * 60 * 1000,
   });
 
-  if (!m.data) return <div className="border border-border/60 bg-surface-deep p-5 text-sm text-muted-foreground">{m.error ? "Nie udało się wczytać nagrania." : "Wczytywanie nagrania…"}</div>;
+  if (!m.data) return <div className="rounded-xl border border-border/60 bg-surface-deep p-5 text-sm text-muted-foreground">
+    {m.error ? <><p role="status">Nie udało się wczytać nagrania.</p><button type="button" className="mt-3 text-gold underline" onClick={() => void m.refetch()}>Spróbuj ponownie</button></> : "Wczytywanie nagrania…"}
+  </div>;
   if (!m.data.allowed) {
     const back = `/podcast/${e.slug}`;
     return (
@@ -124,13 +125,15 @@ function Media({ e }: { e: EpisodeDetail }) {
       </div>
     );
   }
-  const { src, external } = m.data;
-  if (!src && !external) return <div className="border border-border/60 bg-surface-deep p-5 text-sm text-muted-foreground">Nagranie tego odcinka jest w przygotowaniu.</div>;
+  const { external } = m.data;
+  const playable = playableSource(m.data);
+  if (!playable && !external) return <div className="border border-border/60 bg-surface-deep p-5 text-sm text-muted-foreground">Nagranie tego odcinka jest obecnie niedostępne.</div>;
   return (
     <div className="space-y-4">
-      {src && <AudioPlayer src={src} title={e.title} />}
-      {src && <p className="text-xs text-muted-foreground">Nagranie przygotowane głosem syntetycznym (AI) na podstawie scenariusza odcinka.</p>}
-      {!src && external && /\.(mp3|m4a|aac|ogg|wav|webm)(\?|$)/i.test(external) && <AudioPlayer src={external} title={e.title} />}
+      {playable && <div className="rounded-2xl border border-gold/40 bg-surface-deep p-5 sm:p-6">
+        <EpisodePlayButton episode={e} catalogue={episodes.filter((item: PublicEpisode)=>(item.category==="muzyka")===(e.category==="muzyka"))} />
+        <p className="mt-3 text-sm text-muted-foreground">Możesz przejść do innych sekcji TnB bez przerywania odtwarzania.</p>
+      </div>}
       {external && (
         <a href={external} target="_blank" rel="noopener noreferrer"
           className="inline-flex items-center gap-2 border border-gold/60 px-5 py-3 text-[0.72rem] uppercase tracking-[0.14em] text-gold hover:bg-gold/10">
@@ -140,3 +143,4 @@ function Media({ e }: { e: EpisodeDetail }) {
     </div>
   );
 }
+

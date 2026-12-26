@@ -9,10 +9,11 @@ type PodcastErrorBody = { message?: unknown };
 async function invokePodcast<T>(
   action: string,
   data?: Record<string, unknown>,
-  options: { allowAnonymous?: boolean; allowNull?: boolean } = {},
+  options: { allowAnonymous?: boolean; allowNull?: boolean; account?: string } = {},
 ): Promise<T> {
   const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
   const accessToken = sessionData.session?.access_token;
+  if (options.account && options.account !== sessionData.session?.user?.id) throw new Error("Zmieniono konto.");
 
   if (sessionError && !options.allowAnonymous) {
     throw new Error("Nie udało się odczytać sesji. Zaloguj się ponownie.");
@@ -62,7 +63,19 @@ export function getEpisode({ data }: { data: { slug: string } }): Promise<Episod
 }
 
 export function getEpisodeMedia({ data }: { data: { id: string } }): Promise<EpisodeMedia> {
-  return invokePodcast("getEpisodeMedia", data, { allowAnonymous: true });
+  return invokePodcast<unknown>("getEpisodeMedia", data, { allowAnonymous: true }).then((raw): EpisodeMedia => {
+    const invalid = () => new Error("Usługa podcastu zwróciła nieprawidłową odpowiedź.");
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw invalid();
+    const media = raw as Record<string, unknown>;
+    if (media["allowed"] === false && (media["reason"] === "premium" || media["reason"] === "login")) return { allowed: false, reason: media["reason"] };
+    const https = (value: unknown): value is string | null => {
+      if (value === null) return true;
+      if (typeof value !== "string") return false;
+      try { const url = new URL(value); return url.protocol === "https:" && !url.username && !url.password; } catch { return false; }
+    };
+    if (media["allowed"] === true && https(media["src"]) && https(media["external"])) return { allowed: true, src: media["src"], external: media["external"] };
+    throw invalid();
+  });
 }
 
 export function adminListEpisodes(): Promise<Array<{
@@ -79,11 +92,13 @@ export function adminListEpisodes(): Promise<Array<{
   audio_path: string | null;
   external_url: string | null;
   cover_path: string | null;
+  audio_exists?: boolean;
+  cover_exists?: boolean;
 }>> {
   return invokePodcast("adminListEpisodes");
 }
 
-export function adminGetEpisode({ data }: { data: { id: string } }): Promise<Tables<"podcast_episodes">> {
+export function adminGetEpisode({ data }: { data: { id: string } }): Promise<Tables<"podcast_episodes"> & { audio_exists?: boolean; cover_exists?: boolean }> {
   return invokePodcast("adminGetEpisode", data);
 }
 
@@ -143,4 +158,19 @@ export function adminRemoveFile({
 
 export function adminPreviewAudio({ data }: { data: { id: string } }): Promise<{ src: string | null }> {
   return invokePodcast("adminPreviewAudio", data);
+}
+
+
+export type ListenerChange = { kind: "favorite"; value: boolean } | { kind: "position"; value: number };
+export type ListenerRow = { episode_id: string; favorite: boolean; position_seconds: number };
+export async function listenerState(account: string): Promise<ListenerRow[]> {
+  const rows = await invokePodcast<unknown>("listenerState", undefined, {account});
+  if (!Array.isArray(rows) || !rows.every(row => row && typeof row.episode_id === "string" &&
+    typeof row.favorite === "boolean" && Number.isInteger(row.position_seconds) &&
+    row.position_seconds >= 0 && row.position_seconds <= 86400)) throw new Error("Nieprawidłowa historia podcastów.");
+  return rows;
+}
+export async function saveListenerState(id: string, change: ListenerChange, account: string) {
+  const result = await invokePodcast<{ok?: boolean}>("saveListenerState", {id, change}, {account});
+  if (result?.ok !== true) throw new Error("Serwer nie potwierdził zapisu.");
 }

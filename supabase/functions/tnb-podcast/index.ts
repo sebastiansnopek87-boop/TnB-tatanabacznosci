@@ -62,6 +62,12 @@ type PublicEpisode = {
   featured: boolean; sort_order?: number; published_at: string | null; updated_at: string;
 };
 type EpisodeDetail = PublicEpisode & { description: string };
+type EpisodeRow = Omit<EpisodeDetail, "has_cover" | "has_audio" | "has_external" | "subtitle"> & {
+  subtitle: string | null;
+  cover_path: string | null;
+  audio_path: string | null;
+  external_url: string | null;
+};
 type EpisodeMedia =
   | { allowed: true; src: string | null; external: string | null }
   | { allowed: false; reason: "login" | "premium" };
@@ -99,8 +105,18 @@ const AttachFile = z.object({
 });
 const TargetFile = z.object({ id: z.string().uuid(), kind: z.enum(["audio", "cover"]) });
 
+const ListenerUpdate = z.object({
+  id: z.string().uuid(),
+  change: z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("favorite"), value: z.boolean() }),
+    z.object({ kind: z.literal("position"), value: z.number().int().min(0).max(86400) }),
+  ]),
+});
+
 const RequestSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("listEpisodes") }),
+  z.object({ action: z.literal("listenerState") }),
+  z.object({ action: z.literal("saveListenerState"), data: ListenerUpdate }),
   z.object({ action: z.literal("getEpisode"), data: z.object({ slug: z.string().regex(/^[a-z0-9-]{1,120}$/) }) }),
   z.object({ action: z.literal("getEpisodeMedia"), data: EpisodeId }),
   z.object({ action: z.literal("adminListEpisodes") }),
@@ -121,7 +137,20 @@ function json(body: unknown, status = 200) {
   return Response.json(body, { status, headers: CORS });
 }
 
-function toPublic(episode: any): EpisodeDetail {
+// Storage signing validates actual objects (a stale DB path does not prove a file exists).
+// Batch checks avoid per-episode requests; signed URLs never leave the server for catalogue reads.
+async function existingPaths(db: Db, paths: Array<string | null | undefined>): Promise<Set<string>> {
+  const unique = [...new Set(paths.filter((path): path is string => !!path))];
+  const present = new Set<string>();
+  for (let offset = 0; offset < unique.length; offset += 100) {
+    const { data, error } = await db.storage.from(BUCKET).createSignedUrls(unique.slice(offset, offset + 100), 60);
+    if (error || !data) throw new HttpError(503, "Nie udało się potwierdzić dostępności plików.");
+    for (const file of data) if (file.path && file.signedUrl && !file.error) present.add(file.path);
+  }
+  return present;
+}
+
+function toPublic(episode: EpisodeRow, present: Set<string>): EpisodeDetail {
   return {
     id: episode.id,
     slug: episode.slug,
@@ -132,8 +161,8 @@ function toPublic(episode: any): EpisodeDetail {
     description: episode.description,
     category: episode.category,
     access: episode.access,
-    has_cover: !!episode.cover_path,
-    has_audio: !!episode.audio_path,
+    has_cover: !!episode.cover_path && present.has(episode.cover_path),
+    has_audio: !!episode.audio_path && present.has(episode.audio_path),
     has_external: !!episode.external_url,
     duration_seconds: episode.duration_seconds,
     featured: episode.featured,
@@ -189,8 +218,9 @@ async function listEpisodes(db: Db): Promise<PublicEpisode[]> {
     .order("published_at", { ascending: false })
     .limit(300);
   if (error) throw new HttpError(500, "Nie udało się pobrać odcinków.");
-  return (data ?? []).map((episode: any) => {
-    const { description: _description, ...rest } = toPublic(episode);
+  const present = await existingPaths(db, (data ?? []).flatMap((episode) => [episode.audio_path, episode.cover_path]));
+  return (data ?? []).map((episode) => {
+    const { description: _description, ...rest } = toPublic(episode, present);
     return rest;
   });
 }
@@ -202,7 +232,7 @@ async function getEpisode(db: Db, slug: string): Promise<EpisodeDetail | null> {
     .eq("status", "published")
     .maybeSingle();
   if (error) throw new HttpError(500, "Nie udało się pobrać odcinka.");
-  return data ? toPublic(data) : null;
+  return data ? toPublic(data, await existingPaths(db, [data.audio_path, data.cover_path])) : null;
 }
 
 async function getEpisodeMedia(db: Db, req: Request, id: string): Promise<EpisodeMedia> {
@@ -225,7 +255,7 @@ async function getEpisodeMedia(db: Db, req: Request, id: string): Promise<Episod
   }
 
   let src: string | null = null;
-  if (episode.audio_path) {
+  if (episode.audio_path && (await existingPaths(db, [episode.audio_path])).has(episode.audio_path)) {
     const { data: signed, error: signError } = await db.storage.from(BUCKET).createSignedUrl(episode.audio_path, 60 * 60 * 3);
     if (signError) throw new HttpError(500, "Nie udało się przygotować odtwarzania.");
     src = signed?.signedUrl ?? null;
@@ -239,13 +269,17 @@ async function adminListEpisodes(db: Db) {
     .order("sort_order")
     .order("created_at", { ascending: false });
   if (error) throw new HttpError(500, "Nie udało się pobrać odcinków.");
-  return data ?? [];
+  const present = await existingPaths(db, (data ?? []).flatMap((episode) => [episode.audio_path, episode.cover_path]));
+  return (data ?? []).map((episode) => ({
+    ...episode, audio_exists: present.has(episode.audio_path), cover_exists: present.has(episode.cover_path),
+  }));
 }
 
 async function adminGetEpisode(db: Db, id: string) {
   const { data, error } = await db.from("podcast_episodes").select("*").eq("id", id).maybeSingle();
   if (error || !data) throw new HttpError(404, "Nie znaleziono odcinka.");
-  return data;
+  const present = await existingPaths(db, [data.audio_path, data.cover_path]);
+  return { ...data, audio_exists: present.has(data.audio_path), cover_exists: present.has(data.cover_path) };
 }
 
 async function adminSaveEpisode(db: Db, userId: string, input: z.infer<typeof EpisodeInput>) {
@@ -277,7 +311,7 @@ async function adminSaveEpisode(db: Db, userId: string, input: z.infer<typeof Ep
 async function adminSetEpisodeStatus(db: Db, userId: string, input: { id: string; status: "draft" | "published" | "archived" }) {
   const { data: current } = await db.from("podcast_episodes").select("published_at, audio_path, external_url").eq("id", input.id).maybeSingle();
   if (!current) throw new HttpError(404, "Nie znaleziono odcinka.");
-  if (input.status === "published" && !current.audio_path && !current.external_url) {
+  if (input.status === "published" && !current.external_url && !(await existingPaths(db, [current.audio_path])).has(current.audio_path)) {
     throw new HttpError(400, "Dodaj plik audio lub adres nagrania przed publikacją.");
   }
   const patch: { status: string; published_at?: string } = { status: input.status };
@@ -307,6 +341,7 @@ async function adminCreateUpload(db: Db, input: z.infer<typeof TargetUpload>) {
 
 async function adminAttachFile(db: Db, input: z.infer<typeof AttachFile>) {
   if (!input.path.startsWith(`${input.id}/${input.kind}-`)) throw new HttpError(400, "Nieprawidłowy plik.");
+  if (!(await existingPaths(db, [input.path])).has(input.path)) throw new HttpError(400, "Plik nie został zapisany w magazynie.");
   const patch = input.kind === "audio"
     ? { audio_path: input.path, audio_mime: input.type || null }
     : { cover_path: input.path };
@@ -325,7 +360,7 @@ async function adminRemoveFile(db: Db, input: z.infer<typeof TargetFile>) {
 async function adminPreviewAudio(db: Db, id: string) {
   const { data: episode, error } = await db.from("podcast_episodes").select("audio_path").eq("id", id).maybeSingle();
   if (error) throw new HttpError(500, "Nie udało się pobrać odcinka.");
-  if (!episode?.audio_path) return { src: null };
+  if (!episode?.audio_path || !(await existingPaths(db, [episode.audio_path])).has(episode.audio_path)) return { src: null };
   const { data, error: signError } = await db.storage.from(BUCKET).createSignedUrl(episode.audio_path, 3600);
   if (signError) throw new HttpError(500, "Nie udało się przygotować podglądu audio.");
   return { src: data?.signedUrl ?? null };
@@ -349,6 +384,27 @@ Deno.serve(async (req: Request) => {
     if (protectedActions.has(input.action)) user = await requireAdmin(db, req);
 
     switch (input.action) {
+      case "listenerState":
+      case "saveListenerState": {
+        const listener = await authenticatedUser(db, req);
+        if (!listener) throw new HttpError(401, "Zaloguj się, aby synchronizować podcasty.");
+        if (input.action === "listenerState") {
+          const { data, error } = await db.from("podcast_listener_state")
+            .select("episode_id, favorite, position_seconds").eq("user_id", listener.id).limit(1000);
+          if (error) throw new HttpError(503, "Synchronizacja podcastów niedostępna.");
+          return json(data ?? []);
+        }
+        const { id, change } = input.data;
+        const { data: target, error: lookupError } = await db.from("podcast_episodes")
+          .select("id").eq("id", id).eq("status", "published").maybeSingle();
+        if (lookupError) throw new HttpError(503, "Nie udało się sprawdzić odcinka.");
+        if (!target) throw new HttpError(404, "Brak odcinka.");
+        const patch = change.kind === "favorite" ? { favorite: change.value } : { position_seconds: change.value };
+        const { error } = await db.from("podcast_listener_state")
+          .upsert({ user_id: listener.id, episode_id: id, ...patch }, { onConflict: "user_id,episode_id", defaultToNull: false });
+        if (error) throw new HttpError(503, "Nie udało się zsynchronizować podcastu.");
+        return json({ ok: true });
+      }
       case "listEpisodes": return json(await listEpisodes(db));
       case "getEpisode": return json(await getEpisode(db, input.data.slug));
       case "getEpisodeMedia": return json(await getEpisodeMedia(db, req, input.data.id));
@@ -369,3 +425,4 @@ Deno.serve(async (req: Request) => {
   }
   return json({ message: "Nieznana operacja." }, 400);
 });
+
