@@ -209,7 +209,7 @@ try {
     const banner = await page.getByText(/^Tryb przedpremierowy jest włączony/).boundingBox();
     const nav = await page.locator("header").first().boundingBox();
     assert.ok(banner.y >= 0 && banner.y + banner.height <= nav.y + 1, "banner visible above navigation at "+width);
-    assert.equal(await page.getByText("Artykuły",{exact:true}).count(),1);
+    assert.equal(await page.locator("main").getByText("Artykuły",{exact:true}).count(),1);
     const gap = await page.getByRole("heading",{name:"Artykuły",exact:true}).evaluate(el =>
       el.getBoundingClientRect().top - el.parentElement.getBoundingClientRect().top);
     assert.ok(gap <= 32, "compact heading at "+width);
