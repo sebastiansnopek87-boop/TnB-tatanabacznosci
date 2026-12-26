@@ -32,3 +32,11 @@ Po zgodzie właściciela przesłano wszystkie sześć obiektów pod dotychczasow
 Ulubione i postęp gości działają lokalnie. Aby włączyć synchronizację na kontach, zastosować migrację 20261226093000_podcast_listener_state.sql w środowisku testowym i wdrożyć tnb-podcast przed frontendem. Dane są przypisane do użytkownika z tokenu. Tabela ma włączone RLS, bez bezpośredniego dostępu klienta. Przy niedostępnym API klient pozostaje w trybie lokalnym. Zmiany lokalne podczas awarii nie są scalane między urządzeniami.
 
 Weryfikacja przed wydaniem obejmuje odczyt na dwóch urządzeniach tego samego konta, izolację od drugiego konta, próbę bez sesji, premium i wylogowanie. W Safari iOS oraz Chrome Android sprawdzić ekran blokady, tło, słuchawki i przerwania systemowe. Test oryginałów można powtórzyć przez TNB_CHECK_ORIGINALS=1 z lokalnym serwerem preview i Chromium. Nie dodawać multimediów ani adresów podpisanych do repozytorium.
+
+## Widok słuchacza i okno odtwarzania
+
+Podcasty są pierwszym widokiem. Kategoria muzyka w panelu audio tworzy oddzielny katalog i kolejkę. Wideo zawiera materiały ręczne, a YouTube materiały z podłączonego kanału. Puste źródła nie zajmują miejsca w nawigacji. Wyróżniona pozycja nie powtarza się na liście. Otwieranie osadzonego filmu wstrzymuje podcast.
+
+Na pasku dotknięcie okładki lub tytułu otwiera pełny widok. Minimalizacja pozostawia uchwyt z pauzą na krawędzi strony. Zakończenie zwalnia źródło audio. Wyłącznik można ustawić do końca odcinka lub na określony czas. Media Session przekazuje metadane, pozycję i akcje do systemu. Jeśli przeglądarka udostępnia Document Picture-in-Picture, dodatkowe okno steruje istniejącym audio przez portal React. Zamknięcie tego okna nie kończy odsłuchu. Zamknięcie karty źródłowej kończy sesję.
+
+W teście Chromium otwarto natywne okno PiP, wstrzymano w nim oryginalny element audio i zamknięto okno. Przetestowano osobne katalogi na danych testowych, ukrycie pustej sekcji i ustawianie minutnika. Testy widoku mobilnego nie potwierdzają działania panelu systemowego na fizycznym iPhonie ani Androidzie.

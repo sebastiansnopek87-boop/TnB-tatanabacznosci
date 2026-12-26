@@ -77,7 +77,7 @@ function EpisodePage() {
         <div className="mt-6 space-y-4 text-[0.95rem] leading-[1.8] text-foreground/80">
           {paras(e.description).map((p, i) => <p key={i} className="whitespace-pre-line break-words">{p}</p>)}
         </div>
-        <EpisodeNavigation current={e} episodes={episodes.filter(item=>(item.category==="muzyka")===(e.category==="muzyka"))} unavailable={unavailable} />
+        <EpisodeNavigation current={e} episodes={episodes.filter((item: PublicEpisode)=>(item.category==="muzyka")===(e.category==="muzyka"))} unavailable={unavailable} />
       </article>
     </PageShell>
   );
@@ -131,7 +131,7 @@ function Media({ e, episodes }: { e: EpisodeDetail; episodes: PublicEpisode[] })
   return (
     <div className="space-y-4">
       {playable && <div className="rounded-2xl border border-gold/40 bg-surface-deep p-5 sm:p-6">
-        <EpisodePlayButton episode={e} catalogue={episodes.filter(item=>(item.category==="muzyka")===(e.category==="muzyka"))} />
+        <EpisodePlayButton episode={e} catalogue={episodes.filter((item: PublicEpisode)=>(item.category==="muzyka")===(e.category==="muzyka"))} />
         <p className="mt-3 text-sm text-muted-foreground">Możesz przejść do innych sekcji TnB bez przerywania odtwarzania.</p>
       </div>}
       {external && (
