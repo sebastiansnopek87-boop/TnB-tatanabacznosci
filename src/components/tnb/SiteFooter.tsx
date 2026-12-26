@@ -38,8 +38,8 @@ export function SiteFooter() {
   ] as { platform: SocialLink["platform"]; label: string; url: string | null | undefined }[])
     .filter((x) => !!x.url)
     .map((x, i) => ({ platform: x.platform, label: x.label, url: x.url!, order: i + 1, visible: true }));
-  const phone = ps?.contact_phone ?? s.contact.phone;
-  const email = ps?.contact_email ?? s.contact.email;
+  const phone = ps ? ps.contact_phone : s.contact.phone;
+  const email = ps ? ps.contact_email : s.contact.email;
   const showInFooter = ps?.footer_show_contact ?? s.contact.showInFooter;
   const hasContactColumn = showInFooter && (!!email || !!phone || social.length > 0);
   const year = new Date().getFullYear();
@@ -62,7 +62,7 @@ export function SiteFooter() {
             <img src={brand?.logo && brandSrc(brand.logo) ? brandSrc(brand.logo)! : logo} loading="lazy" decoding="async" alt="Tata Na Baczności" className="h-14 w-14 shrink-0 object-contain" />
             <span>
               <span className="block font-display text-[1.15rem] font-semibold uppercase tracking-[0.1em] text-foreground">
-                Tata Na Baczności
+                {ps?.platform_name || brand?.site_name || "Tata Na Baczności"}
               </span>
               {slogan && <span data-brand-slogan className="mt-1 block max-w-[40ch] break-words text-xs uppercase leading-relaxed text-gold/80">{slogan}</span>}
             </span>

@@ -1,5 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { usePendingEdits } from "./usePendingEdits";
+import { getPublicPlatformSettings } from "@/lib/api/platform";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Copy, X } from "lucide-react";
 import { brandImageUrl, getBrandSettings, saveBrandSettings, createBrandUpload, finalizeBrandUpload } from "@/lib/api/brand";
@@ -9,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
-import logo from "@/assets/logo.png";
+import logo from "@/assets/logo-384.webp";
 
 // Branding = public data only: logo, favicon, og_image, header_image, header_size,
 // site_name, slogan, show_slogan, public_title, public_description, site_url. Secrets stay in the secure store.
@@ -48,7 +50,7 @@ function ImageField({ label, hint, accept, value, preview, busy, canEdit, onPick
         <div className="flex flex-wrap gap-2">
           {canEdit && <Button type="button" variant="outline" disabled={busy} onClick={() => ref.current?.click()}>{busy ? "Przesyłanie…" : "Wybierz plik"}</Button>}
           {canEdit && value && <Button type="button" variant="outline" disabled={busy} onClick={onClear} aria-label={`Usuń ${label}`}><X className="h-4 w-4" />Usuń</Button>}
-          <input ref={ref} type="file" accept={accept} className="hidden" aria-label={`Plik: ${label}`} onChange={(e) => { const f = e.target.files?.[0]; if (f) onPick(f); if (ref.current) ref.current.value = ""; }} />
+          <input ref={ref} type="file" disabled={!canEdit || busy} accept={accept} className="hidden" aria-label={`Plik: ${label}`} onChange={(e) => { const f = e.target.files?.[0]; if (f) onPick(f); if (ref.current) ref.current.value = ""; }} />
         </div>
       </div>
     </div>
@@ -63,18 +65,43 @@ export function BrandSettings({ canEdit }: { canEdit: boolean }) {
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  if (error) return <p className="text-sm text-destructive">{errMsg(error)}</p>;
-  if (data && !f) {
-    const s = { slogan: typeof data.settings["slogan"] === "string" ? data.settings["slogan"] : "Ojcostwo to służba", show_slogan: data.settings["show_slogan"] !== false } as Form;
+  const [problem, setProblem] = useState("");
+  const [baseline, setBaseline] = useState<Form | null>(null);
+  const local = useRef<Record<string,string>>({});
+  useEffect(() => () => { Object.values(local.current).forEach(url => URL.revokeObjectURL(url)); }, []);
+  const dirty = !!f && !!baseline && JSON.stringify(f) !== JSON.stringify(baseline);
+  usePendingEdits(dirty || saving || busy, "Wygląd marki");
+  function read(settings: Record<string, string | boolean>) {
+    const form = { slogan: typeof settings["slogan"] === "string" ? settings["slogan"] : "Ojcostwo to służba", show_slogan: settings["show_slogan"] !== false } as Form;
     for (const k of FORM_KEYS) {
-      const value = data.settings[k];
-      s[k] = typeof value === "string" ? value : "";
+      const value = settings[k];
+      form[k] = typeof value === "string" ? value : "";
     }
-    setF(s);
+    return form;
   }
+  useEffect(() => {
+    if (data && !dirty && !saving && !busy) {
+      const next = read(data.settings);
+      setF(next); setBaseline(next);
+    }
+  }, [data, dirty, saving, busy]);
+  if (error && !f) return <p className="text-sm text-destructive">{errMsg(error)}</p>;
   if (!data || !f) return <p className="text-sm text-muted-foreground">Ładowanie…</p>;
-
-  const set = <K extends keyof Form>(k: K, v: Form[K]) => setF({ ...f, [k]: v });
+  function preview(key: string, url?: string) {
+    const old = local.current[key];
+    if (old) URL.revokeObjectURL(old);
+    if (url) local.current[key] = url;
+    else delete local.current[key];
+    setPreviews({ ...local.current });
+  }
+  const set = <K extends keyof Form>(k: K, v: Form[K]) => {
+    if (v === "") preview(k);
+    setProblem("");
+    setF(old => old && ({ ...old, [k]: v }));
+  };
+  const header = f.header_image ? previews["header_image"] ?? brandImageUrl(f.header_image)
+    : previews["logo"] ?? brandImageUrl(f.logo);
+  const size = ({small:48,medium:92,large:112,very_large:132} as Record<string,number>)[f.header_size] ?? 92;
 
   async function upload(key: string, file: File) {
     setBusy(true);
@@ -83,53 +110,72 @@ export function BrandSettings({ canEdit }: { canEdit: boolean }) {
       await putFile(t.bucket, t.path, t.token, file);
       await finalizeBrandUpload({ data: { path: t.path } });
       setF((p) => p ? { ...p, [key]: t.path } : p);
-      setPreviews((p) => ({ ...p, [key]: URL.createObjectURL(file) }));
+      preview(key, URL.createObjectURL(file)); setProblem("");
       toast.success("Plik gotowy. Zapisz zmiany, aby zastosować.");
     } catch (e) { toast.error(errMsg(e)); }
     finally { setBusy(false); }
   }
 
   async function onSave() {
-    if (!f) return;
-    setSaving(true);
+    if (!canEdit || !f || busy || saving || !dirty) return;
+    setSaving(true); setProblem("");
     try {
-      await saveBrandSettings({ data: f });
-      setPreviews((p) => { for (const u of Object.values(p)) URL.revokeObjectURL(u); return {}; });
-      toast.success("Ustawienia marki zapisane.");
-      qc.invalidateQueries({ queryKey: ["admin-brand-settings"] });
-      qc.invalidateQueries({ queryKey: ["admin-platform-settings"] });
-      qc.invalidateQueries({ queryKey: ["platform-settings-public"] });
+      const before = read((await getBrandSettings()).settings);
+      if (JSON.stringify(before) !== JSON.stringify(baseline) && JSON.stringify(before) !== JSON.stringify(f))
+        throw new Error("Marka została zmieniona w innym oknie. Odśwież stronę przed ponowną edycją.");
+      if (JSON.stringify(before) !== JSON.stringify(f)) await saveBrandSettings({ data: f });
+      const [saved, site] = await Promise.all([getBrandSettings(), getPublicPlatformSettings()]);
+      const actual = read(saved.settings);
+      const expected = read({ ...f, ...Object.fromEntries(FORM_KEYS.map(k => [k, f[k].trim()])), slogan: f.slogan.trim() });
+      if (JSON.stringify(actual) !== JSON.stringify(expected) ||
+          JSON.stringify(read((site?.brand_settings ?? {}) as Record<string,string|boolean>)) !== JSON.stringify(expected))
+        throw new Error("Odczyt po zapisie różni się od podglądu. Sprawdź ustawienia marki.");
+      qc.setQueryData(["admin-brand-settings"], saved);
+      qc.setQueryData(["platform-settings-public"], site);
+      setF(actual); setBaseline(actual);
+      for (const key of Object.keys(local.current)) preview(key);
+      void qc.invalidateQueries({ queryKey: ["admin-platform-settings"] });
+      try { localStorage.setItem("tnb-brand-saved", String(Date.now())); } catch { /* private mode */ }
+      toast.success("Zapis potwierdzony w ustawieniach publicznych.");
     } catch (e) {
       let text = errMsg(e);
       try { const p = JSON.parse((e as Error).message); if (Array.isArray(p)) text = p.map((i: { message: string }) => i.message).join(" · "); } catch { /* plain */ }
-      toast.error(text);
+      setProblem(text); toast.error(text);
     } finally { setSaving(false); }
   }
 
   const ro = !canEdit || busy || saving;
 
   return (
-    <section className="space-y-6 border border-border/60 p-4 sm:p-5">
+    <form id="marka" onSubmit={e => { e.preventDefault(); void onSave(); }} className="space-y-6 border border-border/60 p-4 sm:p-5">
       <div>
         <h2 className="font-display text-xl font-semibold uppercase">Wygląd i tożsamość strony</h2>
         <p className="mt-1 text-xs text-muted-foreground">Logo, ikona przeglądarki, obraz udostępowania i dane widoczne publicznie. Zmieniać może tylko superadministrator. To wyłącznie dane publiczne — nie wpisuj tu haseł ani kluczy.</p>
       </div>
 
       <div className="grid gap-6 sm:grid-cols-2">
-        <ImageField label="Logo strony" hint="Pokazywane w nagłówku, stopce i na ekranie logowania. PNG, JPG, WEBP, maks. 2 MB."
-          accept=".png,.jpg,.jpeg,.webp" value={f.logo} preview={previews["logo"] ?? null} busy={busy} canEdit={canEdit}
+        <ImageField label="Logo strony" hint="Stopka, logowanie i strona przedpremierowa. Nagłówek może mieć osobny obraz. PNG, JPG, WEBP, maks. 2 MB."
+          accept=".png,.jpg,.jpeg,.webp" value={f.logo} preview={previews["logo"] ?? null} busy={busy || saving} canEdit={canEdit}
           onPick={(file) => void upload("logo", file)} onClear={() => set("logo", "")} />
         <ImageField label="Ikona przeglądarki (favicon)" hint="Mały znak na karcie przeglądarki. Najlepiej kwadrat 64×64 lub 512×512. PNG albo ICO."
-          accept=".png,.ico" value={f.favicon} preview={previews["favicon"] ?? null} busy={busy} canEdit={canEdit}
+          accept=".png,.ico" value={f.favicon} preview={previews["favicon"] ?? null} busy={busy || saving} canEdit={canEdit}
           onPick={(file) => void upload("favicon", file)} onClear={() => set("favicon", "")} />
         <ImageField label="Obraz udostępowania" hint="Pokazywany przy udostępnianiu linku w mediach społecznościowych. Zalecane proporcje 1200×630. PNG, JPG, WEBP."
-          accept=".png,.jpg,.jpeg,.webp" value={f.og_image} preview={previews["og_image"] ?? null} busy={busy} canEdit={canEdit}
+          accept=".png,.jpg,.jpeg,.webp" value={f.og_image} preview={previews["og_image"] ?? null} busy={busy || saving} canEdit={canEdit}
           onPick={(file) => void upload("og_image", file)} onClear={() => set("og_image", "")} />
         <ImageField label="Obraz w nagłówku" hint="Opcjonalny znak w nagłówku zamiast logo. Rozmiar wybierasz poniżej."
-          accept=".png,.jpg,.jpeg,.webp" value={f.header_image} preview={previews["header_image"] ?? null} busy={busy} canEdit={canEdit}
+          accept=".png,.jpg,.jpeg,.webp" value={f.header_image} preview={previews["header_image"] ?? null} busy={busy || saving} canEdit={canEdit}
           onPick={(file) => void upload("header_image", file)} onClear={() => set("header_image", "")} />
       </div>
 
+      <div className="space-y-2 rounded-lg border border-border p-3">
+        <p className="text-xs uppercase tracking-wider text-gold">Podgląd nagłówka na telefonie</p>
+        <div className="flex items-center gap-3"><img src={header ?? logo} width={Math.min(size,56)} height={Math.min(size,74)} className="shrink-0 object-contain" alt="Znak w nagłówku" />
+          <div className="min-w-0 break-words font-display text-sm font-bold uppercase text-copper">{f.site_name || "Tata Na Baczności"}{f.show_slogan && <small className="block">{f.slogan}</small>}</div>
+        </div>
+        <p className="text-sm">{f.header_image ? "Osobny obraz zasłania logo w nagłówku. Zmiana logo nie zmieni tego obrazu." : "Nagłówek korzysta z głównego logo."}</p>
+        {f.header_image && canEdit && <Button disabled={ro} type="button" variant="outline" onClick={() => set("header_image", "")}>Użyj logo także w nagłówku</Button>}
+      </div>
       <div className="max-w-xs space-y-2">
         <Label htmlFor="hdr-size">Rozmiar obrazu w nagłówku</Label>
         <select id="hdr-size" className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm" disabled={ro}
@@ -158,9 +204,10 @@ export function BrandSettings({ canEdit }: { canEdit: boolean }) {
         <p className="text-xs text-muted-foreground">Tytuł i opis widoczne w wynikach wyszukiwania oraz przy udostępnianiu strony głównej. Podstrony zachowują własne tytuły i opisy.</p>
         <div className="space-y-2"><Label htmlFor="bs-name">Nazwa witryny (napis obok logo w lewym górnym rogu)</Label>
           <Input id="bs-name" disabled={ro} value={f.site_name} maxLength={200} onChange={(e) => set("site_name", e.target.value)} placeholder="Tata Na Baczności" />
+          <p className="text-xs text-muted-foreground">Podgląd znaku i nazwy na komputerze</p>
           <div className="flex items-center gap-3 border border-border/60 bg-surface-deep p-3">
-            <img src={previews["header_image"] ?? previews["logo"] ?? brandImageUrl(f.header_image || f.logo) ?? logo} alt="" className="h-12 w-12 object-contain" />
-            <span className="text-copper font-display text-xl font-bold uppercase tracking-[0.12em]">{f.site_name || "Tata Na Baczności"}</span>
+            <img src={header ?? logo} alt="" style={{ width: size, height: size }} className="shrink-0 object-contain" />
+            <span className="min-w-0 break-words text-copper font-display text-[1.45rem] font-bold uppercase">{f.site_name || "Tata Na Baczności"}</span>
           </div></div>
         <div className="space-y-2"><Label htmlFor="bs-title">Publiczny tytuł strony głównej</Label>
           <Input id="bs-title" disabled={ro} value={f.public_title} maxLength={200} onChange={(e) => set("public_title", e.target.value)} placeholder="np. Tata Na Baczności — Ojcostwo to służba" /></div>
@@ -179,9 +226,19 @@ export function BrandSettings({ canEdit }: { canEdit: boolean }) {
         <p className="text-xs text-muted-foreground">Adres używany przy udostępnianiu linków. Publikacja i własna domena to osobne decyzje.</p>
       </div>
 
-      {canEdit && <Button type="button" disabled={saving} onClick={() => void onSave()}>{saving ? "Zapisywanie…" : "Zapisz ustawienia marki"}</Button>}
-      {canEdit && <p className="text-xs text-muted-foreground">Zmiany zatwierdzasz jednym przyciskiem; zastąpione pliki są usuwane.</p>}
+      {canEdit && <div className="sticky bottom-0 z-10 space-y-2 border-t border-gold/40 bg-background py-3">
+        {problem && <p role="alert" className="text-sm text-destructive">{problem}</p>}
+        <p role="status" className="text-sm">{busy ? "Trwa przesyłanie pliku…" : dirty ? "Niezapisane zmiany marki" : "Wyświetlasz zapisaną wersję marki"}</p>
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" disabled={ro || !dirty}>{saving ? "Sprawdzam zapis…" : "Zapisz wygląd marki"}</Button>
+          {dirty && <Button type="button" variant="outline" disabled={ro} onClick={() => {
+            for (const key of Object.keys(local.current)) preview(key);
+            setF(baseline); setProblem("");
+          }}>Cofnij zmiany</Button>}
+        </div>
+        {dirty && <p className="text-xs text-muted-foreground">Zapis zastępuje poprzednie pliki marki.</p>}
+      </div>}
       {!canEdit && <p className="border border-gold/50 p-3 text-sm">Tryb podglądu. Zmieniać ustawienia marki może tylko superadministrator.</p>}
-    </section>
+    </form>
   );
 }

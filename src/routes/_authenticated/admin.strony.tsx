@@ -1,3 +1,4 @@
+import { usePendingEdits } from "@/components/admin/usePendingEdits";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -12,7 +13,7 @@ import { PageView } from "@/components/pages/PageView";
 import { SectionsEditor } from "@/components/pages/SectionsEditor";
 import { VisualBuilder } from "@/components/pages/builder/VisualBuilder";
 import {
-  adminCheckSlug, adminCreatePageUpload, adminGetPage, adminListPages, adminPageImageUrls, adminSavePage, adminSetPageStatus,
+  adminSaveDraft, adminCheckSlug, adminCreatePageUpload, adminGetPage, adminListPages, adminPageImageUrls, adminSavePage, adminSetPageStatus,
 } from "@/lib/api/pages";
 import { LEGAL_KEYS, isLegalKey } from "@/lib/legal-pages";
 import { homeDefaultSections } from "@/lib/home-content";
@@ -48,7 +49,7 @@ function PagesAdmin() {
         <h1 className="font-display text-3xl font-semibold uppercase">Strony</h1>
         <Button onClick={() => { setNewLegal(null); setEditing("new"); }}><Plus className="mr-1 h-4 w-4" />Nowa podstrona</Button>
       </div>
-      <p className="mt-2 text-sm text-muted-foreground">Treść stron „O TNB”, „Moja historia” i kolejnych podstron. Publicznie widać tylko opublikowane wersje.</p>
+      <p className="mt-2 text-sm text-muted-foreground">Kliknij „Edytuj wizualnie”, a następnie wybierz element na stronie. W panelu „Wygląd sekcji” ustawisz kolory, krój pisma i zaokrąglenia. Zapisany szkic zobaczą odwiedzający dopiero po publikacji.</p>
       {list.isLoading && <p className="mt-6 text-sm text-muted-foreground">Wczytywanie…</p>}
       {list.error && <p className="mt-6 text-sm text-destructive">{errMsg(list.error)}</p>}
       <div className="mt-6 divide-y divide-border/60 border border-border/60">
@@ -89,6 +90,7 @@ function Editor({ id, systemKey, onClose, onVisual }: { id: string | null; syste
   const [loading, setLoading] = useState(!!id);
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
+  usePendingEdits(dirty || busy, "Formularz strony");
   const [preview, setPreview] = useState(false);
   const [slugMsg, setSlugMsg] = useState("");
   const [urls, setUrls] = useState<Record<string, string>>({});
@@ -96,7 +98,7 @@ function Editor({ id, systemKey, onClose, onVisual }: { id: string | null; syste
   useEffect(() => {
     if (!id) return;
     let live = true; // a late duplicate load must never overwrite edits already typed
-    getFn({ data: { id } }).then((p) => { if (!live) return; setD({ ...EMPTY, ...p, sections: normalizeSections(p.sections) }); setLoading(false); }).catch((e) => { if (live) { toast.error(errMsg(e)); onClose(); } });
+    getFn({ data: { id } }).then((p) => { if (!live) return; setD({ ...EMPTY, ...p, ...p.draft, sections: normalizeSections(p.draft?.sections ?? p.sections) }); setLoading(false); }).catch((e) => { if (live) { toast.error(errMsg(e)); onClose(); } });
     return () => { live = false; };
   }, [id]);
   const names = d.sections.map((s) => s.image).filter(Boolean) as string[];
@@ -112,6 +114,16 @@ function Editor({ id, systemKey, onClose, onVisual }: { id: string | null; syste
   async function save(): Promise<string | null> {
     setBusy(true);
     try {
+      if (pageId) {
+        const { slug, title, intro, sections, seo_title, seo_description } = d;
+        const result = await adminSaveDraft({ data: { id: pageId, draft: { slug, title, intro, sections, seo_title, seo_description }, version: true } });
+        const saved = await getFn({ data: { id: pageId } });
+        if (!saved.draft || Date.parse(saved.draft_updated_at ?? "") !== Date.parse(result.savedAt)) throw new Error("Nie potwierdzono aktualnej wersji szkicu. Sprawdź historię zmian.");
+        setDirty(false);
+        void qc.invalidateQueries({ queryKey: ["admin-pages"] });
+        toast.success("Szkic zapisany. Aby pokazać zmiany, wybierz „Przejdź do publikacji”.");
+        return pageId;
+      }
       const r = await saveFn({ data: { id: pageId, system_key: isLegalKey(d.system_key) ? d.system_key : null, slug: d.slug, title: d.title, intro: d.intro, sections: d.sections, seo_title: d.seo_title, seo_description: d.seo_description } });
       setPageId(r.id); setDirty(false); qc.invalidateQueries({ queryKey: ["admin-pages"] }); toast.success("Zapisano szkic zmian.");
       return r.id;
@@ -155,16 +167,15 @@ function Editor({ id, systemKey, onClose, onVisual }: { id: string | null; syste
 
   const system = d.system_key ? SYSTEM_PAGES[d.system_key] : null;
   return (
-    <div className="max-w-3xl space-y-6 pb-16">
+    <fieldset disabled={busy} className="min-w-0 max-w-3xl space-y-6 pb-16">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Button variant="outline" onClick={() => { if (!dirty || confirm("Masz niezapisane zmiany. Wyjść?")) onClose(); }}>← Lista stron</Button>
         <span className="text-xs uppercase tracking-wide text-gold">{PAGE_STATUS[d.status]}{dirty ? " · niezapisane zmiany" : ""}</span>
       </div>
       {pageId && <div className="flex flex-wrap items-center gap-2 border border-gold/40 p-3 text-xs text-muted-foreground">
-        <span className="flex-1">Nowość: edytor wizualny — klikasz element na prawdziwym wyglądzie strony, zmiany trafiają do szkicu i nie są publiczne do czasu publikacji.{d.draft_updated_at ? " Ta strona ma szkic z edytora wizualnego — zapis tego formularza go zastąpi." : ""}</span>
-        <Button size="sm" onClick={() => { if (!dirty || confirm("Masz niezapisane zmiany w formularzu. Przejść?")) onVisual(pageId); }}>Edytuj wizualnie</Button>
+        <span className="flex-1">Formularz i edytor wizualny korzystają z jednego szkicu. Zapis nie zmienia opublikowanej strony.</span>
+        <Button size="sm" disabled={busy} onClick={async () => { if (!dirty || await save()) onVisual(pageId); }}>Edytuj wizualnie</Button>
       </div>}
-      {d.status === "published" && <p className="border border-gold/40 p-3 text-xs text-muted-foreground">Zapisane zmiany w opublikowanej stronie są od razu widoczne publicznie. Chcesz pracować spokojnie? Najpierw kliknij „Cofnij publikację”.</p>}
 
       {isLegalKey(d.system_key) && <p role="alert" className="border border-gold/40 p-3 text-sm text-gold">Dokument prawny zatwierdzisz i opublikujesz w edytorze wizualnym. Sam zapis szkicu nie oznacza zatwierdzenia.</p>}
       <Field label="Tytuł strony"><Input value={d.title} onChange={(e) => set({ title: e.target.value })} maxLength={200} /></Field>
@@ -179,7 +190,7 @@ function Editor({ id, systemKey, onClose, onVisual }: { id: string | null; syste
       </Field>
       <Field label="Wstęp (pod tytułem)"><Textarea rows={3} value={d.intro} onChange={(e) => set({ intro: e.target.value })} maxLength={2000} /></Field>
 
-      <SectionsEditor sections={d.sections} urls={urls} busy={busy} onChange={(fn) => { setD((o) => ({ ...o, sections: fn(o.sections) })); setDirty(true); }} onUpload={upload} />
+      <SectionsEditor appearance sections={d.sections} urls={urls} busy={busy} onChange={(fn) => { setD((o) => ({ ...o, sections: fn(o.sections) })); setDirty(true); }} onUpload={upload} />
 
       <div className="space-y-3 border border-border/60 p-4">
         <h2 className="font-display text-lg font-semibold uppercase">SEO</h2>
@@ -188,14 +199,17 @@ function Editor({ id, systemKey, onClose, onVisual }: { id: string | null; syste
       </div>
 
       <div className="sticky bottom-0 flex flex-wrap gap-2 border-t border-border/60 bg-background py-3">
-        <Button onClick={save} disabled={busy}>{d.status === "published" ? "Zapisz zmiany" : "Zapisz szkic"}</Button>
+        <Button onClick={save} disabled={busy}>Zapisz szkic</Button>
         <Button variant="outline" onClick={() => setPreview(true)}>Podgląd</Button>
-        {d.status !== "published" && !isLegalKey(d.system_key) && <Button variant="outline" disabled={busy} onClick={() => setStatus("published")}>Opublikuj</Button>}
+        <Button variant="outline" disabled={busy} onClick={async () => {
+          const pid = dirty || !pageId ? await save() : pageId;
+          if (pid) onVisual(pid);
+        }}>Przejdź do publikacji</Button>
         {d.status === "published" && <Button variant="outline" disabled={busy} onClick={() => setStatus("draft")}>Cofnij publikację</Button>}
         {d.status !== "archived" && pageId && <Button variant="ghost" disabled={busy} onClick={() => confirm("Zarchiwizować stronę? Zniknie z widoku publicznego.") && setStatus("archived")}>Archiwizuj</Button>}
         {d.status === "published" && pageId && <a href={pagePath(d)} target="_blank" rel="noreferrer" className="self-center text-xs text-gold underline">Zobacz stronę</a>}
       </div>
-    </div>
+    </fieldset>
   );
 }
 

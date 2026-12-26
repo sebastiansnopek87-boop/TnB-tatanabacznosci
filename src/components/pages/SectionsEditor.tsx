@@ -1,3 +1,4 @@
+import { Appearance } from "./Appearance";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,10 +12,10 @@ const NO_IMAGE: SectionKind[] = ["values", "columns", "cta"];
 type Props = {
   sections: PageSection[]; urls: Record<string, string>; busy: boolean;
   onChange: (fn: (s: PageSection[]) => PageSection[]) => void; onUpload: (i: number, f: File) => void;
-  kinds?: SectionKind[];
+  kinds?: SectionKind[]; appearance?: boolean;
 };
 
-export function SectionsEditor({ sections, urls, busy, onChange, onUpload, kinds }: Props) {
+export function SectionsEditor({ sections, urls, busy, onChange, onUpload, kinds, appearance }: Props) {
   const setSec = (i: number, patch: Partial<PageSection>) => onChange((a) => a.map((s, j) => {
     if (j !== i) return s;
     const formats = { ...s.textFormats };
@@ -41,6 +42,7 @@ export function SectionsEditor({ sections, urls, busy, onChange, onUpload, kinds
                 <Button size="icon" variant="ghost" aria-label="W dół" onClick={() => move(i, 1)}><ArrowDown className="h-4 w-4" /></Button>
                 <Button size="icon" variant="ghost" aria-label="Usuń sekcję" onClick={() => confirm("Usunąć sekcję?") && onChange((a) => a.filter((_, j) => j !== i))}><Trash2 className="h-4 w-4" /></Button>
               </div>
+              {appearance && <Appearance section={s} change={settings => setSec(i, { settings })} />}
               {["hero", "text", "values", "columns", "cta"].includes(s.kind) && <Input placeholder="Nadtytuł (mały złoty napis nad nagłówkiem, opcjonalnie)" value={s.eyebrow} onChange={(e) => setSec(i, { eyebrow: e.target.value })} maxLength={200} />}
               {s.kind !== "quote" && <Input placeholder="Nagłówek sekcji" value={s.heading} onChange={(e) => setSec(i, { heading: e.target.value })} maxLength={200} />}
               <Textarea rows={s.kind === "quote" ? 3 : 6} placeholder={s.kind === "quote" ? "Treść cytatu" : "Treść sekcji"} value={s.body} onChange={(e) => setSec(i, { body: e.target.value })} />

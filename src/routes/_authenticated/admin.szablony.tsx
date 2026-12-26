@@ -1,3 +1,4 @@
+import { usePendingEdits } from "@/components/admin/usePendingEdits";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -34,18 +35,21 @@ function Templates() {
   const [pv, setPv] = useState<Awaited<ReturnType<typeof prev>> | null>(null);
   const [to, setTo] = useState("");
   const [busy, setBusy] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  usePendingEdits(dirty || busy, "Szablon wiadomości");
   const canEdit = !!ov.data?.canEdit;
 
-  useEffect(() => { if (tq.data) { setD({ subject: tq.data.subject, html: tq.data.html, text: tq.data.text }); setPv(null); } }, [tq.data]);
+  useEffect(() => { if (tq.data && !dirty) { setD({ subject: tq.data.subject, html: tq.data.html, text: tq.data.text }); setPv(null); } }, [tq.data]);
   useEffect(() => {
     if (!d) return;
-    const t = setTimeout(() => { prev({ data: { key, ...d } }).then(setPv).catch(() => setPv(null)); }, 400);
-    return () => clearTimeout(t);
+    let active = true;
+    const t = setTimeout(() => { prev({ data: { key, ...d } }).then(result => { if (active) setPv(result); }).catch(() => { if (active) setPv(null); }); }, 400);
+    return () => { active = false; clearTimeout(t); };
   }, [d, key, prev]);
 
   async function run(fn: () => Promise<unknown>, ok: string) {
     setBusy(true);
-    try { await fn(); toast.success(ok); qc.invalidateQueries({ queryKey: ["admin-template", key] }); qc.invalidateQueries({ queryKey: ["admin-notif-overview"] }); }
+    try { await fn(); setDirty(false); toast.success(ok); qc.invalidateQueries({ queryKey: ["admin-template", key] }); qc.invalidateQueries({ queryKey: ["admin-notif-overview"] }); }
     catch (e) { toast.error(errMsg(e)); } finally { setBusy(false); }
   }
   async function onTest() {
@@ -65,7 +69,10 @@ function Templates() {
       {!canEdit && ov.data && <p className="text-sm text-muted-foreground">Podgląd. Edytować szablony może tylko superadministrator.</p>}
       <div className="max-w-md space-y-2">
         <Label>Szablon</Label>
-        <Select value={key} onValueChange={setKey}>
+        <Select value={key} disabled={busy} onValueChange={next => {
+          if (next === key || (dirty && !confirm("Porzucić zmiany w tym szablonie?"))) return;
+          setDirty(false); setD(null); setPv(null); setKey(next);
+        }}>
           <SelectTrigger aria-label="Szablon"><SelectValue /></SelectTrigger>
           <SelectContent>
             {EVENTS.map((e) => <SelectItem key={e.key} value={e.key}>{MODULE_LABEL[e.module]} — {e.name}{ov.data?.events.find((x) => x.key === e.key)?.customized ? " (zmieniony)" : ""}</SelectItem>)}
@@ -77,9 +84,9 @@ function Templates() {
       {d && (
         <div className="grid gap-8 xl:grid-cols-2">
           <div className="space-y-4">
-            <div className="space-y-2"><Label htmlFor="subj">Temat</Label><Input id="subj" value={d.subject} disabled={!canEdit} onChange={(e) => setD({ ...d, subject: e.target.value })} /></div>
-            <div className="space-y-2"><Label htmlFor="html">Treść HTML (wstawiana w szablon graficzny TNB)</Label><Textarea id="html" rows={10} className="font-mono text-xs" value={d.html} disabled={!canEdit} onChange={(e) => setD({ ...d, html: e.target.value })} /></div>
-            <div className="space-y-2"><Label htmlFor="txt">Wersja tekstowa</Label><Textarea id="txt" rows={8} className="font-mono text-xs" value={d.text} disabled={!canEdit} onChange={(e) => setD({ ...d, text: e.target.value })} /></div>
+            <div className="space-y-2"><Label htmlFor="subj">Temat</Label><Input id="subj" value={d.subject} disabled={!canEdit || busy} onChange={(e) => { setDirty(true); setD({ ...d, subject: e.target.value }); }} /></div>
+            <div className="space-y-2"><Label htmlFor="html">Treść HTML (wstawiana w szablon graficzny TNB)</Label><Textarea id="html" rows={10} className="font-mono text-xs" value={d.html} disabled={!canEdit || busy} onChange={(e) => { setDirty(true); setD({ ...d, html: e.target.value }); }} /></div>
+            <div className="space-y-2"><Label htmlFor="txt">Wersja tekstowa</Label><Textarea id="txt" rows={8} className="font-mono text-xs" value={d.text} disabled={!canEdit || busy} onChange={(e) => { setDirty(true); setD({ ...d, text: e.target.value }); }} /></div>
             <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">Dostępne zmienne</summary>
               <ul className="mt-2 grid gap-1 sm:grid-cols-2">{VARIABLES.map((v) => <li key={v.key}><code>{`{{${v.key}}}`}</code> — {v.label}</li>)}</ul>
               <p className="mt-2">Brak wartości wymaganej zmiennej blokuje wysyłkę — wiadomość nigdy nie zawiera surowego znacznika.</p>
@@ -94,7 +101,7 @@ function Templates() {
               <div className="space-y-2 border-t border-border/60 pt-4">
                 <Label htmlFor="to">Wyślij wiadomość testową (dane przykładowe)</Label>
                 <div className="flex gap-2"><Input id="to" type="email" placeholder="adres@example.com" value={to} onChange={(e) => setTo(e.target.value)} />
-                  <Button variant="outline" disabled={busy || !to} onClick={onTest}>Wyślij test</Button></div>
+                  <Button variant="outline" disabled={dirty || busy || !to} onClick={onTest}>{dirty ? "Zapisz przed testem" : "Wyślij test"}</Button></div>
                 <p className="text-xs text-muted-foreground">Test używa zapisanej wersji szablonu.</p>
               </div>
             )}

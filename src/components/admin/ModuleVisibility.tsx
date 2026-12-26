@@ -1,3 +1,4 @@
+import { usePendingEdits } from "./usePendingEdits";
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -11,6 +12,7 @@ export function ModuleVisibilitySettings({ value, canEdit }: { value: ModuleVisi
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const qc = useQueryClient();
+  usePendingEdits(busy || JSON.stringify(draft) !== JSON.stringify(value ?? {}), "Wygląd i widoczność");
   useEffect(() => { setDraft(value ?? {}); }, [value]);
   async function submit() {
     setBusy(true); setError(null);

@@ -59,6 +59,7 @@ function Dashboard() {
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-6">
         <div>
           <h1 className="font-display text-4xl font-semibold">Pulpit</h1>
+          <Link to="/admin/tresci" className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-md border border-gold/40 px-4 text-sm text-gold">Edytuj wygląd i treści <ArrowUpRight className="size-4" /></Link>
           {d && <p className="mt-2 text-sm text-muted-foreground">Stan na {fmtDate(new Date(dataUpdatedAt).toISOString())}</p>}
         </div>
         <Button variant="outline" className="min-h-11" onClick={() => refetch()} disabled={isFetching}><RefreshCw aria-hidden className={isFetching ? "animate-spin motion-reduce:animate-none" : ""} />{isFetching ? "Odświeżanie…" : "Odśwież"}</Button>

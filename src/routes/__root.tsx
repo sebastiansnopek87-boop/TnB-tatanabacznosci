@@ -26,22 +26,31 @@ function BrandHead() {
   useEffect(() => {
     if (!brand) return;
     const src = (v: string) => brandSrc(v) ?? "";
-    if (brand.favicon) {
-      let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
-      if (!link) { link = document.createElement("link"); link.rel = "icon"; document.head.appendChild(link); }
-      link.href = src(brand.favicon);
+    const undo: Array<() => void> = [];
+    function apply(selector: string, create: () => HTMLElement, attr: string, value: string) {
+      const current = document.querySelector<HTMLElement>(selector);
+      const element = current ?? create();
+      const prior = element.getAttribute(attr);
+      element.setAttribute(attr, value);
+      if (!current) document.head.appendChild(element);
+      undo.push(() => {
+        if (element.getAttribute(attr) !== value) return;
+        if (!current) element.remove();
+        else if (prior === null) element.removeAttribute(attr);
+        else element.setAttribute(attr, prior);
+      });
     }
+    if (brand.favicon) apply('link[rel="icon"]', () => {
+      const icon = document.createElement("link"); icon.rel = "icon"; return icon;
+    }, "href", src(brand.favicon));
     if (brand.og_image) {
       const abs = new URL(src(brand.og_image), window.location.origin).href;
-      if (!document.querySelector('meta[property="og:image"]')) {
-        const add = (attr: string, key: string, content: string) => {
-          const m = document.createElement("meta");
-          m.setAttribute(attr, key);
-          m.setAttribute("content", content);
-          document.head.appendChild(m);
-        };
-        add("property", "og:image", abs);
-        add("name", "twitter:image", abs);
+      for (const [attribute, key] of [["property","og:image"],["name","twitter:image"]] as const) {
+        const selector = 'meta[' + attribute + '="' + key + '"]';
+        if (path !== "/" && document.querySelector(selector)) continue;
+        apply(selector, () => {
+          const meta = document.createElement("meta"); meta.setAttribute(attribute,key); return meta;
+        }, "content", abs);
       }
     }
     if (path === "/") {
@@ -54,6 +63,7 @@ function BrandHead() {
         document.querySelector('meta[property="og:description"]')?.setAttribute("content", brand.public_description);
       }
     }
+    return () => { for (const reset of undo) reset(); };
   }, [brand, path]);
   return null;
 }
@@ -126,6 +136,16 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  useEffect(() => {
+    const refresh = (e: StorageEvent) => {
+      if (e.key === "tnb-brand-saved") {
+        void queryClient.invalidateQueries({ queryKey: ["platform-settings-public"] });
+        void queryClient.invalidateQueries({ queryKey: ["admin-brand-settings"] });
+      }
+    };
+    window.addEventListener("storage", refresh);
+    return () => window.removeEventListener("storage", refresh);
+  }, [queryClient]);
   const router = useRouter();
   const { user } = useAuth();
   const path = useRouterState({ select: (s) => s.location.pathname });

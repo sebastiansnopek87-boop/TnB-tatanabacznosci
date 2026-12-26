@@ -1,3 +1,5 @@
+import { Appearance } from "../Appearance";
+import { usePendingEdits } from "@/components/admin/usePendingEdits";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -13,7 +15,7 @@ import { legalDigest } from "@/lib/legal-approval";
 import { errMsg } from "@/components/admin/format";
 import { PageView, type Sel } from "@/components/pages/PageView";
 import {
-  adminCreatePageUpload, adminGetPage, adminStartHomeDraft, adminListVersions, adminPageImageUrls, adminPublishDraft, adminRestoreVersion, adminSaveDraft,
+  getPublicPage, adminCreatePageUpload, adminGetPage, adminStartHomeDraft, adminListVersions, adminPageImageUrls, adminPublishDraft, adminRestoreVersion, adminSaveDraft,
 } from "@/lib/api/pages";
 import { isHomeKind, SECTION_KINDS, SYSTEM_PAGES, newSection, normalizeSections, pagePath, type PageDraft, type PageSection, type PageVersion, type SectionKind } from "@/lib/pages";
 import { Frame } from "./Frame";
@@ -30,7 +32,7 @@ const WIDTH: Record<Device, number | null> = { desktop: null, tablet: 820, phone
 let dragTpl: BuilderTemplate | null = null; // template being dragged from "Moje szablony"
 let dragKind: SectionKind | null = null; // native DnD across the preview iframe (same JS realm)
 
-const pick = (p: any): PageDraft => ({ slug: p.slug, title: p.title, intro: p.intro, sections: normalizeSections(p.sections), seo_title: p.seo_title ?? "", seo_description: p.seo_description ?? "" });
+const pick = (p: PageDraft): PageDraft => ({ slug: p.slug, title: p.title, intro: p.intro, sections: normalizeSections(p.sections), seo_title: p.seo_title ?? "", seo_description: p.seo_description ?? "" });
 const same = (a: PageDraft, b: PageDraft) => JSON.stringify(a) === JSON.stringify(b);
 
 export function VisualBuilder({ id, onClose, onFormView }: { id: string; onClose: () => void; onFormView: () => void }) {
@@ -101,42 +103,45 @@ export function VisualBuilder({ id, onClose, onFormView }: { id: string; onClose
       last.current = { key, t: now };
       return n;
     });
-    setSaveState((s) => ({ ...s, dirty: true }));
+    revision.current++; setSaveState((s) => ({ ...s, dirty: true, err: null }));
   }, []);
   const setSections = (fn: (s: PageSection[]) => PageSection[], key?: string) => change((o) => ({ ...o, sections: fn(o.sections) }), key);
-  const undo = () => { if (!past.length || !d) return; setFuture((f) => [d, ...f]); setD(past[past.length - 1]!); setPast((p) => p.slice(0, -1)); last.current.key = ""; setSaveState((s) => ({ ...s, dirty: true })); };
-  const redo = () => { if (!future.length || !d) return; setPast((p) => [...p, d]); setD(future[0]!); setFuture((f) => f.slice(1)); last.current.key = ""; setSaveState((s) => ({ ...s, dirty: true })); };
+  const undo = () => { if (!past.length || !d) return; setFuture((f) => [d, ...f]); setD(past[past.length - 1]!); setPast((p) => p.slice(0, -1)); last.current.key = ""; revision.current++; setSaveState((s) => ({ ...s, dirty: true, err: null })); };
+  const redo = () => { if (!future.length || !d) return; setPast((p) => [...p, d]); setD(future[0]!); setFuture((f) => f.slice(1)); last.current.key = ""; revision.current++; setSaveState((s) => ({ ...s, dirty: true, err: null })); };
   const undoRef = useRef({ undo, redo }); undoRef.current = { undo, redo };
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
       if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== "z" || t.closest("input,textarea,select")) return;
-      e.preventDefault(); e.shiftKey ? undoRef.current.redo() : undoRef.current.undo();
+      e.preventDefault(); if (e.shiftKey) undoRef.current.redo(); else undoRef.current.undo();
     };
     window.addEventListener("keydown", h); return () => window.removeEventListener("keydown", h);
   }, []);
 
+  const revision = useRef(0);
+  const writing = useRef(false);
+  usePendingEdits(saveState.dirty || saveState.busy, "Szkic strony");
   const save = useCallback(async (version: boolean) => {
-    if (!d) return false;
+    if (!d || writing.current) return false;
+    writing.current = true;
+    const atStart = revision.current;
     setSaveState((s) => ({ ...s, busy: true }));
     try {
       const r = await saveFn({ data: { id, draft: d, version } });
-      setSaveState({ dirty: false, at: r.savedAt, err: null, busy: false });
+      const changed = revision.current !== atStart;
+      setSaveState({ dirty: changed, at: r.savedAt, err: null, busy: false });
+      if (changed) return false;
       if (version) toast.success("Zapisano wersję roboczą. Strona publiczna bez zmian.");
       return true;
     } catch (e) { setSaveState((s) => ({ ...s, err: errMsg(e), busy: false })); if (version) toast.error(errMsg(e)); return false; }
+    finally { writing.current = false; }
   }, [d, id]);
   // Autosave a few seconds after the last edit.
-  useEffect(() => { if (!saveState.dirty) return; const t = setTimeout(() => save(false), 2500); return () => clearTimeout(t); }, [d, saveState.dirty]);
-  useEffect(() => {
-    const h = (e: BeforeUnloadEvent) => { if (saveState.dirty) { e.preventDefault(); } };
-    window.addEventListener("beforeunload", h); return () => window.removeEventListener("beforeunload", h);
-  }, [saveState.dirty]);
-
+  useEffect(() => { if (!saveState.dirty || saveState.busy || saveState.err || modal) return; const t = setTimeout(() => save(false), 2500); return () => clearTimeout(t); }, [save, saveState.dirty, saveState.busy, saveState.err, modal]);
   async function exit(to: "list" | "form") {
-    if (saveState.dirty && !(await save(false)) && !confirm("Nie udało się zapisać ostatnich zmian. Wyjść mimo to?")) return;
+    if (saveState.busy || (saveState.dirty && !(await save(false)))) return;
     if (d && meta && !same(d, meta.live)) toast.message("Szkic zapisany — strona publiczna pozostaje bez zmian, dopóki nie klikniesz „Opublikuj”.");
-    to === "list" ? onClose() : onFormView();
+    if (to === "list") onClose(); else onFormView();
   }
   async function publish() {
     if (!d || !meta) return;
@@ -148,7 +153,11 @@ export function VisualBuilder({ id, onClose, onFormView }: { id: string; onClose
     try {
       await pubFn({ data: { id, ...(legal && expectedDigest ? { legalConfirmed: true, expectedDigest } : {}) } });
       setMeta((m) => m && d ? { ...m, status: "published", live: d } : m);
-      toast.success("Opublikowano. Zmiany są widoczne na stronie publicznej.");
+      const live = await getPublicPage({ data: meta.system_key ? {key:meta.system_key} : {slug:d.slug} }).catch(() => null);
+      const images = (sections: PageSection[]) => sections.filter(x => !x.hidden).flatMap(x => [x.image,...x.items.map(it => it.image)]).filter(Boolean);
+      if (live?.id === id && JSON.stringify(images(live.sections)) === JSON.stringify(images(d.sections)))
+        toast.success("Publikacja potwierdzona. Lista grafik jest zgodna ze szkicem.");
+      else toast.warning("Zapisano publikację, ale nie potwierdzono jej w publicznym odczycie. Sprawdź stronę.");
       setModal(null);
     } catch (e) { toast.error(errMsg(e)); } finally { setSaveState((s) => ({ ...s, busy: false })); }
   }
@@ -158,7 +167,7 @@ export function VisualBuilder({ id, onClose, onFormView }: { id: string; onClose
   }
   async function restore(v: PageVersion) {
     if (!confirm("Przywrócić tę wersję do szkicu? Obecny szkic zostanie zapisany w historii, strona publiczna się nie zmieni.")) return;
-    if (d) await saveFn({ data: { id, draft: d, version: true } }).catch(() => {});
+    if (saveState.busy || !(await save(true))) return;
     try {
       const r = await restoreFn({ data: { id, versionId: v.id } });
       if (d) setPast((p) => [...p, d]);
@@ -169,25 +178,27 @@ export function VisualBuilder({ id, onClose, onFormView }: { id: string; onClose
   }
 
   async function upload(i: number, file: File) {
+    const target = d?.sections[i]?.id;
     setSaveState((s) => ({ ...s, busy: true }));
     try {
       const { path, token, name } = await upFn({ data: { id, type: file.type, size: file.size } });
       const { error } = await supabase.storage.from("page-images").uploadToSignedUrl(path, token, file, { contentType: file.type });
       if (error) throw new Error("Nie udało się wgrać zdjęcia.");
       setUrls((o) => ({ ...o, [name]: URL.createObjectURL(file) }));
-      setSections((a) => a.map((s, j) => (j === i ? { ...s, image: name } : s)));
+      setSections((a) => a.map(s => (s.id === target ? { ...s, image: name } : s)));
       toast.message("Zdjęcie wymienione. Reszta treści sekcji została bez zmian.");
     } catch (e) { toast.error(errMsg(e)); } finally { setSaveState((s) => ({ ...s, busy: false })); }
   }
 
   async function uploadItem(i: number, k: number, file: File) {
+    const target = d?.sections[i]?.id;
     setSaveState((s) => ({ ...s, busy: true }));
     try {
       const { path, token, name } = await upFn({ data: { id, type: file.type, size: file.size } });
       const { error } = await supabase.storage.from("page-images").uploadToSignedUrl(path, token, file, { contentType: file.type });
       if (error) throw new Error("Nie udało się wgrać zdjęcia.");
       setUrls((o) => ({ ...o, [name]: URL.createObjectURL(file) }));
-      setSections((a) => a.map((s, j) => (j === i ? { ...s, items: s.items.map((it, m) => (m === k ? { ...it, image: name } : it)) } : s)));
+      setSections((a) => a.map(s => (s.id === target ? { ...s, items: s.items.map((it, m) => (m === k ? { ...it, image: name } : it)) } : s)));
       toast.message("Zdjęcie wymienione.");
     } catch (e) { toast.error(errMsg(e)); } finally { setSaveState((s) => ({ ...s, busy: false })); }
   }
@@ -256,7 +267,7 @@ export function VisualBuilder({ id, onClose, onFormView }: { id: string; onClose
     <div className="fixed inset-0 z-50 flex flex-col bg-background text-foreground">
       {/* Top bar */}
       <div className="flex flex-wrap items-center gap-2 border-b border-border/60 bg-card/60 px-3 py-2">
-        <Button size="sm" variant="ghost" onClick={() => exit("list")}>← Strony</Button>
+        <Button size="sm" variant="ghost" disabled={saveState.busy} onClick={() => exit("list")}>← Strony</Button>
         <Button size="icon" variant="ghost" aria-label="Panel elementów" onClick={() => setLeft((l) => (l ? null : "elements"))}><PanelLeft className="h-4 w-4" /></Button>
         <div className="min-w-0">
           <p className="truncate text-sm font-medium">{d.title || "(bez tytułu)"}</p>
@@ -277,9 +288,9 @@ export function VisualBuilder({ id, onClose, onFormView }: { id: string; onClose
         </div>
         <Button size="icon" variant="ghost" aria-label="Cofnij" title="Cofnij (Ctrl+Z)" disabled={!past.length} onClick={undo}><Undo2 className="h-4 w-4" /></Button>
         <Button size="icon" variant="ghost" aria-label="Ponów" title="Ponów (Ctrl+Shift+Z)" disabled={!future.length} onClick={redo}><Redo2 className="h-4 w-4" /></Button>
-        <Button size="icon" variant="ghost" aria-label="Historia wersji" title="Historia wersji" onClick={openHistory}><History className="h-4 w-4" /></Button>
+        <Button size="icon" variant="ghost" aria-label="Historia wersji" title="Historia wersji" disabled={saveState.busy} onClick={openHistory}><History className="h-4 w-4" /></Button>
         <Button size="icon" variant="ghost" aria-label="Zasięg edytora" title="Co można edytować wizualnie" onClick={() => setModal("coverage")}><Info className="h-4 w-4" /></Button>
-        {meta.system_key !== "home" && <Button size="sm" variant="ghost" className="hidden sm:inline-flex" onClick={() => exit("form")}>Widok formularza</Button>}
+        {meta.system_key !== "home" && <Button size="sm" variant="ghost" className="hidden sm:inline-flex" disabled={saveState.busy} onClick={() => exit("form")}>Widok formularza</Button>}
         <Button size="sm" variant="outline" disabled={saveState.busy} onClick={() => save(true)}>Zapisz szkic</Button>
         <Button size="sm" disabled={saveState.busy} onClick={() => { setLegalConfirmation(null); setModal("publish"); }}>Opublikuj</Button>
         <Button size="icon" variant="ghost" aria-label="Panel ustawień" onClick={() => setRightOpen((r) => !r)}><PanelRight className="h-4 w-4" /></Button>
@@ -395,6 +406,7 @@ export function VisualBuilder({ id, onClose, onFormView }: { id: string; onClose
                     <Button size="icon" variant="ghost" aria-label="Usuń sekcję" onClick={() => remove(sel.i)}><Trash2 className="h-4 w-4" /></Button>
                     <Button size="sm" variant="outline" onClick={() => setSaveTpl(true)}><BookmarkPlus className="mr-1 h-4 w-4" />Zapisz jako szablon</Button>
                   </div>
+                  <Appearance section={selSection} change={settings => setSections(a => a.map((x,j) => j === sel.i ? {...x,settings} : x), sel.i + ":appearance")} />
                   {isHomeKind(selSection.kind) ? <HomeInspector s={selSection} el={sel.el} busy={saveState.busy} urls={urls}
                     onPatch={(patch, key) => setSections((a) => a.map((x, j) => (j === sel.i ? { ...x, ...patch } : x)), key && `${sel.i}:${key}`)}
                     onSelectEl={(el) => setSel({ i: sel.i, el })} onUpload={(f) => upload(sel.i, f)} onUploadItem={(k, f) => uploadItem(sel.i, k, f)} /> :
@@ -488,4 +500,3 @@ function elementsOf(s: PageSection): [string, string][] {
   s.buttons.forEach((b, k) => out.push([`button-${k}`, `Przycisk: ${b.label || k + 1}`]));
   return out;
 }
-

@@ -1,3 +1,4 @@
+import { usePendingEdits } from "@/components/admin/usePendingEdits";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -16,6 +17,7 @@ import { Switch } from "@/components/ui/switch";
 export const Route = createFileRoute("/_authenticated/admin/rozmowy")({ component: AdminConsults });
 
 function AdminConsults() {
+  const [pending, setPending] = useState(false);
   const [tab, setTab] = useState<"bookings" | "availability">("bookings");
   const [open, setOpen] = useState<string | null>(null);
   if (open) return <Details id={open} onClose={() => setOpen(null)} />;
@@ -23,10 +25,10 @@ function AdminConsults() {
     <div className="max-w-5xl">
       <h1 className="font-display text-3xl font-semibold uppercase">Rozmowy 1:1</h1>
       <div className="mt-4 flex gap-2">
-        <Button variant={tab === "bookings" ? "default" : "outline"} onClick={() => setTab("bookings")}>Rezerwacje</Button>
+        <Button variant={tab === "bookings" ? "default" : "outline"} onClick={() => { if (!pending || confirm("Opuścić niezapisany grafik rozmów?")) { setPending(false); setTab("bookings"); } }}>Rezerwacje</Button>
         <Button variant={tab === "availability" ? "default" : "outline"} onClick={() => setTab("availability")}>Dostępność rozmów 1:1</Button>
       </div>
-      <div className="mt-6">{tab === "bookings" ? <Bookings onOpen={setOpen} /> : <Availability />}</div>
+      <div className="mt-6">{tab === "bookings" ? <Bookings onOpen={setOpen} /> : <Availability pending={pending} setPending={setPending} />}</div>
     </div>
   );
 }
@@ -85,10 +87,12 @@ function Details({ id, onClose }: { id: string; onClose: () => void }) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["admin-consult", id], queryFn: () => getFn({ data: { id } }) });
   const [link, setLink] = useState(""); const [reason, setReason] = useState("");
-  useEffect(() => { if (q.data) setLink(q.data.booking.meeting_link ?? ""); }, [q.data]);
+  const [edited, setEdited] = useState(false);
+  usePendingEdits(edited || !!reason, "Rezerwacja");
+  useEffect(() => { if (q.data && !edited) setLink(q.data.booking.meeting_link ?? ""); }, [q.data]);
   const upd = useMutation({
     mutationFn: (action: "cancel" | "completed" | "no_show" | "set_link") => updFn({ data: { id, action, link, reason } }),
-    onSuccess: () => { toast.success("Zapisano."); qc.invalidateQueries({ queryKey: ["admin-consult", id] }); qc.invalidateQueries({ queryKey: ["admin-consults"] }); },
+    onSuccess: (_, action) => { if (action === "set_link") setEdited(false); else setReason(""); toast.success("Zapisano."); qc.invalidateQueries({ queryKey: ["admin-consult", id] }); qc.invalidateQueries({ queryKey: ["admin-consults"] }); },
     onError: (e) => toast.error(errMsg(e)),
   });
   if (q.isLoading) return <p className="text-sm text-muted-foreground">Ładowanie…</p>;
@@ -99,7 +103,7 @@ function Details({ id, onClose }: { id: string; onClose: () => void }) {
     <div className="max-w-3xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-display text-3xl font-semibold uppercase">Rezerwacja {b.booking_number}</h1>
-        <Button variant="outline" onClick={onClose}>← Wróć</Button>
+        <Button variant="outline" onClick={() => { if ((!edited && !reason) || confirm("Porzucić zmiany rezerwacji?")) onClose(); }}>← Wróć</Button>
       </div>
       <dl className="grid gap-4 border border-border/60 p-5 text-sm sm:grid-cols-2">
         {row("Termin", <span>{fmtDate(b.starts_at)}, {fmtHm(b.starts_at)}–{fmtHm(b.ends_at)}</span>)}
@@ -117,7 +121,7 @@ function Details({ id, onClose }: { id: string; onClose: () => void }) {
       </dl>
       <div className="space-y-2">
         <Label>Link do spotkania</Label>
-        <div className="flex flex-wrap gap-2"><Input className="max-w-md" value={link} placeholder="https://" onChange={(e) => setLink(e.target.value)} /><Button variant="outline" disabled={upd.isPending} onClick={() => upd.mutate("set_link")}>Zapisz link</Button></div>
+        <div className="flex flex-wrap gap-2"><Input className="max-w-md" value={link} placeholder="https://" disabled={upd.isPending} onChange={(e) => { setEdited(true); setLink(e.target.value); }} /><Button variant="outline" disabled={upd.isPending} onClick={() => upd.mutate("set_link")}>Zapisz link</Button></div>
       </div>
       {b.status === "booked" && (
         <div className="space-y-2 border-t border-border/60 pt-5">
@@ -142,21 +146,24 @@ function Details({ id, onClose }: { id: string; onClose: () => void }) {
 
 type Iv = { weekday: number; start_time: string; end_time: string; active: boolean };
 
-function Availability() {
+function Availability({pending,setPending}: {pending:boolean; setPending:(dirty:boolean)=>void}) {
+  usePendingEdits(pending, "Dostępność rozmów");
   const getFn = adminGetAvailability; const saveFn = adminSaveAvailability; const blockFn = adminBlockDate;
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["admin-consult-availability"], queryFn: () => getFn() });
   const [ivs, setIvs] = useState<Iv[]>([]); const [link, setLink] = useState("");
   const [bDay, setBDay] = useState(""); const [bReason, setBReason] = useState("");
-  useEffect(() => { if (q.data) { setIvs(q.data.intervals.map((i) => ({ weekday: i.weekday, start_time: i.start_time.slice(0, 5), end_time: i.end_time.slice(0, 5), active: i.active }))); setLink(q.data.defaultLink); } }, [q.data]);
+  useEffect(() => { if (q.data && !pending) { setIvs(q.data.intervals.map((i) => ({ weekday: i.weekday, start_time: i.start_time.slice(0, 5), end_time: i.end_time.slice(0, 5), active: i.active }))); setLink(q.data.defaultLink); } }, [q.data]);
   const refresh = () => { qc.invalidateQueries({ queryKey: ["admin-consult-availability"] }); qc.invalidateQueries({ queryKey: ["consult-slots"] }); };
-  const save = useMutation({ mutationFn: () => saveFn({ data: { intervals: ivs, defaultLink: link } }), onSuccess: () => { toast.success("Dostępność zapisana."); refresh(); }, onError: (e) => toast.error(errMsg(e)) });
+  const save = useMutation({ mutationFn: () => saveFn({ data: { intervals: ivs, defaultLink: link } }), onSuccess: () => { setPending(false); toast.success("Dostępność zapisana."); refresh(); }, onError: (e) => toast.error(errMsg(e)) });
   const block = useMutation({ mutationFn: (v: { day: string; remove?: boolean }) => blockFn({ data: { day: v.day, reason: bReason, remove: !!v.remove } }), onSuccess: () => { toast.success("Zapisano."); setBDay(""); setBReason(""); refresh(); }, onError: (e) => toast.error(errMsg(e)) });
   if (q.isLoading) return <p className="text-sm text-muted-foreground">Ładowanie…</p>;
-  const upd = (i: number, p: Partial<Iv>) => setIvs((a) => a.map((x, j) => (j === i ? { ...x, ...p } : x)));
+  if (!q.data) return <p role="alert">Nie udało się odczytać dostępności. Odśwież stronę.</p>;
+  const editIntervals = (fn:(a:Iv[])=>Iv[]) => { setPending(true); setIvs(fn); };
+  const upd = (i: number, p: Partial<Iv>) => editIntervals((a) => a.map((x, j) => (j === i ? { ...x, ...p } : x)));
   return (
     <div className="space-y-8">
-      <section className="space-y-3">
+      <fieldset disabled={save.isPending} className="min-w-0 space-y-3">
         <p className="text-sm text-muted-foreground">Ustaw godziny przyjmowania rezerwacji (czas polski). Rozmowy trwają 30 minut; terminy są generowane co 30 minut w każdym przedziale. Rezerwacja jest możliwa najpóźniej 2 godziny przed terminem, maksymalnie 60 dni do przodu.</p>
         {[1, 2, 3, 4, 5, 6, 7].map((wd) => {
           const rows = ivs.map((x, i) => ({ x, i })).filter(({ x }) => x.weekday === wd);
@@ -166,8 +173,8 @@ function Availability() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="font-medium">{WEEKDAYS[wd]}</p>
                 <div className="flex items-center gap-3">
-                  {rows.length > 0 && <label className="flex items-center gap-2 text-xs text-muted-foreground">Dzień włączony <Switch aria-label={`${WEEKDAYS[wd]} włączony`} checked={dayOn} onCheckedChange={(v) => setIvs((a) => a.map((x) => (x.weekday === wd ? { ...x, active: v } : x)))} /></label>}
-                  <Button size="sm" variant="outline" onClick={() => setIvs((a) => [...a, { weekday: wd, start_time: "10:00", end_time: "12:00", active: true }])}>+ Przedział</Button>
+                  {rows.length > 0 && <label className="flex items-center gap-2 text-xs text-muted-foreground">Dzień włączony <Switch aria-label={`${WEEKDAYS[wd]} włączony`} checked={dayOn} onCheckedChange={(v) => editIntervals((a) => a.map((x) => (x.weekday === wd ? { ...x, active: v } : x)))} /></label>}
+                  <Button size="sm" variant="outline" onClick={() => editIntervals((a) => [...a, { weekday: wd, start_time: "10:00", end_time: "12:00", active: true }])}>+ Przedział</Button>
                 </div>
               </div>
               {rows.map(({ x, i }) => (
@@ -175,15 +182,15 @@ function Availability() {
                   <Input type="time" aria-label="Od" className="w-32" value={x.start_time} onChange={(e) => upd(i, { start_time: e.target.value })} />
                   <span>–</span>
                   <Input type="time" aria-label="Do" className="w-32" value={x.end_time} onChange={(e) => upd(i, { end_time: e.target.value })} />
-                  <Button size="sm" variant="outline" onClick={() => setIvs((a) => a.filter((_, j) => j !== i))}>Usuń</Button>
+                  <Button size="sm" variant="outline" onClick={() => editIntervals((a) => a.filter((_, j) => j !== i))}>Usuń</Button>
                 </div>
               ))}
             </div>
           );
         })}
-        <Label className="grid max-w-md gap-1.5"><span>Domyślny link do spotkania (przypisywany nowym rezerwacjom)</span><Input value={link} placeholder="https://" onChange={(e) => setLink(e.target.value)} /></Label>
-        <Button disabled={save.isPending} onClick={() => save.mutate()}>{save.isPending ? "Zapisywanie…" : "Zapisz dostępność"}</Button>
-      </section>
+        <Label className="grid max-w-md gap-1.5"><span>Domyślny link do spotkania (przypisywany nowym rezerwacjom)</span><Input value={link} placeholder="https://" onChange={(e) => { setPending(true); setLink(e.target.value); }} /></Label>
+        <Button disabled={!pending || save.isPending} onClick={() => save.mutate()}>{save.isPending ? "Zapisywanie…" : "Zapisz dostępność"}</Button>
+      </fieldset>
       <section className="space-y-3 border-t border-border/60 pt-6">
         <h2 className="font-display text-xl font-semibold uppercase">Zablokowane daty</h2>
         <div className="flex flex-wrap items-end gap-2">

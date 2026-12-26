@@ -1,3 +1,4 @@
+import { usePendingEdits } from "@/components/admin/usePendingEdits";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -175,6 +176,7 @@ function Editor({ id, onClose }: { id: string | null; onClose: () => void }) {
   const [loading, setLoading] = useState(!!id);
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
+  usePendingEdits(dirty || busy, "Artykuł");
   const [preview, setPreview] = useState(false);
   const [device, setDevice] = useState<"desktop" | "phone">("desktop");
   const [slugMsg, setSlugMsg] = useState("");
@@ -270,7 +272,7 @@ function Editor({ id, onClose }: { id: string | null; onClose: () => void }) {
   );
 
   return (
-    <div className="max-w-3xl space-y-6 pb-16">
+    <fieldset disabled={busy} className="min-w-0 max-w-3xl space-y-6 pb-16">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Button variant="outline" onClick={() => { if (!dirty || confirm("Masz niezapisane zmiany. Wyjść?")) onClose(); }}>← Lista artykułów</Button>
         <span className="text-xs uppercase tracking-wide text-gold">{ARTICLE_STATUS[d.status]}{dirty ? " · niezapisane zmiany" : ""}</span>
@@ -349,7 +351,7 @@ function Editor({ id, onClose }: { id: string | null; onClose: () => void }) {
         {d.status !== "archived" && artId && <Button variant="ghost" disabled={busy} onClick={() => confirm("Zarchiwizować artykuł? Zniknie z widoku publicznego.") && setStatus("archived")}>Archiwizuj</Button>}
         {d.status === "published" && artId && <a href={`/artykuly/${d.slug}`} target="_blank" rel="noreferrer" className="self-center text-xs text-gold underline">Zobacz artykuł</a>}
       </div>
-    </div>
+    </fieldset>
   );
 }
 
