@@ -6,8 +6,8 @@ import { streamText } from "npm:ai@7.0.122";
 import { roleCheck } from "../_shared/role-check.ts";
 
 const CORS = new Headers({ ...corsHeaders, "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "POST, OPTIONS", "Access-Control-Allow-Headers": "authorization, apikey, x-client-info, content-type, x-supabase-api-version", "Access-Control-Max-Age": "86400", "X-Content-Type-Options": "nosniff" });
-const GATEWAY = "https://ai.gateway.lovable.dev/v1";
-const EDITOR_MODEL = "openai/gpt-6-astra";
+const GATEWAY = "https://api.openai.com/v1";
+const EDITOR_MODEL = Deno.env.get("TNB_EDITOR_MODEL") || "gpt-6.3-astra";
 const PROPOSAL_STATUSES = ["new", "considering", "accepted", "rejected", "later", "in_progress", "done"] as const;
 const FORMATS = ["e-book", "poradnik", "artykuł", "podcast", "materiał edukacyjny", "zeszyt ćwiczeń", "karty refleksji", "spotkanie społeczności"];
 const IDENTITY = [
@@ -132,16 +132,16 @@ async function buildCorpus(s: Db, scopes: Scope[], period: { from?: string | nul
   }
   return { docs, communityCount };
 }
-function aiConfigured() { return !!secret("LOVABLE_API_KEY"); }
+function aiConfigured() { return !!secret("OPENAI_API_KEY"); }
 class EditorAiError extends Error { constructor(public status: number, message: string) { super(message); } }
 async function callModel(system: string, prompt: string, effort: "low" | "medium" = "medium") {
-  const apiKey = secret("LOVABLE_API_KEY");
+  const apiKey = secret("OPENAI_API_KEY");
   if (!apiKey) throw new EditorAiError(503, "Model AI nie jest skonfigurowany.");
-  const provider = createOpenAI({ baseURL: GATEWAY, apiKey, headers: { "Lovable-API-Key": apiKey, "X-Lovable-AIG-SDK": "vercel-ai-sdk" } });
+  const provider = createOpenAI({ baseURL: GATEWAY, apiKey });
   try {
-    const result = streamText({
+    const result = streamText({ maxRetries: 0,
       model: provider.responses(EDITOR_MODEL), system, prompt,
-      providerOptions: { openai: { forceReasoning: true, reasoningEffort: effort, reasoningSummary: "auto", store: false, include: ["reasoning.encrypted_content"] } }
+      providerOptions: { openai: { forceReasoning: true, reasoningEffort: effort, store: false } }
     });
     const text = await result.text;
     if (!text.trim()) throw new EditorAiError(502, "Model nie zwrócił odpowiedzi.");
@@ -149,9 +149,9 @@ async function callModel(system: string, prompt: string, effort: "low" | "medium
   } catch (error) {
     if (error instanceof EditorAiError) throw error;
     const status = (error as { statusCode?: number }).statusCode ?? 500;
-    if (status === 429) throw new EditorAiError(429, "Przekroczono limit zapytań AI. Spróbuj ponownie za kilka minut.");
-    if (status === 402) throw new EditorAiError(402, "Brak środków na wywołania AI w obszarze roboczym (Ustawienia → Plany i kredyty).");
-    if (status === 403) throw new EditorAiError(403, "Wywołania AI są zablokowane — najczęściej osiągnięto miesięczny limit wydatków na AI w obszarze roboczym. Nic nie zapisano.");
+    if (status === 429) throw new EditorAiError(429, "Sprawdź limity i saldo projektu OpenAI API lub spróbuj ponownie później.");
+    if (status === 402) throw new EditorAiError(402, "Sprawdź rozliczenia projektu OpenAI API.");
+    if (status === 403) throw new EditorAiError(403, "Projekt API nie ma dostępu do tego modelu. Sprawdź uprawnienia i weryfikację organizacji.");
     if (status === 401) throw new EditorAiError(401, "Klucz AI jest nieprawidłowy — błąd konfiguracji.");
     throw new EditorAiError(status, "Wywołanie AI nie powiodło się. Spróbuj ponownie później.");
   }
@@ -174,7 +174,7 @@ async function extractWeb(url: string) {
   if (!/^https?:$/.test(target.protocol) || /^(localhost|127\.|10\.|192\.168\.|169\.254\.|0\.)/.test(target.hostname)) return { ok: false as const, error: "Adres nie jest publiczną stroną internetową." };
   const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 15000);
   try {
-    const response = await fetch(target, { signal: controller.signal, redirect: "follow", headers: { "User-Agent": "TNB-EditorialAssistant/1.0 (+podglad dla redakcji)", Accept: "text/html" } });
+    const response = await fetch(target, { signal: controller.signal, redirect: "error", headers: { "User-Agent": "TNB-EditorialAssistant/1.0 (+podglad dla redakcji)", Accept: "text/html" } });
     if ([401,403,402].includes(response.status)) return { ok: false as const, error: "Strona blokuje pobieranie lub wymaga logowania (HTTP " + response.status + "). Wklej fragment lub własne notatki ręcznie." };
     if (!response.ok) return { ok: false as const, error: "Strona zwróciła błąd HTTP " + response.status + "." };
     if (!(response.headers.get("content-type") ?? "").includes("html")) return { ok: false as const, error: "Pod tym adresem nie ma strony HTML z tekstem." };
@@ -230,7 +230,7 @@ async function handle(s: Db, actor: Actor, input: z.infer<typeof RequestSchema>)
       return {
         approved: counts[0].count ?? 0, pending: counts[1].count ?? 0, articles: counts[2].count ?? 0, library: counts[3].count ?? 0,
         fresh: counts[4].count ?? 0, accepted: counts[5].count ?? 0, lastAnalysis: counts[6].data ?? null,
-        aiConfigured: aiConfigured(), model: EDITOR_MODEL, communityEnabled: !!counts[7].data?.community_enabled
+        aiConfigured: aiConfigured(), model: EDITOR_MODEL, imageModel:Deno.env.get("TNB_IMAGE_MODEL")||"gpt-image-2.5-sunburst", communityEnabled: !!counts[7].data?.community_enabled
       };
     }
     case "listSources": {
@@ -290,7 +290,14 @@ async function handle(s: Db, actor: Actor, input: z.infer<typeof RequestSchema>)
     }
     case "testAiConnection": {
       try {
-        const reply = await callModel("Odpowiadasz jednym słowem.", "Odpowiedz: OK", "low");
+        const key=secret("OPENAI_API_KEY");
+        if(!key)throw new Error("Dodaj OPENAI_API_KEY w sekretach Supabase.");
+        for(const name of [EDITOR_MODEL,Deno.env.get("TNB_IMAGE_MODEL")||"gpt-image-2.5-sunburst"]){
+          const res=await fetch(GATEWAY+"/models/"+encodeURIComponent(name),{headers:{Authorization:"Bearer "+key},signal:AbortSignal.timeout(12000)});
+          if(!res.ok)throw new Error(res.status===401?"Klucz OpenAI jest nieprawidłowy.":"Nie można potwierdzić dostępu do modelu "+name+" (HTTP "+res.status+").");
+          await res.body?.cancel();
+        }
+        const reply="Dostęp do obu modeli potwierdzony";
         await logEvent(s, { type: "ai_connection_test", actor: actor.id, result: "ok" });
         return { ok: true as const, reply: reply.slice(0, 40) };
       } catch (error) {
@@ -440,7 +447,21 @@ Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
   if (req.method !== "POST") return json({ message: "Niedozwolona metoda." }, 405);
   try {
-    const parsed = RequestSchema.safeParse(await req.json().catch(() => null));
+    const raw=await req.json().catch(()=>null);
+    if(raw?.action==="editorHealth"){
+      const token=req.headers.get("authorization")?.match(/^Bearer ([^\s,]+)$/i)?.[1];
+      if(!token || token!==(await db().rpc("get_tnb_cron_secret")).data)return json({},401);
+      // Deployment check only. No account data, keys, prompts or generation.
+      if(!aiConfigured())return json({configured:false});
+      const codes=[];
+      for(const model of [EDITOR_MODEL,Deno.env.get("TNB_IMAGE_MODEL")||"gpt-image-2.5-sunburst"]){
+        const res=await fetch(GATEWAY+"/models/"+encodeURIComponent(model),{headers:{Authorization:"Bearer "+secret("OPENAI_API_KEY")},signal:AbortSignal.timeout(9000)});
+        codes.push(res.status);
+        await res.body?.cancel();
+      }
+      return json({configured:true,codes});
+    }
+    const parsed = RequestSchema.safeParse(raw);
     if (!parsed.success) return json({ message: parsed.error.issues[0]?.message ?? "Nieprawidłowe dane." }, 400);
     const s = db(), actor = await requireSuperadmin(s, req);
     try { return json(await handle(s, actor, parsed.data)); }
