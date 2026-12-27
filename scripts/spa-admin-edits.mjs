@@ -163,6 +163,7 @@ try {
     await page.locator("#animacja").waitFor();
     console.log("OK: "+profile+" password sign-in");
     await page.goto(base+"/spotkania?forma=live");
+    await page.getByRole("button",{name:"Tylko niezbędne",exact:true}).click();
     const cards=page.locator("main article");
     await cards.getByText("Piknik rodzinny",{exact:true}).waitFor();
     assert.equal(await cards.count(),1);
