@@ -294,12 +294,41 @@ async function processReminders(s: Db, now = new Date()) {
   return {checked:data?.length??0,sent,skipped};
 }
 
+type DueRoom = { id:string; email:string; access_token:string; starts_at:string; room_notice:string|null; room_attempts:number; due:boolean; direct_link:string|null };
+async function processRooms(s:Db) {
+  const {data,error}=await s.rpc("tnb_due_rooms");
+  if(error) throw new HttpError(500,"Nie udało się sprawdzić wydarzeń.");
+  const origin=(Deno.env.get("PUBLIC_SITE_URL") || "https://tatanabacznosci.pl").replace(/\/+$/, "");
+  let sent=0;
+  for(const row of (data ?? []) as DueRoom[]) {
+    const event=row.room_notice?"meeting_room_changed":"meeting_reminder";
+    const key=[event,row.id,row.room_notice || Date.parse(row.starts_at),row.room_attempts].join("-");
+    const result=await dispatch(s,{event,to:row.email,relatedId:row.id,idempotencyKey:key,
+      vars:{data_spotkania:fmtDate(row.starts_at),godzina_spotkania:fmtHm(row.starts_at),
+        link_do_spotkania:row.direct_link || origin+"/spotkania/zgloszenie/"+row.access_token}});
+    let status:string=result.status;
+    if(status==="duplicate"){
+      const {data:prior}=await s.from("email_notification_log").select("status").eq("idempotency_key",key).maybeSingle();
+      if(!prior || prior.status==="sending" || prior.status==="pending") continue;
+      status=prior.status;
+    }
+    const retry=status==="failed" && row.room_attempts<2;
+    const patch=retry ? {room_attempts:row.room_attempts+1} :
+      {room_attempts:0,room_notice:null,...(row.due?{reminded_start:row.starts_at}:{})};
+    const q=s.from("meeting_registrations").update(patch).eq("id",row.id).eq("status","approved").eq("room_attempts",row.room_attempts);
+    const saved=await (row.room_notice?q.eq("room_notice",row.room_notice):q.is("room_notice",null));
+    if(saved.error) throw new HttpError(500,"Błąd zapisu powiadomienia.");
+    if(status==="sent") sent++;
+  }
+  return {checked:data?.length??0,sent};
+}
+
 async function handle(s: Db, req: Request, raw: unknown) {
   const input = RequestSchema.parse(raw);
   if (input.action === "processReminders") {
     await requireCron(s, req);
     await s.from("consult_guest_limits").delete().lte("expires_at",new Date().toISOString());
-    return await processReminders(s);
+    return {...await processReminders(s),events:await processRooms(s)};
   }
   const actor = ADMIN_ACTIONS.has(input.action) ? await requireAdmin(s, req) : AUTH_ACTIONS.has(input.action) ? await requireUser(s, req) : null;
   switch (input.action) {

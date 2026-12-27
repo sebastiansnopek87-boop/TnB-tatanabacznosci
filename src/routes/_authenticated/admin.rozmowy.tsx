@@ -191,7 +191,7 @@ function Availability({pending,setPending}: {pending:boolean; setPending:(dirty:
           );
         })}
         <p className="max-w-xl text-sm text-muted-foreground">{link.trim() ? "Ten sam adres otrzymają osoby zapisujące się na kolejne rozmowy. Włącz poczekalnię i wpuszczaj każdą osobę osobno." : "Przy pustym polu dodawaj link indywidualnie w szczegółach każdej rezerwacji."} Zmiana nie obejmuje istniejących zapisów.</p>
-        <Label className="grid max-w-md gap-1.5"><span>Domyślny link do spotkania (przypisywany nowym rezerwacjom)</span><Input value={link} placeholder="https://" onChange={(e) => { setPending(true); setLink(e.target.value); }} /></Label>
+        <Label className="grid max-w-md gap-1.5"><span>Domyślny link Zoom dla nowych rozmów 1:1</span><Input value={link} placeholder="https://" onChange={(e) => { setPending(true); setLink(e.target.value); }} /></Label>
         <Button disabled={!pending || save.isPending} onClick={() => save.mutate()}>{save.isPending ? "Zapisywanie…" : "Zapisz dostępność"}</Button>
       </fieldset>
       <section className="space-y-3 border-t border-border/60 pt-6">
