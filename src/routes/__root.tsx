@@ -208,7 +208,7 @@ function NavigationMotion(){
  const pending=useRouterState({select:s=>s.isLoading});
  const route=useRouterState({select:s=>s.resolvedLocation?.pathname});
  useEffect(()=>{
-   if(!route||document.documentElement.dataset.fx==="off"||matchMedia("(prefers-reduced-motion: reduce)").matches)return;
+   if(!route||document.documentElement.dataset["fx"]==="off"||matchMedia("(prefers-reduced-motion: reduce)").matches)return;
    const frame=requestAnimationFrame(()=>{
      document.querySelector("main")?.animate?.([{opacity:0.87},{opacity:1}],{duration:165,easing:"ease-out"});
    });
