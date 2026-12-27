@@ -210,7 +210,9 @@ function Editor({ id, onClose, onSaved }: { id: string | null; onClose: () => vo
         </fieldset>
       ) : (
         <fieldset className="space-y-4 border border-border/60 p-4">
-          <legend className="px-2 text-sm font-medium">Spotkanie LIVE</legend>
+          <legend className="px-2 text-sm font-medium">Wydarzenie stacjonarne</legend>
+          <p className="text-sm text-muted-foreground">Po publikacji wydarzenie trafi do sekcji „Spotkajmy się na żywo”. W tytule wpisz rodzaj wydarzenia, np. „Piknik rodzinny w Rzeszowie”.</p>
+          {sw("featured_home","Wyróżnij na stronie głównej do rozpoczęcia wydarzenia")}
           <div className="grid gap-4 sm:grid-cols-2">
             <Label className="grid gap-1.5"><span>Nazwa miejsca</span><Input value={f.venue_name} maxLength={200} onChange={(e) => set("venue_name", e.target.value)} /></Label>
             <Label className="grid gap-1.5"><span>Miasto / okolica (krótko)</span><Input value={f.location} maxLength={300} onChange={(e) => set("location", e.target.value)} /></Label>
