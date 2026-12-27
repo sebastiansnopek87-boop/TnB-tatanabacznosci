@@ -1,8 +1,10 @@
-import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { useQuery,useMutation,useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Link } from "@tanstack/react-router";
-import { listMyBookings } from "@/lib/api/consult";
+import {toast} from "sonner";
+import { canUserCancel } from "@/lib/consult";
+import { listMyBookings,moveCall,getConsultSlots } from "@/lib/api/consult";
 import { listMyRegistrations } from "@/lib/api/meetings";
 import { warsawYmd,fmtDate,fmtHm } from "@/lib/consult";
 
@@ -11,15 +13,21 @@ const monthOf=(d:Date)=>d.toISOString().slice(0,7);
 export function PersonalCalendar({uid}:{uid:string}) {
   const calls=useQuery({queryKey:["my-consults",uid],queryFn:()=>listMyBookings(),refetchInterval:60000,refetchOnWindowFocus:"always"});
   const events=useQuery({queryKey:["my-meeting-regs",uid],queryFn:()=>listMyRegistrations(),refetchInterval:60000,refetchOnWindowFocus:"always"});
+  const [now,setNow]=useState(Date.now);
+  useEffect(()=>{
+    if(location.hash==="#moj-kalendarz")document.getElementById("moj-kalendarz")?.scrollIntoView();
+    const timer=setInterval(()=>setNow(Date.now()),30000);
+    return ()=>clearInterval(timer);
+  },[]);
   const today=warsawYmd(new Date());
   const [month,setMonth]=useState<string|null>(null);
   const [day,setDay]=useState<string|null>(null);
   const rows=[
     ...(calls.isError?[]:calls.data??[]).filter(b=>b.status==="booked" && Date.parse(b.ends_at)>Date.now()).map(b=>({
-      key:"b"+b.id,start:b.starts_at,title:"Rozmowa 1:1 z Sebastianem",detail:"Zoom · "+b.booking_number,link:b.meeting_link,slug:null,call:true
+      booking:b.id,key:"b"+b.id,start:b.starts_at,title:"Rozmowa 1:1 z Sebastianem",detail:"Zoom · "+b.booking_number,link:b.meeting_link,slug:null,call:true
     })),
     ...(events.isError?[]:events.data??[]).filter(r=>!r.ended && !r.meetingCancelled && (r.status==="approved" || r.status==="pending")).map(r=>({
-      key:"e"+r.id,start:r.starts_at,title:r.title,detail:r.status==="pending"?"Oczekuje na akceptację":r.kind==="live"?r.address || "Spotkanie na żywo":r.joinOpensAt?"Wejście od "+fmtHm(r.joinOpensAt):"Webinar online",
+      booking:null,key:"e"+r.id,start:r.starts_at,title:r.title,detail:r.status==="pending"?"Oczekuje na akceptację":r.kind==="live"?r.address || "Spotkanie na żywo":r.joinOpensAt?"Wejście od "+fmtHm(r.joinOpensAt):"Webinar online",
       link:r.status==="approved"?r.link:null,slug:r.slug,call:false
     }))
   ].sort((a,b)=>Date.parse(a.start)-Date.parse(b.start));
@@ -36,6 +44,10 @@ export function PersonalCalendar({uid}:{uid:string}) {
       <h2 className="font-display text-2xl" id="calendar-title">Mój kalendarz</h2>
       <button className="py-2 text-sm text-gold underline" onClick={()=>{setMonth(null);setDay(null);calls.refetch();events.refetch()}}>Najbliższe terminy</button>
     </div>
+    {next&&<button className="my-2 block w-full rounded-md bg-gold/10 p-3 text-left text-sm" onClick={()=>{setMonth(keyOf(next.start).slice(0,7));setDay(keyOf(next.start))}}>
+      <strong className="text-gold">{countdown(Date.parse(next.start)-now)}</strong> · {next.title}
+      <span className="block">{fmtDate(next.start)} · {fmtHm(next.start)}</span>
+    </button>}
     <p className="mb-4 text-sm text-muted-foreground">Twoje zapisy w TnB · czas polski</p>
     {(calls.isError || events.isError) && <p role="alert">Nie udało się pobrać wszystkich terminów. Wybierz „Najbliższe terminy”, żeby spróbować ponownie.</p>}
     <div className="grid gap-5 md:grid-cols-2 md:gap-8">
@@ -65,8 +77,35 @@ export function PersonalCalendar({uid}:{uid:string}) {
           <h4 className="mt-1 break-words text-lg">{r.title}</h4>
           <p className="mb-2 break-words text-sm text-muted-foreground">{r.detail}</p>
           {r.link?.startsWith("https://")?<a className="inline-block rounded bg-gold px-4 py-2 text-sm font-semibold text-primary-foreground" href={r.link} target="_blank" rel="noopener noreferrer">{r.call?"Dołącz na Zoomie":"Dołącz do wydarzenia"}</a>:r.call?<p className="text-sm">Link pojawi się tutaj, gdy organizator go doda.</p>:r.slug?<Link className="text-gold underline" to="/spotkania/$slug" params={{slug:r.slug}}>Szczegóły wydarzenia</Link>:null}
+          {r.booking&&canUserCancel(r.start)&&<Move key={r.start} id={r.booking} previous={r.start} done={(start)=>{setDay(keyOf(start));setMonth(keyOf(start).slice(0,7));}}/>}
         </article>)}
       </div>
     </div>
   </section>;
+}
+
+function countdown(ms:number){
+ const min=Math.ceil(ms/60000);
+ if(min<=0)return "Spotkanie trwa";
+ return "Za "+[min>=1440?Math.floor(min/1440)+" dni":"",min>=60?Math.floor(min%1440/60)+" godz.":"",min%60?min%60+" min":""].filter(Boolean).join(" ");
+}
+
+function Move({id,previous,done}:{id:string;previous:string;done:(start:string)=>void}){
+ const qc=useQueryClient();
+ const [open,setOpen]=useState(false);
+ const [start,choose]=useState("");
+ const q=useQuery({queryKey:["consult-slots","move"],queryFn:()=>getConsultSlots(),enabled:open,staleTime:0});
+ const move=useMutation({mutationFn:()=>moveCall({id,previous,startsAt:start}),onSuccess:async r=>{
+  toast.success(r.mail?"Zmieniono termin i wysłano potwierdzenie.":"Zmieniono termin. Sprawdź kalendarz TnB, potwierdzenie e-mail nie zostało wysłane.");
+  done(start);
+  for(const name of ["my-consults","consult-slots","alerts"])void qc.invalidateQueries({queryKey:[name]});
+ },onError:()=>{toast.error("Nie udało się przełożyć rozmowy. Sprawdź terminy ponownie.");choose("");void q.refetch();}});
+ return <div className="mt-2 text-sm"><button disabled={move.isPending} className="py-2 text-gold underline" onClick={()=>setOpen(!open)}>{open?"Zamknij":"Przełóż rozmowę"}</button>
+ {open&&<div className="space-y-2"><p>Obecny termin pozostanie zarezerwowany do potwierdzenia zmiany.</p>
+ {q.isPending?<p>Sprawdzam dostępność…</p>:q.isError?<button onClick={()=>q.refetch()}>Spróbuj ponownie</button>:!q.data.length?<p>Brak innych wolnych terminów.</p>:<>
+ <select className="w-full rounded border border-border bg-background p-2" aria-label="Nowy termin" disabled={move.isPending} value={start} onChange={e=>choose(e.target.value)}>
+ <option value="">Wybierz nowy termin</option>
+ {q.data.flatMap(d=>d.slots.map(t=><option key={t} value={t}>{fmtDate(t)} · {fmtHm(t)}</option>))}
+ </select><button disabled={!start||move.isPending} className="rounded bg-gold px-3 py-2 text-primary-foreground disabled:opacity-50" onClick={()=>move.mutate()}>Potwierdź zmianę terminu</button></>}
+ </div>}</div>;
 }

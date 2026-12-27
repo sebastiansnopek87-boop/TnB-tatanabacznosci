@@ -1,3 +1,4 @@
+import {muteDevice} from "@/lib/api/alerts";
 import { Inbox } from "@/components/community/Inbox";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -85,6 +86,7 @@ export function SiteHeader() {
   const imgCls = brand?.header_size ? HEADER_SIZES[brand.header_size] ?? DEFAULT_HEADER : DEFAULT_HEADER;
   async function signOut() {
     setOpen(false);
+    if("serviceWorker" in navigator)await muteDevice().catch(()=>{});
     const { error } = await supabase.auth.signOut();
     if (error) {
       toast.error("Nie udało się wylogować. Spróbuj ponownie.");

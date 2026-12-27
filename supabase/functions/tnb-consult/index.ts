@@ -193,6 +193,8 @@ const optionalText = (limit:number) => z.string().trim().max(limit).default("");
 const dateYmd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const timeHm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d(:00)?$/, "Godzina w formacie GG:MM.");
 const RequestSchema = z.discriminatedUnion("action", [
+  z.object({action:z.literal("moveCall"),data:z.object({id:z.string().uuid(),previous:z.string().datetime({offset:true}),startsAt:z.string().datetime()})}),
+  z.object({action:z.literal("saveZoom"),data:z.object({previous:z.string().max(500),link:z.string().trim().max(500).regex(/^https:\/\/(?:[a-z0-9-]+\.)*zoom\.us\/j\/\d{9,11}\/?(?:\?pwd=[A-Za-z0-9_.~%+-]+)?$/i,"Wklej link uczestnika Zoom z numerem spotkania i opcjonalnym hasłem.")})}),
   z.object({ action: z.literal("processReminders") }),
   z.object({ action: z.literal("getConsultSlots") }),
   z.object({ action: z.literal("createConsultBooking"), data: z.object({
@@ -213,8 +215,8 @@ const RequestSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("adminSaveAvailability"), data: z.object({ intervals: z.array(z.object({ weekday:z.number().int().min(1).max(7), start_time:timeHm, end_time:timeHm, active:z.boolean() })).max(70), defaultLink:z.string().trim().max(500).refine(v=>v==="" || /^https:\/\/\S+$/.test(v),"Link musi zaczynać się od https://") }) }),
   z.object({ action: z.literal("adminBlockDate"), data: z.object({ day: dateYmd, reason:z.string().trim().max(200).default(""), remove:z.boolean().default(false) }) })
 ]);
-const ADMIN_ACTIONS = new Set(["adminListBookings","adminGetBooking","adminUpdateBooking","adminGetAvailability","adminSaveAvailability","adminBlockDate"]);
-const AUTH_ACTIONS = new Set(["listMyBookings","cancelMyBooking"]);
+const ADMIN_ACTIONS = new Set(["saveZoom","adminListBookings","adminGetBooking","adminUpdateBooking","adminGetAvailability","adminSaveAvailability","adminBlockDate"]);
+const AUTH_ACTIONS = new Set(["moveCall","listMyBookings","cancelMyBooking"]);
 
 async function requireCron(s: Db, req: Request) {
   const token = (req.headers.get("authorization") ?? "").match(/^Bearer ([^\s,]+)$/)?.[1] ?? "";
@@ -332,6 +334,30 @@ async function handle(s: Db, req: Request, raw: unknown) {
   }
   const actor = ADMIN_ACTIONS.has(input.action) ? await requireAdmin(s, req) : AUTH_ACTIONS.has(input.action) ? await requireUser(s, req) : null;
   switch (input.action) {
+    case "saveZoom": {
+      const {link,previous}=input.data;
+      const change=s.from("consult_settings").update({default_meeting_link:link,updated_at:new Date().toISOString()}).eq("id",1);
+      const {data,error}=await (previous?change.eq("default_meeting_link",previous):change.is("default_meeting_link",null)).select("id").maybeSingle();
+      if(error||!data)throw new HttpError(409,"Odśwież ustawienia i sprawdź obecny link.");
+      await logAdminEvent(s,{type:"availability_saved",actor:actor!.id,objectKind:"availability",detail:"Wspólny pokój Zoom"});
+      return {ok:true};
+    }
+    case "moveCall": {
+      const {id,previous,startsAt}=input.data;
+      const start=new Date(startsAt);
+      if(!canUserCancel(previous)||!(await computeSlots(s)).some(d=>d.slots.includes(start.toISOString())))
+        throw new HttpError(409,"Zmiana jest możliwa do dwóch godzin przed rozmową na dostępny termin.");
+      const {data:b,error}=await s.from("consult_bookings").update({starts_at:start.toISOString(),ends_at:new Date(+start+SLOT_MINUTES*60000).toISOString(),
+        reminder_status:"pending",reminder_attempts:0,reminder_at:null,reminder_error:null})
+        .eq("user_id",actor!.id).eq("id",id).eq("status","booked").eq("starts_at",previous)
+        .select("id, booking_number, first_name, email, starts_at, meeting_link, access_token, user_id").maybeSingle();
+      if(error||!b)throw new HttpError(409,"Nie udało się zmienić terminu. Odśwież kalendarz.");
+      await logEvent(s,id,"rescheduled","Zmiana terminu z "+fmtDate(previous)+" "+fmtHm(previous),actor!.id);
+      const revision=crypto.randomUUID();
+      const confirmation=await sendBookingMail(s,"confirmation",b,"move-"+revision);
+      await sendBookingMail(s,"admin_new",b,"move-admin-"+revision);
+      return {ok:true,mail:confirmation.ok};
+    }
     case "getConsultSlots": return await computeSlots(s);
     case "createConsultBooking": {
       const d = input.data;
@@ -417,19 +443,7 @@ async function handle(s: Db, req: Request, raw: unknown) {
       const d=input.data, now=new Date().toISOString(), cols="id, booking_number, first_name, email, starts_at, meeting_link, access_token, user_id, status, ends_at, updated_at, reminder_status";
       const {data:cur}=await s.from("consult_bookings").select(cols).eq("id",d.id).maybeSingle();
       if(!cur) throw new HttpError(404,"Nie znaleziono rezerwacji.");
-      if(d.action==="set_link") {
-        if(cur.status!=="booked" || Date.parse(cur.ends_at)<=Date.now()) throw new HttpError(409,"Spotkanie nie jest aktywne.");
-        const next=d.link || null;
-        if(next===cur.meeting_link) return {ok:true,delivery:"unchanged"};
-        const notify=!!cur.email && (!!cur.meeting_link || cur.reminder_status!=="pending" || Date.parse(cur.starts_at)<=Date.now()+3600000);
-        const {data:saved,error}=await s.from("consult_bookings").update({
-          meeting_link:next,link_notice:notify?crypto.randomUUID():null,link_attempts:0
-        }).eq("id",d.id).eq("status","booked").eq("updated_at",cur.updated_at).select("id").maybeSingle();
-        if(error || !saved) throw new HttpError(409,"Odśwież rezerwację przed ponownym zapisem.");
-        await logEvent(s,d.id,"link_changed",next?"Zapisano link Zoom":"Usunięto link",actor!.id);
-        await logAdminEvent(s,{type:"booking_link_changed",actor:actor!.id,objectKind:"booking",objectId:d.id,detail:cur.booking_number});
-        return {ok:true,delivery:notify?"queued":cur.email?"hour":"no_email"};
-      }
+      if(d.action==="set_link")throw new HttpError(409,"Zmień wspólny adres w ustawieniach Zoom.");
       if(cur.status!=="booked") throw new HttpError(409,"Ta rezerwacja ma już status końcowy.");
       const status=d.action==="cancel"?"cancelled_admin":d.action;
       const patch: { status: string; status_changed_by: string; status_changed_at: string; cancelled_at?: string; cancelled_by?: string; cancel_reason?: string; reminder_status?: string }={status,status_changed_by:actor!.id,status_changed_at:now};
@@ -456,9 +470,7 @@ async function handle(s: Db, req: Request, raw: unknown) {
       const del=await s.from("consult_availability").delete().not("id","is",null);
       if(del.error) throw new HttpError(500,"Nie udało się zapisać dostępności.");
       if(norm.length){const ins=await s.from("consult_availability").insert(norm);if(ins.error)throw new HttpError(500,"Nie udało się zapisać dostępności.");}
-      const up=await s.from("consult_settings").update({default_meeting_link:d.defaultLink || null,updated_at:new Date().toISOString()}).eq("id",1);
-      await logAdminEvent(s,{type:"availability_saved",actor:actor!.id,objectKind:"availability",result:up.error?"failed":"ok"});
-      if(up.error)throw new HttpError(500,"Nie udało się zapisać linku.");
+      await logAdminEvent(s,{type:"availability_saved",actor:actor!.id,objectKind:"availability",result:"ok"});
       return {ok:true};
     }
     case "adminBlockDate": {

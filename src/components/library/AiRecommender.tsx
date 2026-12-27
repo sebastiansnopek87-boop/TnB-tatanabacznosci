@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { Sparkles } from "lucide-react";
 import { recommendLibrary } from "@/lib/api/recommend";
-type Recommendation = { slug: string; title: string; reason: string };
+type Recommendation = { article?: boolean; slug: string; title: string; reason: string };
 
 export function AiRecommender() {
   const run = recommendLibrary;
@@ -29,7 +29,7 @@ export function AiRecommender() {
       <h2 id="ai-rec" className="flex items-center gap-2 font-display text-xl font-semibold uppercase tracking-[0.04em] text-foreground">
         <Sparkles className="h-4 w-4 text-gold" /> Czego potrzebujesz?
       </h2>
-      <p className="mt-2 text-sm text-foreground/70">Opisz swoją sytuację własnymi słowami — AI wskaże pasujące materiały z Biblioteki.</p>
+      <p className="mt-2 text-sm text-foreground/70">Opisz własnymi słowami, co Cię zajmuje. Pomocnik dobierze materiały z Biblioteki i artykuły TnB.</p>
       <form onSubmit={submit} className="mt-4 space-y-3">
         <label className="sr-only" htmlFor="ai-need">Opis potrzeby</label>
         <textarea id="ai-need" value={need} onChange={(e) => setNeed(e.target.value)} maxLength={600} rows={3}
@@ -47,8 +47,9 @@ export function AiRecommender() {
         ? <p className="mt-5 text-sm text-foreground/70">Nie znalazłem materiału, który dobrze pasuje. Spróbuj opisać potrzebę inaczej albo przejrzyj listę poniżej.</p>
         : <ol className="mt-5 space-y-3">
             {items.map((it) => (
-              <li key={it.slug} className="border border-border/60 bg-background/40 p-4">
-                <Link to="/biblioteka/$slug" params={{ slug: it.slug }} className="font-medium text-gold hover:underline">{it.title}</Link>
+              <li key={String(it.article)+it.slug} className="border border-border/60 bg-background/40 p-4">
+                <p className="mb-1 text-xs uppercase text-foreground/70">{it.article?"Artykuł TnB":"Biblioteka"}</p>
+                <Link to={it.article?"/artykuly/$slug":"/biblioteka/$slug"} params={{ slug: it.slug }} className="font-medium text-gold hover:underline">{it.title}</Link>
                 {it.reason && <p className="mt-1 text-sm text-foreground/75">{it.reason}</p>}
               </li>
             ))}

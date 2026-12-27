@@ -1,3 +1,4 @@
+import {Reminders} from "@/components/community/Reminders";
 import { PersonalCalendar } from "@/components/consult/PersonalCalendar";
 import { commentAccess } from "@/lib/api/article-comment-access";
 import { createFileRoute, Link } from '@tanstack/react-router';
@@ -45,7 +46,7 @@ function MojeTnb() {
       <QuickAction icon={<MessageCircle />} title="Umów rozmowę" description="Spotkajmy się 1:1" to="/spotkania/rozmowa-1-1" />
       <QuickAction icon={<CalendarDays />} title="Mój kalendarz" description="Rozmowy i wydarzenia" onClick={() => jump('moj-kalendarz')} />
     </nav>
-    {user && <PersonalCalendar key={user.id} uid={user.id}/>}
+    {user && <><PersonalCalendar key={user.id} uid={user.id}/><Reminders uid={user.id}/></>}
     <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-b border-border/60 pb-4"><h2 className="font-display text-2xl">Moja przestrzeń</h2><Button variant="ghost" className="h-auto px-0 py-1 text-xs text-gold" onClick={() => jump('zapisane-artykuly')}>Zapisane artykuły<ArrowUpRight className="size-3" /></Button></div>
     {user ? <div className="grid min-w-0 gap-x-10 lg:grid-cols-2">
       <Space id="moje-spotkania" title="Najbliższe spotkania"><MyEvents uid={user.id} /></Space>

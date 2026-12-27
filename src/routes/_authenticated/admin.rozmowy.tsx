@@ -1,3 +1,4 @@
+import { saveZoom } from "@/lib/api/consult";
 import { usePendingEdits } from "@/components/admin/usePendingEdits";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -24,7 +25,8 @@ function AdminConsults() {
   return (
     <div className="max-w-5xl">
       <h1 className="font-display text-3xl font-semibold uppercase">Rozmowy 1:1</h1>
-      <div className="mt-4 flex gap-2">
+      <RoomSettings/>
+      <div className="mt-4 flex flex-wrap gap-2">
         <Button variant={tab === "bookings" ? "default" : "outline"} onClick={() => { if (!pending || confirm("Opuścić niezapisany grafik rozmów?")) { setPending(false); setTab("bookings"); } }}>Rezerwacje</Button>
         <Button variant={tab === "availability" ? "default" : "outline"} onClick={() => setTab("availability")}>Dostępność rozmów 1:1</Button>
       </div>
@@ -121,9 +123,8 @@ function Details({ id, onClose }: { id: string; onClose: () => void }) {
         {b.cancel_reason && <div className="sm:col-span-2">{row("Powód anulowania", `${b.cancel_reason} (${fmtDT(b.cancelled_at)})`)}</div>}
       </dl>
       <div className="space-y-2">
-        <Label htmlFor="personal-meeting">Link Zoom dla uczestnika</Label>
-        <p className="text-sm text-muted-foreground">Wklej link Zoom z zaproszenia dla uczestnika. Zmiana adresu uruchamia powiadomienie e-mail. Po zapisaniu przycisk dołączenia pojawi się na prywatnej stronie rezerwacji. Nie wklejaj linku organizatora.</p>
-        <div className="flex flex-wrap gap-2"><Input id="personal-meeting" className="max-w-md" value={link} placeholder="https://" disabled={upd.isPending} onChange={(e) => { setEdited(true); setLink(e.target.value); }} /><Button variant="outline" disabled={upd.isPending} onClick={() => upd.mutate("set_link")}>Zapisz link</Button></div>
+        <p>Wspólny pokój Zoom</p>
+        <p className="break-all text-sm text-muted-foreground">{link}</p>
       </div>
       {b.status === "booked" && (
         <div className="space-y-2 border-t border-border/60 pt-5">
@@ -190,8 +191,6 @@ function Availability({pending,setPending}: {pending:boolean; setPending:(dirty:
             </div>
           );
         })}
-        <p className="max-w-xl text-sm text-muted-foreground">{link.trim() ? "Ten sam adres otrzymają osoby zapisujące się na kolejne rozmowy. Włącz poczekalnię i wpuszczaj każdą osobę osobno." : "Przy pustym polu dodawaj link indywidualnie w szczegółach każdej rezerwacji."} Zmiana nie obejmuje istniejących zapisów.</p>
-        <Label className="grid max-w-md gap-1.5"><span>Domyślny link Zoom dla nowych rozmów 1:1</span><Input value={link} placeholder="https://" onChange={(e) => { setPending(true); setLink(e.target.value); }} /></Label>
         <Button disabled={!pending || save.isPending} onClick={() => save.mutate()}>{save.isPending ? "Zapisywanie…" : "Zapisz dostępność"}</Button>
       </fieldset>
       <section className="space-y-3 border-t border-border/60 pt-6">
@@ -214,4 +213,27 @@ function Availability({pending,setPending}: {pending:boolean; setPending:(dirty:
       </section>
     </div>
   );
+}
+
+function RoomSettings(){
+ const qc=useQueryClient();
+ const q=useQuery({queryKey:["admin-consult-availability"],queryFn:()=>adminGetAvailability()});
+ const [draft,setDraft]=useState<{previous:string;link:string}|null>(null);
+ usePendingEdits(!!draft,"Wspólny link Zoom");
+ const save=useMutation({mutationFn:saveZoom,onSuccess:()=>{
+   setDraft(null);
+   for(const name of ["admin-consult-availability","admin-consults","admin-consult","my-consults","my-meeting-regs"])void qc.invalidateQueries({queryKey:[name]});
+   toast.success("Zapisano wspólny link. Powiadomienia po zmianie adresu są wysyłane automatycznie.");
+ },onError:e=>toast.error(errMsg(e))});
+ const current=q.data?.defaultLink??"";
+ return <details className="my-4 rounded-lg border border-gold/40 p-4">
+  <summary className="cursor-pointer text-gold">Wspólny link Zoom · rozmowy i wydarzenia online</summary>
+  <p className="my-3 text-sm">Zmiana obejmie także trwające i przyszłe rezerwacje. Uczestnicy otrzymają informację w Moje TnB oraz e-mailem, jeśli podali adres. W Zoomie włącz poczekalnię i wpuszczaj tylko osoby z danego terminu.</p>
+  {q.isError?<Button onClick={()=>q.refetch()}>Spróbuj ponownie</Button>:<fieldset disabled={!q.data||save.isPending} className="min-w-0 space-y-3">
+    <Label htmlFor="room-url">Adres uczestnika z zaproszenia Zoom</Label>
+    <Input id="room-url" type="url" maxLength={500} value={draft?.link??current} onChange={e=>setDraft({link:e.target.value,previous:draft?.previous??current})}/>
+    <Button disabled={!draft?.link.trim()||draft.link.trim()===current} onClick={()=>{if(draft&&confirm("Zmienić link dla wszystkich aktywnych spotkań i powiadomić uczestników?"))save.mutate(draft)}}>Zapisz link Zoom</Button>
+    {draft&&<Button variant="outline" onClick={()=>setDraft(null)}>Cofnij</Button>}
+  </fieldset>}
+ </details>
 }
