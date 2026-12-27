@@ -121,8 +121,9 @@ function Details({ id, onClose }: { id: string; onClose: () => void }) {
         {b.cancel_reason && <div className="sm:col-span-2">{row("Powód anulowania", `${b.cancel_reason} (${fmtDT(b.cancelled_at)})`)}</div>}
       </dl>
       <div className="space-y-2">
-        <Label>Link do spotkania</Label>
-        <div className="flex flex-wrap gap-2"><Input className="max-w-md" value={link} placeholder="https://" disabled={upd.isPending} onChange={(e) => { setEdited(true); setLink(e.target.value); }} /><Button variant="outline" disabled={upd.isPending} onClick={() => upd.mutate("set_link")}>Zapisz link</Button></div>
+        <Label htmlFor="personal-meeting">Link do spotkania</Label>
+        <p className="text-sm text-muted-foreground">Wklej adres HTTPS dla uczestnika. Po zapisaniu przycisk dołączenia pojawi się na prywatnej stronie rezerwacji. Nie wklejaj linku organizatora.</p>
+        <div className="flex flex-wrap gap-2"><Input id="personal-meeting" className="max-w-md" value={link} placeholder="https://" disabled={upd.isPending} onChange={(e) => { setEdited(true); setLink(e.target.value); }} /><Button variant="outline" disabled={upd.isPending} onClick={() => upd.mutate("set_link")}>Zapisz link</Button></div>
       </div>
       {b.status === "booked" && (
         <div className="space-y-2 border-t border-border/60 pt-5">
@@ -189,6 +190,7 @@ function Availability({pending,setPending}: {pending:boolean; setPending:(dirty:
             </div>
           );
         })}
+        <p className="max-w-xl text-sm text-muted-foreground">{link.trim() ? "Ten sam adres otrzymają osoby zapisujące się na kolejne rozmowy. Włącz poczekalnię i wpuszczaj każdą osobę osobno." : "Przy pustym polu dodawaj link indywidualnie w szczegółach każdej rezerwacji."} Zmiana nie obejmuje istniejących zapisów.</p>
         <Label className="grid max-w-md gap-1.5"><span>Domyślny link do spotkania (przypisywany nowym rezerwacjom)</span><Input value={link} placeholder="https://" onChange={(e) => { setPending(true); setLink(e.target.value); }} /></Label>
         <Button disabled={!pending || save.isPending} onClick={() => save.mutate()}>{save.isPending ? "Zapisywanie…" : "Zapisz dostępność"}</Button>
       </fieldset>
