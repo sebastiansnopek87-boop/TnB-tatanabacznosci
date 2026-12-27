@@ -10,6 +10,7 @@ import { createPortal } from "react-dom";
 import { Toaster } from "../components/ui/sonner";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { supabase } from "@/integrations/supabase/client";
+import { LoadingMark } from "@/components/tnb/LoadingMark";
 import { MaintenanceGate } from "@/components/tnb/MaintenanceGate";
 import { VisualEffects } from "@/components/tnb/VisualEffects";
 import { ModuleGate } from "@/components/tnb/ModuleGate";
@@ -23,6 +24,12 @@ import { brandSrc, useBrand } from "@/hooks/use-brand-settings";
 // against the active platform_settings.brand_settings references.
 function BrandHead() {
   const brand = useBrand();
+  useEffect(()=>{
+    if(!brand)return;
+    const link=document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+    const href=brandSrc(brand.favicon||brand.logo)||"data:,";
+    if(link&&link.getAttribute("href")!==href)link.href=href;
+  },[brand]);
   const path = useRouterState({ select: (s) => s.location.pathname });
   useEffect(() => {
     if (!brand) return;
@@ -41,9 +48,6 @@ function BrandHead() {
         else element.setAttribute(attr, prior);
       });
     }
-    if (brand.favicon) apply('link[rel="icon"]', () => {
-      const icon = document.createElement("link"); icon.rel = "icon"; return icon;
-    }, "href", src(brand.favicon));
     if (brand.og_image) {
       const abs = new URL(src(brand.og_image), window.location.origin).href;
       for (const [attribute, key] of [["property","og:image"],["name","twitter:image"]] as const) {
@@ -180,6 +184,7 @@ function RootComponent() {
     <QueryClientProvider client={queryClient}>
       {createPortal(<HeadContent />, document.head)}
       <BrandHead />
+      <NavigationMotion />
       <VisualEffects />
       <ViewportSupportNotice />
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
@@ -197,4 +202,17 @@ function PersistentAudioShell({ account, path, children }: { account: string; pa
   const { visiblePath } = useModuleVisibility();
   const scope = path.startsWith("/admin") ? "admin" : visiblePath("/podcast") ? "public" : "hidden";
   return <PodcastPlaybackProvider key={account + ":" + scope} account={account}>{children}</PodcastPlaybackProvider>;
+}
+
+function NavigationMotion(){
+ const pending=useRouterState({select:s=>s.isLoading});
+ const route=useRouterState({select:s=>s.resolvedLocation?.pathname});
+ useEffect(()=>{
+   if(!route||document.documentElement.dataset.fx==="off"||matchMedia("(prefers-reduced-motion: reduce)").matches)return;
+   const frame=requestAnimationFrame(()=>{
+     document.querySelector("main")?.animate?.([{opacity:0.87},{opacity:1}],{duration:165,easing:"ease-out"});
+   });
+   return ()=>cancelAnimationFrame(frame);
+ },[route]);
+ return pending?<LoadingMark floating/>:null;
 }

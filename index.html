@@ -8,10 +8,17 @@
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
     <title>Tata Na Baczności</title>
-    <link rel="icon" type="image/png" href="/favicon.png" />
+    <link rel="icon" href="data:," />
+    <style>
+      #tnb-boot{display:grid;place-items:center;min-height:100svh;background:#100e0b;color:#dfb774;font:600 24px Georgia,serif}
+      #tnb-boot span{display:grid;place-items:center;position:relative;width:90px;height:90px;opacity:0;animation:boot-in .22s .22s forwards}
+      #tnb-boot span:after{content:"";position:absolute;inset:0;border:2px solid #e1be7a30;border-top-color:currentColor;border-radius:50%;animation:boot-spin 1.1s linear infinite}
+      @keyframes boot-in{to{opacity:1}}@keyframes boot-spin{to{transform:rotate(1turn)}}
+      @media(prefers-reduced-motion:reduce){#tnb-boot span,#tnb-boot span:after{animation:none;opacity:1}}
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><div id="tnb-boot" role="status" aria-label="Wczytywanie TnB"><span>TnB</span></div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

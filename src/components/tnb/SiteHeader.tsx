@@ -1,3 +1,4 @@
+import { usePlatformSettings } from "@/hooks/use-platform-settings";
 import {muteDevice} from "@/lib/api/alerts";
 import { Inbox } from "@/components/community/Inbox";
 import { useEffect, useRef, useState } from "react";
@@ -38,6 +39,7 @@ const NAV = [
 export function SiteHeader() {
   const { visiblePath } = useModuleVisibility();
   const brand = useBrand();
+  const ready = !!usePlatformSettings().data;
   const slogan = getBrandSlogan(brand);
   const [open, setOpen] = useState(false);
   const slug=studioSlug("menu");
@@ -82,7 +84,7 @@ export function SiteHeader() {
   const auth = useAuth();
   const qc = useQueryClient();
   const navigate = useNavigate();
-  const imgSrc = (brand?.header_image && brandSrc(brand.header_image)) || (brand?.logo && brandSrc(brand.logo)) || logo;
+  const imgSrc = (brand?.header_image && brandSrc(brand.header_image)) || (brand?.logo && brandSrc(brand.logo)) || (ready?logo:undefined);
   const imgCls = brand?.header_size ? HEADER_SIZES[brand.header_size] ?? DEFAULT_HEADER : DEFAULT_HEADER;
   async function signOut() {
     setOpen(false);

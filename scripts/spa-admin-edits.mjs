@@ -110,6 +110,25 @@ try {
   });
   await Promise.all([page.waitForResponse(r => r.url().includes("/platform_settings")),page.goto(base+"/auth")]);
   assert.ok(project);
+  const mark=page.locator('img[alt="Tata Na Baczności"]').first();
+  await mark.waitFor();
+  await page.waitForFunction(()=>document.querySelector('img[alt="Tata Na Baczności"]')?.getAttribute("src")?.includes("main.png"));
+  assert.ok((await mark.boundingBox()).width>=160);
+  settings.maintenance_enabled=true;
+  await page.goto(base+"/");
+  const story=page.locator(".launch-story");
+  await story.waitFor();
+  for(const [width,height] of [[1440,900],[820,1180],[390,844],[320,700]]){
+    await page.setViewportSize({width,height});
+    assert.ok(await page.locator(".launch-grid").evaluate(el=>el.scrollWidth<=el.clientWidth+1),"launch width "+width);
+    assert.ok((await story.locator("img").boundingBox()).width>=120);
+  }
+  await story.getByRole("button",{name:"Ojcostwo"}).click();
+  await story.getByText(/Tato, masz chwilę/).waitFor();
+  assert.equal(await page.locator("#premiera form").count(),1);
+  settings.maintenance_enabled=false;
+  await page.setViewportSize({width:1280,height:800});
+  console.log("OK: login logo, launch preview and waitlist at four viewport sizes");
   const cta = page.locator("section").filter({hasText:"Twój pierwszy krok"}).last();
   const signup = cta.getByRole("link",{name:/załóż konto/i});
   await page.goto(base+"/o-tnb");

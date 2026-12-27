@@ -66,9 +66,9 @@ function PrelaunchSubscribers() {
   }
   return <section className="mt-6 border border-border p-4">
     <h2 className="font-display text-xl font-semibold">Lista oczekujących na premierę</h2>
-    <p className="mt-2 text-sm text-muted-foreground">Odrębne zgody na jednorazową wiadomość o otwarciu, niezależne od newslettera. Wysyłka rozpocznie się wyłącznie po świadomym uruchomieniu oficjalnej premiery z tego panelu. Zwykła zmiana trybu konserwacji nie wysyła wiadomości.</p>
+    <p className="mt-2 text-sm text-muted-foreground">Wiadomość otrzymają osoby, które potwierdziły zapis i nie wycofały zgody. Newsletter ma osobną listę. Wysyłka rozpocznie się wyłącznie po świadomym uruchomieniu oficjalnej premiery z tego panelu. Zwykła zmiana trybu konserwacji nie wysyła wiadomości.</p>
     <div className="mt-4 border border-border p-3 space-y-2">
-      {release.isPending?<p>Sprawdzanie statusu premiery…</p>:release.isError?<p role="alert">Nie udało się sprawdzić statusu premiery.</p>:release.data?<p role="status">Oficjalna premiera: {fmtDate(release.data)}. Kolejka powiadomień jest uruchomiona.</p>:<><p>Oficjalna premiera jeszcze nie została uruchomiona.</p><Button type="button" disabled={publishing} onClick={publish}>{publishing?"Uruchamianie…":"Uruchom premierę i powiadom zapisanych"}</Button></>}
+      {release.isPending?<p>Sprawdzanie statusu premiery…</p>:release.isError?<p role="alert">Nie udało się sprawdzić statusu premiery.</p>:release.data?<p role="status">Oficjalna premiera: {fmtDate(release.data)}. Kolejka powiadomień jest uruchomiona.</p>:<><p>Oficjalna premiera jeszcze nie została uruchomiona.</p><Button type="button" disabled={publishing||!query.data||query.isError} onClick={publish}>{publishing?"Uruchamianie…":"Uruchom premierę i powiadom zapisanych"}</Button></>}
       {publishError&&<p role="alert" className="text-destructive">{publishError}</p>}
     </div>
     <div className="mt-3 flex flex-wrap items-center gap-3"><span>Zapisy: {query.data?.count??"—"}</span><Button variant="outline" type="button" onClick={()=>query.refetch()} disabled={query.isFetching}>Odśwież</Button><Button type="button" onClick={download} disabled={!query.data?.rows.length}>Eksportuj widoczne CSV</Button></div>
@@ -82,7 +82,7 @@ function PrelaunchSubscribers() {
   </section>;
 }
 function Subscribers() {
-  const [showWaitlist,setShowWaitlist]=useState(false);
+  const [showWaitlist,setShowWaitlist]=useState(true);
   const list = listSubscribers;
   const [draft, setDraft] = useState<Filters>({ status: "all", source: "all", q: "", from: "", to: "" });
   const [f, setF] = useState<Filters>(draft);

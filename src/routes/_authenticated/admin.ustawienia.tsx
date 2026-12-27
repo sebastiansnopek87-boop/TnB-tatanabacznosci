@@ -62,7 +62,7 @@ function PrelaunchSettings({ initialEnabled, initialMessage, name }: { initialEn
       return;
     }
     if (enabled && !initialEnabled && !window.confirm("Włączyć stronę przedpremierową? Goście zobaczą zapowiedź zamiast platformy. Administratorzy zachowają dostęp do pełnej strony.")) return;
-    if (!enabled && initialEnabled && !window.confirm("Otworzyć platformę dla wszystkich odwiedzających? Strona przedpremierowa zniknie.")) return;
+    if (!enabled && initialEnabled && !window.confirm("Otworzyć platformę bez wysyłania powiadomień? Aby powiadomić zapisanych, wybierz premierę w panelu subskrybentów.")) return;
     setBusy(true);
     try {
       await setPrelaunchSettings({ data: { enabled, message } });
@@ -172,6 +172,7 @@ function PlatformSettings() {
       <p className="text-sm text-muted-foreground">Każda sekcja ma własny zapis. Teksty, zdjęcia i wygląd podstron zmienisz w <Link className="text-gold underline" to="/admin/strony">edytorze stron</Link>.</p>
       <BrandSettings canEdit={!ro} />
 
+      <a className="block rounded border border-gold/40 p-4 text-gold underline" href="/admin/subskrybenci">Lista premierowa i uruchomienie strony z powiadomieniem zapisanych</a>
       <div id="premiera"><PrelaunchSettings name={data.settings.platform_name} initialEnabled={data.settings.maintenance_enabled} initialMessage={data.settings.maintenance_message} /></div>
 
       <div id="moduly"><ModuleVisibilitySettings value={data.settings.module_visibility} canEdit={!ro} /></div>
