@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useAuth } from "@/hooks/use-auth";
 import { usePlatformSettings } from "@/hooks/use-platform-settings";
@@ -87,7 +88,7 @@ export function IntroPlayer({config:c,src,close,automatic=false}:{automatic?:boo
     }
     return ()=>{live=false; clearTimeout(timer); el.close?.();};
   },[seconds,film]);
-  return <dialog ref={dialog} className="tnb-intro" data-still={reduced} aria-label="Powitanie TnB" onCancel={()=>close()}
+  return createPortal(<dialog data-film={film} ref={dialog} className="tnb-intro" data-still={reduced} aria-label="Powitanie TnB" onCancel={()=>close()}
     style={{"--time":seconds+"s","--light":c.light/100,"--size":c.size/100} as CSSProperties}>
     {film ? <video ref={video} muted playsInline src={src || introUrl(c.revision)}
       style={{width:"100%",height:"100%",objectFit:c.fit}} onEnded={()=>close()} onError={()=>done.current(true)}/> :
@@ -104,5 +105,5 @@ export function IntroPlayer({config:c,src,close,automatic=false}:{automatic?:boo
       <div className="ti-flare"/>
     </div>}
     <button type="button" onClick={()=>close()}>Pomiń</button>
-  </dialog>;
+  </dialog>,document.body);
 }

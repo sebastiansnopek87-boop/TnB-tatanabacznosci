@@ -25,3 +25,5 @@
 - Cinematic home blocks are draft-only until explicit CMS publication; why: preserve public home. See src/lib/AGENTS.md.
 - Admin UI uses .admin-panel tokens; preserve routes/auth/queries to isolate styling.
 - UI imports backend operations only via src/lib/api/* (never *.functions directly); why: SPA migration swaps the implementation in one place.
+
+- UI changes must support iOS, Android, Windows and macOS. Check responsive layouts, touch and keyboard use, WebKit and Chromium, and reduced motion. Report device emulation separately from physical device testing.

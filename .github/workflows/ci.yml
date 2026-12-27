@@ -267,8 +267,10 @@ jobs:
             echo "::error::Vite preview did not start for browser smoke tests."
             exit 1
           fi
-          "$PLAYWRIGHT_DIR/node_modules/.bin/playwright" install webkit
-          TNB_WEBKIT=1 PLAYWRIGHT_MODULE="$PLAYWRIGHT_DIR/node_modules/playwright/index.mjs" node scripts/spa-admin-edits.mjs
+          "$PLAYWRIGHT_DIR/node_modules/.bin/playwright" install --with-deps webkit
+          for PROFILE in "iPhone 13" "Desktop Safari" "Pixel 5" "Desktop Edge"; do
+            TNB_PROFILE="$PROFILE" PLAYWRIGHT_MODULE="$PLAYWRIGHT_DIR/node_modules/playwright/index.mjs" node scripts/spa-admin-edits.mjs
+          done
           PLAYWRIGHT_MODULE="$PLAYWRIGHT_DIR/node_modules/playwright/index.mjs" node scripts/spa-browser-smoke.mjs
           PLAYWRIGHT_MODULE="$PLAYWRIGHT_DIR/node_modules/playwright/index.mjs" node scripts/spa-navigation-stress.mjs
 
