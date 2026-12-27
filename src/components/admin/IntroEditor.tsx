@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { usePendingEdits } from "./usePendingEdits";
@@ -18,7 +18,6 @@ export function IntroEditor({canEdit}:{canEdit:boolean}) {
   const [preview,setPreview] = useState<string|null>(null);
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState("");
-  const input = useRef<HTMLInputElement>(null);
   usePendingEdits(!!draft || busy,"Animacja wejścia");
   useEffect(()=>()=>{ if (preview?.startsWith("blob:")) URL.revokeObjectURL(preview); },[preview]);
   function patch(changes:Partial<EntryIntro>) {
@@ -78,8 +77,8 @@ export function IntroEditor({canEdit}:{canEdit:boolean}) {
         <label>Rozmiar logo · {c.size}%<input type="range" min="60" max="120" value={c.size} onChange={e=>patch({size:+e.target.value})}/></label>
         <label>Siła światła · {c.light}%<input type="range" min="0" max="100" value={c.light} onChange={e=>patch({light:+e.target.value})}/></label>
       </> : <>
-        <label className="min-w-0 break-all">Film MP4 · do 20 MB i 15 s, bez dźwięku
-          <input ref={input} type="file" accept="video/mp4,.mp4" onChange={e=>{const f=e.target.files?.[0];e.target.value="";if(f)void pick(f);}}/>
+        <label className="min-w-0 break-all">Film MP4 · do 20 MB i 15 s, bez dźwięku. Użyj materiału do publicznego wyświetlania.
+          <input type="file" accept="video/mp4,.mp4" onChange={e=>{const f=e.target.files?.[0];e.target.value="";if(f)void pick(f);}}/>
           <small>{file?.name || (c.clip?"Zapisany film jest dostępny w podglądzie.":"Wybierz plik z urządzenia.")}</small></label>
         <label>Dopasowanie filmu<select value={c.fit} onChange={e=>patch({fit:e.target.value as EntryIntro["fit"]})}>
           <option value="contain">Pokaż cały film</option><option value="cover">Wypełnij ekran z przycięciem</option>
