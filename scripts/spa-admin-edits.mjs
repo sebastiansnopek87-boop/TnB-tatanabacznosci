@@ -118,11 +118,10 @@ try {
       default: return reply({});
     }
   });
-  await Promise.all([page.waitForResponse(r => r.url().includes("/platform_settings")),page.goto(base+"/auth")]);
-  assert.ok(project);
   if (!profile) await page.setViewportSize({width:390,height:844});
   settings.entry_intro={mode:"both",seconds:4,kind:"logo"};
-  await page.reload();
+  await Promise.all([page.waitForResponse(r => r.url().includes("/platform_settings")),page.goto(base+"/auth")]);
+  assert.ok(project);
   const scene=page.locator("dialog.tnb-intro[open]");
   async function skipIntro(){
     const box=await scene.locator("button").boundingBox();
@@ -136,7 +135,7 @@ try {
   await page.waitForFunction(()=> {
     const mark=document.querySelector("dialog .ti-mark");
     return mark && mark.getBoundingClientRect().width>125 && Number(getComputedStyle(mark).opacity)>0.5;
-  });
+  },null,{polling:50});
   assert.equal(await scene.evaluate(el=>el.getBoundingClientRect().height>=innerHeight-2),true);
   await skipIntro();
   if (profile) {

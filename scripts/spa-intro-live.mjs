@@ -24,14 +24,14 @@ for (const profile of ["iPhone 13","Desktop Safari","Pixel 5","Desktop Edge"]) {
     const motion=await page.waitForFunction(()=>{
       const logo=document.querySelector("dialog.tnb-intro[open] .ti-mark");
       return logo && Number(getComputedStyle(logo).opacity)>.08 && getComputedStyle(logo).transform;
-    },null,{timeout:8000});
+    },null,{timeout:8000,polling:50});
     await page.waitForFunction(initial=>{
       const logo=document.querySelector("dialog.tnb-intro[open] .ti-mark");
       if(!logo || !logo.querySelector("img")?.naturalWidth) return false;
       const r=logo.getBoundingClientRect();
       return getComputedStyle(logo).transform!==initial && r.width>80 && r.height>80 && Number(getComputedStyle(logo).opacity)>.45 &&
         getComputedStyle(logo).animationName!=="none" && document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest("dialog.tnb-intro")!=null;
-    },await motion.jsonValue(),{timeout:8000});
+    },await motion.jsonValue(),{timeout:8000,polling:50});
     console.log("PUBLIC logo visible and animating",profile,url);
     await page.locator("dialog.tnb-intro").waitFor({state:"detached",timeout:7500});
   } catch(e) { failures.push(profile);console.error(profile,e.message.slice(0,160)); } finally { await browser.close(); }
