@@ -1,3 +1,4 @@
+import { IntroEditor } from "@/components/admin/IntroEditor";
 import { PrelaunchIntro } from "@/components/tnb/PrelaunchIntro";
 import { brandSrc, useBrand } from "@/hooks/use-brand-settings";
 import logo from "@/assets/logo-384.webp";
@@ -166,7 +167,7 @@ function PlatformSettings() {
       <h1 className="font-display text-3xl font-semibold uppercase">Ustawienia platformy</h1>
       {ro && <p className="border border-gold/50 p-3 text-sm">Tryb podglądu. Zmieniać ustawienia może tylko superadministrator.</p>}
       <nav className="flex flex-wrap gap-2 text-sm" aria-label="Sekcje ustawień">
-        {Object.entries({marka:"Logo i nagłówek",premiera:"Przed premierą",moduly:"Widoczność",efekty:"Efekty",dane:"Dane i stopka"}).map(([id,label]) =>
+        {Object.entries({marka:"Logo i nagłówek",premiera:"Przed premierą",moduly:"Widoczność",efekty:"Efekty",animacja:"Animacja wejścia",dane:"Dane i stopka"}).map(([id,label]) =>
           <Button key={id} type="button" variant="outline" onClick={() => document.getElementById(id)?.scrollIntoView({block:"start"})}>{label}</Button>)}
       </nav>
       <p className="text-sm text-muted-foreground">Każda sekcja ma własny zapis. Teksty, zdjęcia i wygląd podstron zmienisz w <Link className="text-gold underline" to="/admin/strony">edytorze stron</Link>.</p>
@@ -176,6 +177,7 @@ function PlatformSettings() {
       <div id="premiera"><PrelaunchSettings name={data.settings.platform_name} initialEnabled={data.settings.maintenance_enabled} initialMessage={data.settings.maintenance_message} /></div>
 
       <div id="moduly"><ModuleVisibilitySettings value={data.settings.module_visibility} canEdit={!ro} /></div>
+      <div id="animacja"><IntroEditor canEdit={!ro} /></div>
       <div id="efekty"><VisualEffectsSettings value={data.settings.visual_effects} canEdit={!ro} /></div>
       <form id="dane" onSubmit={onSubmit}><fieldset disabled={busy} className="min-w-0 space-y-6">
       <Section title="Pasek informacyjny" hint="Opcjonalny komunikat wyświetlany nad właściwą stroną, gdy tryb przedpremierowy jest wyłączony.">

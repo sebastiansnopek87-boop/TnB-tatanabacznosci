@@ -1,3 +1,4 @@
+import { EntryController } from "@/components/tnb/EntryIntro";
 import { CookieConsent } from "@/components/tnb/CookieConsent";
 import type { ErrorComponentProps } from "@tanstack/react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -188,6 +189,7 @@ function RootComponent() {
       <VisualEffects />
       <ViewportSupportNotice />
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
+      <EntryController path={path} />
       <MaintenanceGate><PersistentAudioShell account={user?.id ?? "guest"} path={path}><ModuleGate><Outlet key={path === "/auth" || path === "/reset-password" ? "auth-flow" : user?.id ?? "guest"} /></ModuleGate></PersistentAudioShell></MaintenanceGate>
       <CookieConsent path={path} />
       <Toaster position="bottom-right" />

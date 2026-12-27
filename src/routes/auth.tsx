@@ -62,9 +62,14 @@ function AuthPage() {
   useEffect(() => {
     if (search.powrot) sessionStorage.setItem(RETURN_KEY, search.powrot);
   }, [search.powrot]);
+  const interactive = useRef(false);
   const goAfter = () => {
     if (redirected.current) return;
     redirected.current = true;
+    const oauthAt = Number(sessionStorage.getItem("tnb-social-entry"));
+    sessionStorage.removeItem("tnb-social-entry");
+    if (interactive.current || (!landing.errorCode && !landing.type && Date.now() - oauthAt < 600000))
+      window.dispatchEvent(new Event("tnb-login-complete"));
     const r = search.powrot ?? sessionStorage.getItem(RETURN_KEY);
     if (r) sessionStorage.removeItem(RETURN_KEY);
     return navigate({ href: afterSignIn({ adminOnly, stored: r }), replace: true });
@@ -142,6 +147,7 @@ function AuthPage() {
     e.preventDefault();
     if (!validate(true)) return;
     setBusy(true); setMsg(null);
+    interactive.current = true;
     const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password })
       .catch((e: unknown) => ({ error: { name: "AuthRetryableFetchError", status: 0, cause: e } }));
     setBusy(false);
@@ -189,11 +195,13 @@ function AuthPage() {
     if (busy) return;
     setMsg(null);
     setBusy(true);
+    sessionStorage.setItem("tnb-social-entry", String(Date.now()));
     const result = await signInWithProvider(provider);
     // "leaving": the browser is on its way to the provider — the form stays busy.
     if (result.s === "leaving") return;
     setBusy(false);
     if (result.s === "signed-in") return goAfter();
+    sessionStorage.removeItem("tnb-social-entry");
     setMsg(socialNotice(result, provider));
   }
 

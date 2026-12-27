@@ -1,3 +1,4 @@
+import type { EntryIntro } from "@/lib/platform-types";
 import { supabase } from "@/integrations/supabase/client";
 import { getSupabaseBaseUrl } from "@/lib/supabase-url";
 
@@ -99,4 +100,22 @@ export async function saveBrandSettings({
   data: SaveBrandSettingsInput;
 }): Promise<{ ok: true }> {
   return invokeBrand<{ ok: true }>({ action: "saveBrandSettings", settings: data });
+}
+
+export function introUrl(revision: string) {
+  return getSupabaseBaseUrl() + "/functions/v1/tnb-brand?intro=" + encodeURIComponent(revision);
+}
+
+export async function saveIntro(intro: EntryIntro, file: File | null) {
+  if (file && intro.kind === "video") {
+    const {path, token} = await invokeBrand<{path:string;token:string}>({action:"introUpload"});
+    const {error} = await supabase.storage.from("tnb-intro").uploadToSignedUrl(path,token,file,{contentType:"video/mp4"});
+    if (error) throw new Error("Nie udało się przesłać filmu. Spróbuj ponownie.");
+    intro = {...intro,clip:path};
+  }
+  return invokeBrand<EntryIntro>({action:"saveIntro",intro});
+}
+
+export async function previewIntro() {
+  return (await invokeBrand<{url:string}>({action:"introPreview"})).url;
 }

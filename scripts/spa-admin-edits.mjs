@@ -83,6 +83,7 @@ try {
       case "getNotificationOverview": return reply({provider:{connected:true},settings:{delivery_mode:"test"}});
       case "adminListTemplates": return reply([]);
       case "getPlatformSettings": return reply({settings,canEdit:true,email:{}});
+      case "saveIntro": settings.entry_intro = {...body.intro,revision:"saved"}; return reply(settings.entry_intro);
       case "getBrandSettings": return reply({settings:settings.brand_settings,canEdit:true});
       case "saveBrandSettings": settings.brand_settings = body.settings; return reply({ok:true});
       case "getPublicPage":
@@ -146,6 +147,21 @@ try {
   }
   console.log("OK: guest registration visible, signed-in CMS registration hidden on both pages");
   await page.goto(base+"/admin/ustawienia");
+  const intro = page.locator("#animacja");
+  const mode = intro.locator("select").first();
+  await intro.getByText("Podgląd animacji").click();
+  await page.locator("dialog.tnb-intro[open]").waitFor();
+  await page.keyboard.press("Escape");
+  await mode.selectOption("load");
+  await intro.getByText("Zapisz animację").click();
+  await page.getByText("Animacja wejścia zapisana.").waitFor();
+  assert.equal(settings.entry_intro.mode,"load");
+  await page.reload();
+  await page.locator("dialog.tnb-intro button").click();
+  await mode.selectOption("login");
+  await intro.getByText("Zapisz animację").click();
+  await page.getByText("Animacja wejścia zapisana.").waitFor();
+  console.log("OK: entry preview, dismissal, save and full page reload");
   const header = page.getByAltText("Znak w nagłówku");
   await header.waitFor();
   assert.match(await header.getAttribute("src"),/header.png/);
