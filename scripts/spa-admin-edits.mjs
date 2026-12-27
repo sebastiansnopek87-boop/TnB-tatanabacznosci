@@ -246,7 +246,7 @@ try {
   assert.equal(booking,undefined);
   await page.getByRole("checkbox",{name:/Zapoznałem/}).check();
   await submit.click();
-  await page.getByLabel("Prywatny adres rezerwacji").waitFor();
+  await page.getByRole("textbox",{name:"Prywatny adres rezerwacji",exact:true}).waitFor();
   const calendar = page.getByRole("link",{name:/Dodaj do kalendarza/});
   const readIcs = async () => decodeURIComponent((await calendar.getAttribute("href")).split(",")[1]).replace(/\r\n /g,"");
   const file=await readIcs();
