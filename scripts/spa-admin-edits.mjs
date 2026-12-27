@@ -67,6 +67,7 @@ try {
       return reply({items:[{id:user.id,seen,message:"Zmiana linku testowego",created_at:stamp}],unread:seen?0:1});
     }
     switch(body?.action) {
+      case "listMeetings": return reply([webinar,{...webinar,id:"in-person",kind:"live",slug:"piknik",title:"Piknik rodzinny",location:"Rzeszów",venue_name:"Park"}]);
       case "getMeeting":return reply(webinar);
       case "getMyRegistration":return route.fulfill({headers,contentType:"application/json",body:"null"});
       case "registerForMeeting":enrolled=body.data.consent===true&&body.data.email==="";return reply({status:"approved",token:user.id});
@@ -117,11 +118,10 @@ try {
       default: return reply({});
     }
   });
-  await Promise.all([page.waitForResponse(r => r.url().includes("/platform_settings")),page.goto(base+"/auth")]);
-  assert.ok(project);
   if (!profile) await page.setViewportSize({width:390,height:844});
   settings.entry_intro={mode:"both",seconds:4,kind:"logo"};
-  await page.reload();
+  await Promise.all([page.waitForResponse(r => r.url().includes("/platform_settings")),page.goto(base+"/auth")]);
+  assert.ok(project);
   const scene=page.locator("dialog.tnb-intro[open]");
   async function skipIntro(){
     const box=await scene.locator("button").boundingBox();
@@ -135,7 +135,7 @@ try {
   await page.waitForFunction(()=> {
     const mark=document.querySelector("dialog .ti-mark");
     return mark && mark.getBoundingClientRect().width>125 && Number(getComputedStyle(mark).opacity)>0.5;
-  });
+  },null,{polling:50});
   assert.equal(await scene.evaluate(el=>el.getBoundingClientRect().height>=innerHeight-2),true);
   await skipIntro();
   if (profile) {
@@ -162,6 +162,21 @@ try {
     await scene.waitFor({state:"detached"});
     await page.locator("#animacja").waitFor();
     console.log("OK: "+profile+" password sign-in");
+    await page.goto(base+"/spotkania?forma=live");
+    await page.getByRole("button",{name:"Tylko niezbędne",exact:true}).click();
+    const cards=page.locator("main article");
+    await cards.getByText("Piknik rodzinny",{exact:true}).waitFor();
+    assert.equal(await cards.count(),1);
+    assert.ok(await cards.getByText("Rzeszów · Park").isVisible());
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+    const filters=page.getByRole("navigation",{name:"Forma spotkania"});
+    await filters.getByText("Webinary").click();
+    await cards.getByText("Test webinaru",{exact:true}).waitFor();
+    assert.equal(await cards.count(),1);
+    await filters.getByText("Wszystkie").click();
+    await cards.getByText("Piknik rodzinny",{exact:true}).waitFor();
+    assert.equal(await cards.count(),2);
+    console.log("OK: live events, city, webinars and all meetings",profile);
     await browser.close();
     process.exit(0);
   }

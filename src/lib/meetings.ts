@@ -5,7 +5,7 @@ export type MeetingKind = "online" | "live";
 export type MeetingStatus = "draft" | "published" | "archived";
 export type RegStatus = "pending" | "approved" | "rejected" | "cancelled";
 
-export const MEETING_KINDS: Record<MeetingKind, string> = { online: "Webinar online", live: "Spotkanie LIVE" };
+export const MEETING_KINDS: Record<MeetingKind, string> = { online: "Webinar online", live: "Na żywo · wydarzenie stacjonarne" };
 export const MEETING_STATUS: Record<MeetingStatus, string> = { draft: "Szkic", published: "Opublikowane", archived: "Zarchiwizowane" };
 export const REG_STATUS: Record<RegStatus, string> = { pending: "Oczekuje na decyzję", approved: "Zatwierdzone", rejected: "Odrzucone", cancelled: "Anulowane" };
 export const DIFFICULTY: Record<string, string> = { latwa: "Łatwa", srednia: "Średnia", trudna: "Trudna" };
@@ -40,7 +40,7 @@ export function regState(m: PublicMeeting): { label: string; canRegister: boolea
 
 /** Card/detail badges in TNB wording. */
 export function badges(m: PublicMeeting): { label: string; tone: "gold" | "muted" | "danger" }[] {
-  const out: { label: string; tone: "gold" | "muted" | "danger" }[] = [{ label: m.kind === "online" ? "WEBINAR ONLINE" : "SPOTKANIE LIVE", tone: "gold" }];
+  const out: { label: string; tone: "gold" | "muted" | "danger" }[] = [{ label: m.kind === "online" ? "WEBINAR ONLINE" : "NA ŻYWO", tone: "gold" }];
   if (m.kind === "live" && m.is_outdoor) out.push({ label: "W TERENIE", tone: "gold" });
   if (m.cancelled) out.push({ label: "ODWOŁANE", tone: "danger" });
   else if (isPast(m)) out.push({ label: "ZAKOŃCZONE", tone: "muted" });

@@ -256,11 +256,18 @@ async function handle(s:Db,req:Request,raw:unknown) {
       return {minutes:settings.data?.buffer_minutes,ready:!!settings.data?.default_meeting_link,calls:calls.data,logs:logs.data,history:history.data,failed:failed.data,affected:(count??0)+(calls.data?.length??0)};
     }
     case "listMeetings": {
-      const {data,error}=await s.from("meetings").select(COLS).eq("status","published").order("starts_at",{ascending:true}).limit(200);
-      if(error)throw new HttpError(500,"Nie udało się pobrać spotkań.");
-      const meetingRows = (data ?? []) as unknown as MeetingRecord[];
-      const counts=await taken(s,meetingRows.map((m)=>m.id));
-      return meetingRows.map((m)=>publicMeetingCard(toPublic(m,counts.get(m.id)??0)));
+      // Older published events must never push a newly announced date out of the list.
+      const cards: ReturnType<typeof publicMeetingCard>[] = [];
+      const batch = 100;
+      for (let start=0; ; start+=batch) {
+        const {data,error}=await s.from("meetings").select(COLS).eq("status","published")
+          .order("starts_at",{ascending:true}).order("id",{ascending:true}).range(start,start+batch-1);
+        if(error)throw new HttpError(500,"Nie udało się pobrać spotkań.");
+        const rows=(data ?? []) as unknown as MeetingRecord[];
+        const counts=await taken(s,rows.map(m=>m.id));
+        cards.push(...rows.map(m=>publicMeetingCard(toPublic(m,counts.get(m.id)??0))));
+        if(rows.length<batch) return cards;
+      }
     }
     case "getMeeting": {
       const {data:m,error}=await s.from("meetings").select(COLS).eq("slug",input.data.slug).eq("status","published").maybeSingle();

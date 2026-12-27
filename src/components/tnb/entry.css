@@ -18,7 +18,7 @@ dialog.tnb-intro[data-film="false"]{background:transparent}
 .ti-word small{display:block;color:#e2bf7b;font:600 clamp(9px,1.5svh,14px) sans-serif;letter-spacing:.31em;margin-bottom:1.6svh}
 .ti-word span{display:block;color:#eec984;font-size:12px;margin:2svh auto;width:170px;background:linear-gradient(90deg,transparent,#cda65c 42%,transparent 43% 57%,#cda65c 58%,transparent) center/100% 1px no-repeat}
 .ti-flare{background:radial-gradient(ellipse at 53% 37%,#fff7dc,#ffc97188 25%,transparent 68%);animation:ti-flash var(--time) both}
-@keyframes ti-in{0%{opacity:0;transform:translate(-50%,-46%) scale(.72)}23%{opacity:1}55%,71%{transform:translate(-50%,-50%)}100%{transform:translate(-50%,-50%) scale(3.2)}}
+@keyframes ti-in{0%{opacity:.82;transform:translate(-50%,-46%) scale(.72)}23%{opacity:1}55%,71%{transform:translate(-50%,-50%)}100%{transform:translate(-50%,-50%) scale(3.2)}}
 @keyframes ti-out{0%,86%{opacity:1}100%{opacity:0}}
 @keyframes ti-word{0%,28%,84%,100%{opacity:0;transform:translateY(8px)}47%,70%{opacity:1;transform:none}}
 @keyframes ti-glint{0%,40%,71%,100%{opacity:0;transform:translate(-50%,-50%) scale(.1)}53%{opacity:var(--light);transform:translate(-50%,-50%) scale(1)}}

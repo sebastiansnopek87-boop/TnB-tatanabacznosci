@@ -40,7 +40,7 @@ export function PrelaunchPage({ message, platformName }: { message: string; plat
         <PrelaunchIntro brand={brand} platformName={platformName} message={message} logoSrc={logoSrc} />
 
         <section id="premiera" className="launch-form">
-          <div className="flex items-center gap-3 text-[#c49a61]">
+          <div className="flex items-center gap-3 text-gold">
             <Mail className="h-5 w-5" strokeWidth={1.5} />
             <p className="text-xs font-semibold uppercase tracking-[0.2em]">Bądź wśród pierwszych</p>
           </div>
@@ -61,9 +61,9 @@ export function PrelaunchPage({ message, platformName }: { message: string; plat
             </label>
             <label className="flex cursor-pointer items-start gap-3 text-xs leading-5 text-[#bdb4a6]">
               <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-1 accent-[#c49a61]" />
-              <span>{PRELAUNCH_CONSENT_TEXT} <Link to="/polityka-prywatnosci" className="text-[#c49a61] underline underline-offset-2">Polityka prywatności</Link>.</span>
+              <span>{PRELAUNCH_CONSENT_TEXT} <Link to="/polityka-prywatnosci" className="text-gold underline underline-offset-2">Polityka prywatności</Link>.</span>
             </label>
-            <button type="submit" disabled={busy} className="flex w-full items-center justify-between bg-[#b58a52] px-5 py-4 text-xs font-semibold uppercase tracking-[0.16em] text-[#171613] transition-colors hover:bg-[#d0a66e] disabled:cursor-wait disabled:opacity-60">
+            <button type="submit" disabled={busy} className="flex w-full items-center justify-between bg-gold px-5 py-4 text-xs font-semibold uppercase tracking-[0.16em] text-[#171613] transition-colors hover:bg-[#d0a66e] disabled:cursor-wait disabled:opacity-60">
               {busy ? "Zapisywanie…" : "Powiadom mnie o premierze"}
               {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowRight className="h-4 w-4" />}
             </button>
@@ -73,7 +73,7 @@ export function PrelaunchPage({ message, platformName }: { message: string; plat
         </section>
       </div>
       <div className="absolute bottom-2 left-5"><CookieSettings /></div>
-      <Link to="/auth" search={{ admin: true }} className="absolute bottom-5 right-5 text-[10px] uppercase tracking-[0.16em] text-[#bdb4a6] transition-colors hover:text-[#c49a61]">Logowanie</Link>
+      <Link to="/auth" search={{ admin: true }} className="absolute bottom-5 right-5 text-[10px] uppercase tracking-[0.16em] text-[#bdb4a6] transition-colors hover:text-gold">Logowanie</Link>
     </main>
   );
 }
