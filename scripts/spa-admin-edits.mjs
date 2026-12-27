@@ -10,7 +10,7 @@ const settings = { platform_name:"TnB", maintenance_enabled:false, maintenance_m
 const record = {id:user.id, slug:"test", title:"Opublikowana", intro:"", status:"published", updated_at:stamp, system_key:null,
   sections:[{id:"s1",kind:"text",heading:"Nagłówek",body:"Treść",image:null,items:[],buttons:[]}],seo_title:"",seo_description:""};
 const errors = [];
-let booking;
+let booking,meetingLink=null;
 const testDay = new Date().toLocaleDateString("sv-SE",{timeZone:"Europe/Warsaw"});
 const testTime = testDay+"T12:00:00.000Z";
 const page = await browser.newPage({serviceWorkers:"block"});
@@ -55,7 +55,7 @@ try {
     switch(body?.action) {
       case "getConsultSlots": return reply([{date:testDay,slots:[testTime]}]);
       case "createConsultBooking": booking=body.data; return reply({token:user.id});
-      case "getBookingByToken": return reply({number:"TEST",status:"booked",starts_at:testTime,ends_at:testDay+"T12:30:00Z",confirmation:"no_email",account:true});
+      case "getBookingByToken": return reply({number:"TEST",link:meetingLink,status:"booked",starts_at:testTime,ends_at:testDay+"T12:30:00Z",confirmation:"no_email",account:true});
       case "createBrandUpload": return reply({bucket:"media",path:"brand/edit.png",token:"fixture"});
       case "createMediaUpload": return reply({bucket:"media",path:"2026/12/"+body.data.name,token:"fixture"});
       case "finalizeBrandUpload": case "finalizeMediaUpload": return reply({ok:true});
@@ -247,6 +247,20 @@ try {
   await page.getByRole("checkbox",{name:/Zapoznałem/}).check();
   await submit.click();
   await page.getByLabel("Prywatny adres rezerwacji").waitFor();
+  const calendar = page.getByRole("link",{name:/Dodaj do kalendarza/});
+  const readIcs = async () => decodeURIComponent((await calendar.getAttribute("href")).split(",")[1]).replace(/\r\n /g,"");
+  const file=await readIcs();
+  assert.ok(file.includes("BEGIN:VEVENT") && file.includes("DTSTART:"+testDay.replaceAll("-","")+"T120000Z"));
+  assert.ok(!file.includes(user.id) && !file.includes(user.email) && !file.includes("URL:"));
+  await page.getByRole("checkbox",{name:/Dołącz prywatny/}).check();
+  assert.ok((await readIcs()).includes("URL:"+base+"/spotkania/rezerwacja/"+user.id));
+  const join=page.getByRole("link",{name:"Dołącz do rozmowy"});
+  assert.equal(await join.count(),0);
+  meetingLink="https://example.test/meeting";
+  await page.getByRole("button",{name:"Odśwież status"}).click();
+  await join.waitFor();
+  assert.equal(await join.getAttribute("href"),meetingLink);
+  console.log("OK: private calendar export and updated meeting link");
   assert.ok(booking.consent && !booking.email && !booking.first_name && !booking.topic && !booking.reason && !booking.question);
   console.log("OK: compact calendar, no preselection, resuming form, required consent, booking without email");
   assert.deepEqual(errors,[]);
