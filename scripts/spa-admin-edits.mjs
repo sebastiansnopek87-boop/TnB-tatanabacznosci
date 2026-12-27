@@ -123,18 +123,26 @@ try {
   settings.entry_intro={mode:"both",seconds:4,kind:"logo"};
   await page.reload();
   const scene=page.locator("dialog.tnb-intro[open]");
+  async function skipIntro(){
+    const box=await scene.locator("button").boundingBox();
+    assert.ok(box && box.width>0 && box.height>0);
+    const x=box.x+box.width/2,y=box.y+box.height/2;
+    if (device?.hasTouch) await page.touchscreen.tap(x,y);
+    else await page.mouse.click(x,y);
+    await scene.waitFor({state:"detached",timeout:1200});
+  }
   await scene.waitFor();
   await page.waitForFunction(()=> {
     const mark=document.querySelector("dialog .ti-mark");
     return mark && mark.getBoundingClientRect().width>125 && Number(getComputedStyle(mark).opacity)>0.5;
   });
   assert.equal(await scene.evaluate(el=>el.getBoundingClientRect().height>=innerHeight-2),true);
-  await scene.locator("button").click();
+  await skipIntro();
   if (profile) {
     await page.goto(base+"/");
     await scene.waitFor();
     await page.waitForFunction(()=>document.querySelector("dialog.tnb-intro img")?.naturalWidth>0);
-    await scene.locator("button").click();
+    await skipIntro();
   }
   await page.emulateMedia({reducedMotion:"reduce"});
   await page.goto(base+"/");
