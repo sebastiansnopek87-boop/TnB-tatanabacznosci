@@ -15,7 +15,7 @@ const input=z.discriminatedUnion("action",[
  z.object({action:z.literal("list")}),z.object({action:z.literal("read"),id:z.string().uuid().nullable()}),
  z.object({action:z.literal("key")}),z.object({action:z.literal("status"),endpoint}),
  z.object({action:z.literal("subscribe"),subscription:sub}),z.object({action:z.literal("mute"),endpoint}),
- z.object({action:z.literal("tick")})
+ z.object({action:z.literal("tick")}),z.object({action:z.literal("verify")})
 ]);
 function db(){
  return createClient(Deno.env.get("SUPABASE_URL")!,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,{auth:{persistSession:false,autoRefreshToken:false}});
@@ -66,9 +66,16 @@ Deno.serve(async req=>{
   const a=result.data,token=req.headers.get("authorization")?.match(/^Bearer ([^\s,]+)$/i)?.[1];
   if(!token)return json({},401);
   const s=db();
-  if(a.action==="tick"){
+  if(a.action==="tick"||a.action==="verify"){
     const {data}=await s.rpc("get_tnb_cron_secret");
     if(!data || token!==data)return json({},403);
+    if(a.action==="verify"){
+      // Generate and sign an encrypted test request in memory. Never contact a push endpoint.
+      const client=webPush.generateVAPIDKeys();
+      const auth=btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16)))).replaceAll("+","-").replaceAll("/","_").replaceAll("=","");
+      const probe=request({endpoint:"https://fcm.googleapis.com/fcm/send/test",keys:{auth,p256dh:client.publicKey}},await keys(s));
+      return json({encrypted:probe.body.length>100,signed:!!(probe.headers.Authorization||probe.headers.authorization)});
+    }
     return json(await tick(s));
   }
   const uid=(await s.auth.getUser(token)).data.user?.id;

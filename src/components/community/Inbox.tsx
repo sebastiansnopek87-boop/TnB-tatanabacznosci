@@ -9,7 +9,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogTrigger } from "@/components/ui/dialog";
 
 export function Inbox({uid}:{uid:string}) {
-  const [open,setOpen]=useState(false);
+  const [open,setOpen]=useState(()=>location.hash==="#powiadomienia");
   const qc=useQueryClient();
   const key=["inbox",uid];
   const list=useQuery({queryKey:key,staleTime:30000,refetchInterval:60000,retry:1,queryFn:async()=>{
@@ -30,7 +30,7 @@ export function Inbox({uid}:{uid:string}) {
     return next;
   },onSuccess:next=>{qc.setQueryData(["notice-settings",uid],next);toast.success("Zapisano ustawienia powiadomień.");},onError:()=>toast.error("Nie udało się zmienić ustawień.")});
   const read=useMutation({mutationFn:async(id:string|null)=>{
-    if(!id){await alerts("read",{id:null});void qc.invalidateQueries({queryKey:["alerts",uid]});}
+    if(!id&&notices.data?.unread){await alerts("read",{id:null});void qc.invalidateQueries({queryKey:["alerts",uid]});}
     let q=supabase.from("community_inbox").update({seen:true}).eq("user_id",uid).eq("seen",false);
     if(id) q=q.eq("comment_id",id);
     const {error}=await q;
