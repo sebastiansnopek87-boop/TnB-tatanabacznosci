@@ -3,7 +3,7 @@ import {useQuery,useQueryClient} from "@tanstack/react-query";
 import {useAuth} from "@/hooks/use-auth";
 import {Button} from "@/components/ui/button";
 import {listSources} from "@/lib/api/editor-ai";
-import {previewCreateMaterial,startMaterial,writeMaterial,generateMaterialImage,finishMaterial} from "@/lib/api/editor-materials";
+import {getMaterial,previewCreateMaterial,startMaterial,writeMaterial,generateMaterialImage,finishMaterial} from "@/lib/api/editor-materials";
 import {toast} from "sonner";
 
 type Source={id:string;title:string;status:string;url?:string;content?:string};
@@ -95,4 +95,26 @@ export function Assignment({enabled,open,sources,settings}:{enabled:boolean;open
  {busy&&<p role="status" className="text-gold">{busy} Pozostań na tej stronie.</p>}
  {error&&<p role="alert" className="text-destructive">{error}</p>}
  </section>;
+}
+
+export function RecoverDraft({id,open,enabled}:{id:string;open:(id:string)=>void;enabled:boolean}){
+ const [busy,setBusy]=useState(false);
+ const qc=useQueryClient();
+ async function run(){
+  setBusy(true);
+  try{
+   const result=await getMaterial({data:{id}});
+   if(!result?.material||result.material.handoff_id)throw new Error("Odśwież listę materiałów.");
+   if(!result.material.sections?.length){
+     if(!enabled)throw new Error("Najpierw skonfiguruj model w ustawieniach agenta.");
+     if(!confirm("Wznowić pisanie tekstu przez płatne API bez tworzenia nowego szkicu? Obrazy możesz potem wygenerować osobno."))return;
+     valid(await writeMaterial({data:{id}}));
+   }
+   valid(await finishMaterial({data:{id}}));
+   await qc.invalidateQueries({queryKey:["ai-ed","material",id]});
+   open(id);
+  }catch(e){toast.error(e instanceof Error?e.message:"Nie udało się wznowić pracy.");}
+  finally{setBusy(false);}
+ }
+ return <Button size="sm" disabled={busy} onClick={run}>{busy?"Sprawdzam…":"Wznów szkic"}</Button>;
 }

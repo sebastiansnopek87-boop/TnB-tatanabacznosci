@@ -447,7 +447,21 @@ Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
   if (req.method !== "POST") return json({ message: "Niedozwolona metoda." }, 405);
   try {
-    const parsed = RequestSchema.safeParse(await req.json().catch(() => null));
+    const raw=await req.json().catch(()=>null);
+    if(raw?.action==="editorHealth"){
+      const token=req.headers.get("authorization")?.match(/^Bearer ([^\s,]+)$/i)?.[1];
+      if(!token || token!==(await db().rpc("get_tnb_cron_secret")).data)return json({},401);
+      // Deployment check only. No account data, keys, prompts or generation.
+      if(!aiConfigured())return json({configured:false});
+      const codes=[];
+      for(const model of [EDITOR_MODEL,Deno.env.get("TNB_IMAGE_MODEL")||"gpt-image-2.5-sunburst"]){
+        const res=await fetch(GATEWAY+"/models/"+encodeURIComponent(model),{headers:{Authorization:"Bearer "+secret("OPENAI_API_KEY")},signal:AbortSignal.timeout(9000)});
+        codes.push(res.status);
+        await res.body?.cancel();
+      }
+      return json({configured:true,codes});
+    }
+    const parsed = RequestSchema.safeParse(raw);
     if (!parsed.success) return json({ message: parsed.error.issues[0]?.message ?? "Nieprawidłowe dane." }, 400);
     const s = db(), actor = await requireSuperadmin(s, req);
     try { return json(await handle(s, actor, parsed.data)); }

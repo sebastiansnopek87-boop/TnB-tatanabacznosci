@@ -389,7 +389,10 @@ export const finishMaterial = createServerFn({ method: "POST" }).middleware([req
     const { data: m } = await db.from("ai_materials").select("status,sections").eq("id", data.id).maybeSingle();
     if (!m) return fail(new Error("Nie znaleziono materiału."));
     if (!(m.sections ?? []).length) { await db.from("ai_materials").update({ status: "to_create" }).eq("id", data.id); return fail(new Error("Materiał nie ma treści — tworzenie nie powiodło się.")); }
-    if (m.status === "generating") await db.from("ai_materials").update({ status: "draft", updated_at: new Date().toISOString() }).eq("id", data.id);
+    if (m.status === "generating"){
+      const saved=await db.from("ai_materials").update({status:"draft",updated_at:new Date().toISOString()}).eq("id",data.id).eq("status","generating").select("id").maybeSingle();
+      if(saved.error||!saved.data)return fail(new Error("Nie potwierdzono zapisu szkicu. Sprawdź materiały w pracy."));
+    }
     return { ok: true as const };
   });
 

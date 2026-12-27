@@ -10,7 +10,7 @@ const settings = { platform_name:"TnB", maintenance_enabled:false, maintenance_m
 const record = {id:user.id, slug:"test", title:"Opublikowana", intro:"", status:"published", updated_at:stamp, system_key:null,
   sections:[{id:"s1",kind:"text",heading:"Nagłówek",body:"Treść",image:null,items:[],buttons:[]}],seo_title:"",seo_description:""};
 const errors = [];
-let booking,meetingLink=null,seen=false;
+let booking,meetingLink=null,seen=false,brief=null,paidCalls=0;
 const testDay = new Date().toLocaleDateString("sv-SE",{timeZone:"Europe/Warsaw"});
 const testTime = testDay+"T12:00:00.000Z";
 const page = await browser.newPage({serviceWorkers:"block"});
@@ -57,6 +57,12 @@ try {
       return reply({items:[{id:user.id,seen,message:"Zmiana linku testowego",created_at:stamp}],unread:seen?0:1});
     }
     switch(body?.action) {
+      case "getEditorDashboard": return reply({aiConfigured:true,model:"test",pending:0,approved:1});
+      case "listMaterials": return reply([]);
+      case "listSources": return reply([{id:user.id,status:"approved",title:"Notatka autora",content:"Test źródła"}]);
+      case "previewCreateMaterial": brief=body.data;return reply({ok:true,sources:[{id:user.id,title:"Notatka autora",usage:"full",excerpt:"Test źródła"}],duplicates:[]});
+      case "startMaterial": case "writeMaterial": case "generateMaterialImage":paidCalls++;return reply({ok:false});
+
       case "listMyPurchases": case "listMySaved": return reply([]);
       case "listMyBookings": return reply([{id:"call",booking_number:"TEST",status:"booked",starts_at:testTime,ends_at:new Date(Date.now()+86400000).toISOString(),meeting_link:meetingLink,topic:""}]);
       case "listMyRegistrations": return reply(["approved","pending","cancelled"].map(status=>({id:status,kind:"online",title:"Webinar "+status,starts_at:testTime,slug:null,ended:false,status,meetingCancelled:false,link:null})));
@@ -289,6 +295,16 @@ try {
   await page.locator("#powiadomienia").getByRole("button",{name:"Oznacz jako przeczytane",exact:true}).click();
   await page.getByRole("button",{name:"Powiadomienia, nieprzeczytane: 0",exact:true}).waitFor();
   assert.equal(seen,true);
+  await page.goto(base+"/admin/asystent-ai");
+  await page.getByLabel("Temat artykułu",{exact:true}).fill("Rozmowa z synem");
+  await page.getByLabel("Notatka autora").check();
+  await page.getByRole("button",{name:"Sprawdź zlecenie"}).click();
+  await page.getByRole("button",{name:"Utwórz szkic z grafiką"}).waitFor();
+  assert.deepEqual(brief.sourceIds,[user.id]);
+  assert.equal(paidCalls,0);
+  await page.getByRole("button",{name:"Wróć do edycji"}).click();
+  assert.equal(await page.getByLabel("Temat artykułu",{exact:true}).inputValue(),"Rozmowa z synem");
+  console.log("OK: editorial source selection and review without generation");
   assert.deepEqual(errors,[]);
   console.log("OK: admin header override, independent unsaved fields, reload, CMS draft and visual appearance");
 } catch (error) { console.error(errors,page.url(),(await page.locator("body").innerText()).slice(0,600)); throw error; } finally { await browser.close(); }

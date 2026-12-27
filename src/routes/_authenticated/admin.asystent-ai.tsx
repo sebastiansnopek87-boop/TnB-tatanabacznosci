@@ -1,4 +1,4 @@
-import { Assignment } from "@/components/admin/ai/Assignment";
+import { Assignment,RecoverDraft } from "@/components/admin/ai/Assignment";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -69,7 +69,7 @@ function Dashboard({ d, go, open }: { d: Awaited<ReturnType<typeof getEditorDash
   const attention = active.filter((m) => m.imagesPending || ["draft", "review", "editing"].includes(m.status));
   const Row = ({ m }: { m: MaterialRow }) => <li className="flex flex-wrap items-center justify-between gap-2 border-t border-border/40 py-2 text-sm">
     <span className="min-w-0"><span className="font-medium">{m.title}</span><span className="block text-xs text-muted-foreground">{stageOf(m).label}{m.imagesPending ? ` · obrazy do decyzji: ${m.imagesPending}` : ""}{m.notes ? ` · uwagi redakcyjne: ${m.notes}` : ""} · {fmt(m.updated_at)}</span></span>
-    <Button size="sm" variant="outline" onClick={() => open(m.id)}>Otwórz</Button></li>;
+    {["generating","to_create"].includes(m.status)&&<RecoverDraft id={m.id} open={open} enabled={d.aiConfigured}/>}<Button size="sm" variant="outline" onClick={() => open(m.id)}>Otwórz</Button></li>;
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-3 gap-2">
@@ -101,7 +101,7 @@ function Sources() {
 
   return (
     <div className="space-y-6">
-      <form className={box + " space-y-2"} onSubmit={async (e) => { e.preventDefault(); setBusy(true); try { const r = await addWeb({ data: { url, comment } }); if (r.ok) { r.fetched ? toast.success("Pobrano treść — sprawdź podgląd i zatwierdź.") : toast.warning(r.error ?? "Nie pobrano treści"); setUrl(""); setComment(""); refresh(); } else toast.error(r.error); } catch (er) { toast.error(errMsg(er)); } finally { setBusy(false); } }}>
+      <form className={box + " space-y-2"} onSubmit={async (e) => { e.preventDefault(); setBusy(true); try { const r = await addWeb({ data: { url, comment } }); if (r.ok) { if(r.fetched) toast.success("Pobrano treść. Sprawdź podgląd i zatwierdź."); else toast.warning(r.error ?? "Nie pobrano treści"); setUrl(""); setComment(""); refresh(); } else toast.error(r.error); } catch (er) { toast.error(errMsg(er)); } finally { setBusy(false); } }}>
         <h2 className="font-semibold">Dodaj źródło z internetu</h2>
         <input className={input} type="url" required placeholder="https://…" value={url} onChange={(e) => setUrl(e.target.value)} aria-label="Adres URL" />
         <textarea className={input} rows={2} maxLength={2000} placeholder="Dlaczego to źródło jest istotne? (opcjonalnie)" value={comment} onChange={(e) => setComment(e.target.value)} aria-label="Komentarz" />
@@ -204,7 +204,7 @@ function Proposals({ aiOn, onCreated }: { aiOn: boolean; onCreated: (id: string)
   const q = useQuery({ queryKey: ["ai-ed", "proposals"], queryFn: () => list() });
   const [filter, setFilter] = useState("active"), [open, setOpen] = useState<string | null>(null), [busy, setBusy] = useState<string | null>(null);
   const refresh = () => qc.invalidateQueries({ queryKey: ["ai-ed"] });
-  const act = async (p: Promise<{ ok: boolean; error?: string }>, msg: string) => { const r = await p; r.ok ? (toast.success(msg), refresh()) : toast.error(r.error ?? "Błąd"); };
+  const act = async (p: Promise<{ ok: boolean; error?: string }>, msg: string) => { const r = await p; if(r.ok){toast.success(msg);refresh();} else toast.error(r.error ?? "Błąd"); };
   if (q.isLoading) return <p className="text-muted-foreground">Ładowanie…</p>;
   const all = q.data?.proposals ?? [];
   const shown = all.filter((p: ProposalRow) => filter === "all" || (filter === "active" ? !["rejected", "done"].includes(p.status) : p.status === filter));
@@ -308,7 +308,7 @@ function Settings({ d }: { d: Awaited<ReturnType<typeof getEditorDashboard>> }) 
         <p>Test odczytuje dostępność obu modeli bez tworzenia treści. Generowanie jest rozliczane przez OpenAI API.</p>
         <p>OpenAI · tekst {d.model} · obrazy {d.imageModel}. Klucz jest przechowywany wyłącznie na serwerze. Status: <strong>{d.aiConfigured ? "klucz zapisany" : "brak klucza"}</strong>.</p>
         <p className="text-xs text-muted-foreground">Wysyłane dane: treść wybranych źródeł (artykuły, Biblioteka, zatwierdzone źródła i notatki, opcjonalnie anonimowe fragmenty publicznych wpisów), wytyczne redakcyjne i tytuły ocenionych propozycji. Każde wywołanie (test, analiza, rozwinięcie, konspekt) uruchamia się tylko po kliknięciu i zużywa kredyty AI.</p>
-        <Button size="sm" variant="outline" disabled={!d.aiConfigured || testing} onClick={async () => { setTesting(true); try { const r = await test(); r.ok ? toast.success("Potwierdzono dostęp do modeli. Nie generowano treści.") : toast.error(r.error); } catch (e) { toast.error(errMsg(e)); } finally { setTesting(false); } }}>{testing ? "Sprawdzanie…" : "Sprawdź połączenie (1 krótkie wywołanie)"}</Button>
+        <Button size="sm" variant="outline" disabled={!d.aiConfigured || testing} onClick={async () => { setTesting(true); try { const r = await test(); if(r.ok)toast.success("Potwierdzono dostęp do modeli. Nie generowano treści."); else toast.error(r.error); } catch (e) { toast.error(errMsg(e)); } finally { setTesting(false); } }}>{testing ? "Sprawdzanie…" : "Sprawdź dostęp do tekstu i grafiki"}</Button>
       </section>
       <section className={box + " space-y-2"}>
         <h2 className="font-semibold">Zasady reportażu i styl TnB</h2>
