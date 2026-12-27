@@ -10,6 +10,9 @@ const settings = { platform_name:"TnB", maintenance_enabled:false, maintenance_m
 const record = {id:user.id, slug:"test", title:"Opublikowana", intro:"", status:"published", updated_at:stamp, system_key:null,
   sections:[{id:"s1",kind:"text",heading:"Nagłówek",body:"Treść",image:null,items:[],buttons:[]}],seo_title:"",seo_description:""};
 const errors = [];
+let booking;
+const testDay = new Date().toLocaleDateString("sv-SE",{timeZone:"Europe/Warsaw"});
+const testTime = testDay+"T12:00:00.000Z";
 const page = await browser.newPage({serviceWorkers:"block"});
 try {
   page.setDefaultTimeout(7500);
@@ -50,6 +53,9 @@ try {
     const body = req.postData() && req.headers()["content-type"]?.includes("json") ? req.postDataJSON() : {};
     console.log("fixture",url.pathname,body?.action ?? req.method());
     switch(body?.action) {
+      case "getConsultSlots": return reply([{date:testDay,slots:[testTime]}]);
+      case "createConsultBooking": booking=body.data; return reply({token:user.id});
+      case "getBookingByToken": return reply({number:"TEST",status:"booked",starts_at:testTime,ends_at:testDay+"T12:30:00Z",confirmation:"no_email",account:true});
       case "createBrandUpload": return reply({bucket:"media",path:"brand/edit.png",token:"fixture"});
       case "createMediaUpload": return reply({bucket:"media",path:"2026/12/"+body.data.name,token:"fixture"});
       case "finalizeBrandUpload": case "finalizeMediaUpload": return reply({ok:true});
@@ -215,6 +221,34 @@ try {
     assert.ok(gap <= 32, "compact heading at "+width);
   }
   console.log("OK: prelaunch message and compact heading at phone, tablet and desktop widths");
+  await page.goto(base+"/spotkania/rozmowa-1-1");
+  const cal=page.getByRole("group",{name:/Kalendarz:/});
+  const day=cal.locator("button:enabled").first();
+  await day.waitFor();
+  for(const [width,height] of [[1440,900],[1024,768],[390,844]]){
+    await page.setViewportSize({width,height});
+    const rect=await cal.boundingBox();
+    assert.ok(rect.width>300 && rect.y+rect.height<=height,JSON.stringify(rect));
+    assert.equal(await cal.locator('[aria-pressed=true]').count(),0);
+    assert.ok((await day.boundingBox()).height>=40);
+  }
+  await day.click();
+  const hour=page.getByRole("button",{name:/^\d{2}:00$/});
+  await hour.click();
+  await page.getByLabel("Temat rozmowy").fill("Test");
+  await page.getByText("Zmień termin",{exact:true}).click();
+  await hour.click();
+  assert.equal(await page.getByLabel("Temat rozmowy").inputValue(),"Test");
+  await page.getByLabel("Temat rozmowy").fill("");
+  const submit=page.getByRole("button",{name:"Potwierdzam rezerwację"});
+  await submit.click();
+  await page.getByText("Potwierdź zapoznanie się z informacją o przetwarzaniu danych.").waitFor();
+  assert.equal(booking,undefined);
+  await page.getByRole("checkbox",{name:/Zapoznałem/}).check();
+  await submit.click();
+  await page.getByLabel("Prywatny adres rezerwacji").waitFor();
+  assert.ok(booking.consent && !booking.email && !booking.first_name && !booking.topic && !booking.reason && !booking.question);
+  console.log("OK: compact calendar, no preselection, resuming form, required consent, booking without email");
   assert.deepEqual(errors,[]);
   console.log("OK: admin header override, independent unsaved fields, reload, CMS draft and visual appearance");
 } catch (error) { console.error(errors,page.url(),(await page.locator("body").innerText()).slice(0,600)); throw error; } finally { await browser.close(); }

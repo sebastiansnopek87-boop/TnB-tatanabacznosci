@@ -178,28 +178,28 @@ async function dispatch(s: Db, input: { event: string; to?: string | null; vars:
 type BookingMail = "confirmation" | "reminder" | "cancelled_user" | "cancelled_admin" | "admin_new" | "admin_cancelled";
 type BookingMailRow = { id: string; booking_number: string; first_name: string; email: string; starts_at: string; meeting_link: string | null; access_token: string; user_id: string | null };
 async function sendBookingMail(s: Db, kind: BookingMail, b: BookingMailRow) {
+  if (!b.email && kind !== "admin_new") return {ok:false,reason:"no_email"};
   const event = ({ confirmation: "booking_created", reminder: "booking_reminder", cancelled_user: "booking_cancelled", cancelled_admin: "booking_cancelled", admin_new: "consult_request_admin", admin_cancelled: null } as Record<string, string | null>)[kind];
   if (!event) return { ok: false, reason: "event_not_integrated" };
   const origin = (Deno.env.get("PUBLIC_SITE_URL") || "https://tatanabacznosci.pl").replace(/\/+$/, "");
-  const base = { imie: b.first_name, data_spotkania: fmtDate(b.starts_at), godzina_spotkania: fmtHm(b.starts_at) };
-  const vars = kind === "admin_new" ? { ...base, email: b.email, link_do_panelu: origin + "/admin/rozmowy" }
+  const base = { imie: b.first_name || (kind==="admin_new" ? "Nie podano" : ""), data_spotkania: fmtDate(b.starts_at), godzina_spotkania: fmtHm(b.starts_at) };
+  const vars = kind === "admin_new" ? { ...base, email: b.email || "Nie podano", link_do_panelu: origin + "/admin/rozmowy" }
     : kind === "reminder" ? { ...base, link_do_spotkania: b.meeting_link || origin + "/spotkania/rezerwacja/" + b.access_token }
     : base;
   const r = await dispatch(s, { event, to: b.email, vars, idempotencyKey: kind + "-" + b.id, relatedId: b.id });
   return r.status === "sent" ? { ok: true } : { ok: false, reason: r.status === "simulated" ? "simulated" : r.reason ?? r.status };
 }
-const txt = (min: number, max: number, msg: string) => z.string().trim().min(min, msg).max(max, "Maksymalnie " + max + " znaków.");
+const optionalText = (limit:number) => z.string().trim().max(limit).default("");
 const dateYmd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const timeHm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d(:00)?$/, "Godzina w formacie GG:MM.");
 const RequestSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("processReminders") }),
   z.object({ action: z.literal("getConsultSlots") }),
   z.object({ action: z.literal("createConsultBooking"), data: z.object({
-    startsAt: z.string().datetime(), first_name: txt(1,60,"Podaj imię."), last_name: txt(1,80,"Podaj nazwisko."),
-    email: z.string().trim().toLowerCase().email("Podaj poprawny adres e-mail.").max(254),
+    startsAt: z.string().datetime(), first_name: optionalText(60), last_name: optionalText(80),
+    email: z.string().trim().toLowerCase().max(254).refine(v=>!v || EMAIL.test(v),"Podaj poprawny adres e-mail.").default(""),
     phone: z.string().trim().max(20).regex(/^$|^\+?[0-9 ()-]{7,20}$/,"Podaj poprawny numer telefonu.").default(""),
-    topic: txt(3,150,"Podaj temat rozmowy (min. 3 znaki)."), reason: txt(3,2000,"Opisz krótko, co skłoniło Cię do umówienia rozmowy."),
-    question: txt(3,2000,"Podaj zagadnienie lub pytanie do rozmowy."),
+    topic: optionalText(150), reason: optionalText(2000), question: optionalText(2000),
     consent: z.literal(true, { errorMap: () => ({ message: "Potwierdź zapoznanie się z informacją o przetwarzaniu danych." }) }),
     website: z.string().max(200).default(""), elapsedMs: z.number().int().min(0).default(0)
   }) }),
@@ -267,6 +267,7 @@ async function handle(s: Db, req: Request, raw: unknown) {
   const input = RequestSchema.parse(raw);
   if (input.action === "processReminders") {
     await requireCron(s, req);
+    await s.from("consult_guest_limits").delete().lte("expires_at",new Date().toISOString());
     return await processReminders(s);
   }
   const actor = ADMIN_ACTIONS.has(input.action) ? await requireAdmin(s, req) : AUTH_ACTIONS.has(input.action) ? await requireUser(s, req) : null;
@@ -275,20 +276,37 @@ async function handle(s: Db, req: Request, raw: unknown) {
     case "createConsultBooking": {
       const d = input.data;
       if (d.website || d.elapsedMs < 3000) throw new HttpError(400, "Nie udało się wysłać formularza. Spróbuj ponownie.");
-      const hourAgo = new Date(Date.now()-3600000).toISOString();
-      const { count } = await s.from("consult_bookings").select("id",{count:"exact",head:true}).eq("email",d.email).gte("created_at",hourAgo);
-      if ((count ?? 0) >= 3) throw new HttpError(429,"Zbyt wiele rezerwacji z tego adresu. Spróbuj ponownie później.");
-      const { count: active } = await s.from("consult_bookings").select("id",{count:"exact",head:true}).eq("email",d.email).eq("status","booked").gt("starts_at",new Date().toISOString());
-      if ((active ?? 0) >= 2) throw new HttpError(409,"Masz już zaplanowane rozmowy. Kolejną możesz zarezerwować po ich odbyciu lub anulowaniu.");
+      const user = await userFromRequest(s,req);
+      const identities: [string,string][] = [];
+      if (user) identities.push(["user_id",user.id]);
+      if (d.email) identities.push(["email",d.email]);
+      for (const [field,value] of identities) {
+        const hourAgo = new Date(Date.now()-3600000).toISOString();
+        const { count } = await s.from("consult_bookings").select("id",{count:"exact",head:true}).eq(field,value).gte("created_at",hourAgo);
+        if ((count ?? 0) >= 3) throw new HttpError(429,"Zbyt wiele rezerwacji. Spróbuj ponownie później.");
+        const { count: active } = await s.from("consult_bookings").select("id",{count:"exact",head:true}).eq(field,value).eq("status","booked").gt("starts_at",new Date().toISOString());
+        if ((active ?? 0) >= 2) throw new HttpError(409,"Masz już zaplanowane rozmowy. Kolejną możesz zarezerwować po ich odbyciu lub anulowaniu.");
+      }
       const start = new Date(d.startsAt);
       const valid = (await computeSlots(s)).some(day => day.slots.includes(start.toISOString()));
       if (!valid) throw new HttpError(409,"Ten termin jest już niedostępny. Wybierz inny.");
-      const user = await userFromRequest(s,req);
+      if (!d.email && !user) {
+        const address = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || req.headers.get("x-real-ip") || "unknown";
+        const encode = (v:string)=>new TextEncoder().encode(v);
+        const secret = envKey("SUPABASE_SECRET_KEYS","SUPABASE_SECRET_KEY","SUPABASE_SERVICE_ROLE_KEY");
+        if (!secret) throw new HttpError(503,"Spróbuj ponownie później.");
+        const key = await crypto.subtle.importKey("raw",encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+        const digest = await crypto.subtle.sign("HMAC",key,encode("consult-guest:"+address));
+        const bucket = Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,"0")).join("");
+        const limit = await s.rpc("consume_consult_guest_limit",{p_bucket:bucket});
+        if (limit.error) throw new HttpError(503,"Nie udało się sprawdzić limitu. Spróbuj ponownie.");
+        if (!limit.data) throw new HttpError(429,"Zbyt wiele prób rezerwacji. Spróbuj za godzinę.");
+      }
       const { data: settings } = await s.from("consult_settings").select("default_meeting_link").eq("id",1).maybeSingle();
       const { data: b, error } = await s.from("consult_bookings").insert({
         starts_at:start.toISOString(), ends_at:new Date(start.getTime()+SLOT_MINUTES*60000).toISOString(), user_id:user?.id ?? null,
         first_name:d.first_name,last_name:d.last_name,email:d.email,phone:d.phone || null,topic:d.topic,reason:d.reason,question:d.question,
-        consent_text:CONSENT,meeting_link:settings?.default_meeting_link ?? null
+        ...(!d.email ? {reminder_status:"not_needed"} : {}),consent_text:CONSENT,meeting_link:settings?.default_meeting_link ?? null
       }).select("id, booking_number, first_name, email, starts_at, meeting_link, access_token, user_id").single();
       if (error) throw new HttpError(error.code==="23P01"?409:500,error.code==="23P01"?"Ten termin został przed chwilą zarezerwowany przez kogoś innego. Wybierz inny.":"Nie udało się zapisać rezerwacji.");
       await logEvent(s,b.id,"created",user?"Rezerwacja z konta użytkownika.":"Rezerwacja bez konta.",user?.id ?? null);
@@ -299,9 +317,9 @@ async function handle(s: Db, req: Request, raw: unknown) {
       return { token:b.access_token };
     }
     case "getBookingByToken": {
-      const { data: b } = await s.from("consult_bookings").select("booking_number, starts_at, ends_at, status, confirmation_status, meeting_link, first_name, user_id").eq("access_token",input.data.token).maybeSingle();
+      const { data: b } = await s.from("consult_bookings").select("booking_number, starts_at, ends_at, status, confirmation_status, email, meeting_link, first_name, user_id").eq("access_token",input.data.token).maybeSingle();
       if (!b) return null;
-      return { number:b.booking_number,starts_at:b.starts_at,ends_at:b.ends_at,status:b.status,confirmation:b.confirmation_status,link:b.status==="booked"?b.meeting_link:null,first_name:b.first_name,account:!!b.user_id };
+      return { number:b.booking_number,starts_at:b.starts_at,ends_at:b.ends_at,status:b.status,confirmation:b.email ? b.confirmation_status : "no_email",link:b.status==="booked"?b.meeting_link:null,first_name:b.first_name,account:!!b.user_id };
     }
     case "listMyBookings": {
       const { data,error } = await s.from("consult_bookings").select("id, booking_number, starts_at, ends_at, topic, status, meeting_link, cancelled_at, cancel_reason").eq("user_id",actor!.id).order("starts_at",{ascending:false}).limit(50);
