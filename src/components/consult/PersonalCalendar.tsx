@@ -63,7 +63,7 @@ export function PersonalCalendar({uid}:{uid:string}) {
           <h3 aria-live="polite" className="font-display text-xl capitalize">{first.toLocaleDateString("pl-PL",{month:"long",year:"numeric",timeZone:"UTC"})}</h3>
           <button className="p-3" aria-label="Następny miesiąc" onClick={()=>move(1)}><ChevronRight size={20}/></button>
         </div>
-        <p className="mb-2 text-xs"><span className="text-gold">● 1:1</span>　<span className="text-sky-400">● Webinar</span>　<span className="text-emerald-400">● Na miejscu</span></p>
+        <p className="mb-2 text-xs"><span className="text-gold">● 1:1</span> <span className="text-sky-400">● Webinar</span> <span className="text-emerald-400">● Na miejscu</span></p>
         <div className="grid grid-cols-7 gap-1 text-center">
           {["Pn","Wt","Śr","Cz","Pt","So","Nd"].map(d=><span className="text-xs text-muted-foreground" key={d}>{d}</span>)}
           {Array.from({length:offset},(_,i)=><span key={"gap"+i}/>)}

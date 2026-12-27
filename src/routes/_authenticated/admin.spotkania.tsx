@@ -327,7 +327,7 @@ function Hub({events}:{events:Awaited<ReturnType<typeof adminListMeetings>>}){
  const bad=h.logs.filter(l=>l.status==="failed").length;
  return <section className="my-4 space-y-4 rounded-lg border border-gold/40 p-4 text-sm">
  <nav className="flex flex-wrap gap-4 text-gold underline"><a href="/admin/rozmowy">Rozmowy 1:1 i Zoom</a><a href="/admin/powiadomienia">Szablony i wysyłka</a></nav>
- <p>Rozmowy 1:1 · {h.calls.length}　 Webinary · {upcoming.filter(e=>e.kind==="online").length}　 Zapisy na Zoom · {h.affected}</p>
+ <p>Rozmowy 1:1 · {h.calls.length}  Webinary · {upcoming.filter(e=>e.kind==="online").length}  Zapisy na Zoom · {h.affected}</p>
  {!h.ready&&<p role="alert">Brakuje linku Zoom</p>}
  {bad>0&&<p role="alert">Błędy w ostatnich wysyłkach · {bad}</p>}
  <details open><summary className="cursor-pointer text-gold">Najbliższe terminy</summary>
