@@ -1,11 +1,11 @@
-dialog.tnb-intro{position:fixed;inset:0;margin:0;padding:0;border:none;width:100%;height:100%;max-width:none;max-height:none;overflow:hidden;background:#080604;color:#fff4db;touch-action:none}
+dialog.tnb-intro{position:fixed;z-index:2147483647;inset:0;margin:0;padding:0;border:none;width:100%;height:100vh;height:100dvh;max-width:none;max-height:none;overflow:hidden;background:#080604;color:#fff4db;touch-action:none}
 .tnb-intro::backdrop{background:transparent}
 .tnb-intro button{position:absolute;right:5%;bottom:max(4%,env(safe-area-inset-bottom));background:#0e0906ba;border:1px solid #e8c99177;border-radius:30px;padding:10px 22px;color:#ffe9bf}
 .ti-scene,.ti-flare{position:absolute;inset:0}
 .ti-scene{background:radial-gradient(ellipse at 50% 40%,#563314 0%,#1e120a 30%,#090705 67%,#040303);animation:ti-out var(--time) both}
 .tnb-intro:has(.ti-scene){background:transparent}
 .ti-scene i{position:absolute;width:2px;height:2px;border-radius:50%;background:#ffe5a0;box-shadow:0 0 6px #ffae46;animation:ti-dust 3s infinite alternate}
-.ti-mark{position:absolute;top:41%;left:50%;width:calc(min(71vw,39svh,380px)*var(--size));aspect-ratio:1;transform-origin:69% 26.5%;animation:ti-in var(--time) both}
+.ti-mark{position:absolute;top:41%;left:50%;width:calc(min(71vw,39vh,380px)*var(--size));width:calc(min(71vw,39svh,380px)*var(--size));aspect-ratio:1;transform-origin:69% 26.5%;animation:ti-in var(--time) both}
 .ti-disc{position:absolute;inset:0;border-radius:50%;overflow:hidden}
 .ti-disc{display:grid;place-items:center;box-shadow:0 0 2px 1px #ffdb8d,0 0 45px #f8a73842;font:64px Georgia}
 .ti-disc img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
@@ -26,3 +26,10 @@ dialog.tnb-intro{position:fixed;inset:0;margin:0;padding:0;border:none;width:100
 @keyframes ti-sweep{0%,10%{transform:translateX(-70%)}52%,100%{transform:translateX(70%)}}
 @keyframes ti-orbit{0%,70%,100%{opacity:0}0%{transform:rotate(-125deg)}45%{opacity:var(--light)}70%,100%{transform:rotate(96deg)}}
 @keyframes ti-dust{from{opacity:0}to{opacity:var(--light);transform:translate(9px,-40px)}}
+
+/* Keep the greeting without movement or flashes. */
+.tnb-intro[data-still="true"] .ti-scene,
+.tnb-intro[data-still="true"] .ti-scene *{animation:none}
+.tnb-intro[data-still="true"] .ti-mark{transform:translate(-50%,-50%)}
+.tnb-intro[data-still="true"] :is(.ti-flare,.ti-star,.ti-disc b,.ti-scene i),
+.tnb-intro[data-still="true"] .ti-mark:after{display:none}

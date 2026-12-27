@@ -1,8 +1,9 @@
 // Local preview only. All remote requests are intercepted in this disposable context.
 import assert from "node:assert/strict";
-const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright");
+const { chromium, webkit, devices } = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright");
 const base = "http://127.0.0.1:4173";
-const browser = await chromium.launch();
+const safari = process.env.TNB_WEBKIT === "1";
+const browser = await (safari ? webkit : chromium).launch();
 const user = { id:"00000000-0000-4000-8000-000000000022", email:"editor@example.test", email_confirmed_at:"2026-01-01T00:00:00Z", user_metadata:{}, app_metadata:{} };
 const stamp = new Date().toISOString();
 const settings = { platform_name:"TnB", maintenance_enabled:false, maintenance_message:"Zapowiedź",
@@ -15,7 +16,7 @@ let enrolled=false;
 let booking,meetingLink=null,seen=false,brief=null,paidCalls=0;
 const testDay = new Date().toLocaleDateString("sv-SE",{timeZone:"Europe/Warsaw"});
 const testTime = testDay+"T12:00:00.000Z";
-const page = await browser.newPage({serviceWorkers:"block"});
+const page = await browser.newPage({...(safari ? devices["iPhone 13"] : {}),serviceWorkers:"block"});
 try {
   page.setDefaultTimeout(7500);
   page.on("pageerror", e => errors.push(e.message));
@@ -115,6 +116,40 @@ try {
   });
   await Promise.all([page.waitForResponse(r => r.url().includes("/platform_settings")),page.goto(base+"/auth")]);
   assert.ok(project);
+  await page.setViewportSize({width:390,height:844});
+  settings.entry_intro={mode:"both",seconds:4,kind:"logo"};
+  await page.reload();
+  const scene=page.locator("dialog.tnb-intro[open]");
+  await scene.waitFor();
+  await page.waitForFunction(()=> {
+    const mark=document.querySelector("dialog .ti-mark");
+    return mark && mark.getBoundingClientRect().width>125 && Number(getComputedStyle(mark).opacity)>0.5;
+  });
+  assert.equal(await scene.evaluate(el=>el.getBoundingClientRect().height>=innerHeight-2),true);
+  await scene.locator("button").click();
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await page.goto(base+"/");
+  await scene.waitFor();
+  assert.equal(await scene.getAttribute("data-still"),"true");
+  assert.equal(await scene.locator(".ti-mark").evaluate(el=>getComputedStyle(el).animationName),"none");
+  await scene.waitFor({state:"detached"});
+  await page.emulateMedia({reducedMotion:"no-preference"});
+  settings.entry_intro={mode:"login"};
+  console.log("OK: 390px opening, visible logo, skip, accessible still greeting",safari?"WebKit":"Chromium");
+  if (safari) {
+    await page.goto(base+"/auth?powrot=%2Fadmin%2Fustawienia");
+    await page.locator("#email").fill(user.email);
+    await page.locator("#password").fill("isolated-fixture");
+    await page.locator("#password").press("Enter");
+    await scene.waitFor();
+    await scene.waitFor({state:"detached"});
+    await page.locator("#animacja").waitFor();
+    console.log("OK: WebKit password sign-in");
+    await browser.close();
+    process.exit(0);
+  }
+  await page.setViewportSize({width:1280,height:800});
+  await page.goto(base+"/auth");
   const mark=page.locator('img[alt="Tata Na Baczności"]').first();
   await mark.waitFor();
   await page.waitForFunction(()=>document.querySelector('img[alt="Tata Na Baczności"]')?.getAttribute("src")?.includes("main.png"));
