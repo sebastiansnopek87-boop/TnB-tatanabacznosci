@@ -1,3 +1,5 @@
+import { useQuery } from "@tanstack/react-query";
+import { LoadingMark } from "@/components/tnb/LoadingMark";
 import { createFileRoute } from "@tanstack/react-router";
 import { PageView } from "@/components/pages/PageView";
 import { getPublicPage } from "@/lib/api/pages";
@@ -7,12 +9,6 @@ import { homeDefaultSections, usableHome } from "@/lib/home-content";
 // "/" renders the published home record from the CMS when it is a complete home layout;
 // otherwise the built-in content. Both go through the same renderer as the Visual Builder.
 export const Route = createFileRoute("/")({
-  loader: async () => {
-    try {
-      const p = await getPublicPage({ data: { key: "home" } });
-      return p && usableHome(p.sections) ? { id: p.id, sections: p.sections } : null;
-    } catch { return null; }
-  },
   head: () => ({
     meta: [
       { title: "Tata Na Baczności — Ojcostwo to służba" },
@@ -27,7 +23,13 @@ export const Route = createFileRoute("/")({
 });
 
 function Index() {
-  const page = Route.useLoaderData();
+  // Only load the CMS home after the public gate has admitted this visitor.
+  const home=useQuery({queryKey:["public-home-layout"],staleTime:15000,retry:1,queryFn:async()=>{
+    const p=await getPublicPage({data:{key:"home"}});
+    return p&&usableHome(p.sections)?{id:p.id,sections:p.sections}:null;
+  }});
+  if(home.isPending)return <main className="grid min-h-screen place-items-center"><LoadingMark/></main>;
+  const page=home.data;
   const sections = page?.sections ?? homeDefaultSections();
   return <PageView eyebrow="" title="" intro="" sections={sections} imageSrc={(f) => (page ? pageImageUrl(page.id, f) : undefined)} />;
 }
