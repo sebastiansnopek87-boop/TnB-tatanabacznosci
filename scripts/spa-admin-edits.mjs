@@ -10,6 +10,8 @@ const settings = { platform_name:"TnB", maintenance_enabled:false, maintenance_m
 const record = {id:user.id, slug:"test", title:"Opublikowana", intro:"", status:"published", updated_at:stamp, system_key:null,
   sections:[{id:"s1",kind:"text",heading:"Nagłówek",body:"Treść",image:null,items:[],buttons:[]}],seo_title:"",seo_description:""};
 const errors = [];
+const webinar = {id:user.id,kind:"online",title:"Test webinaru",slug:"proba-webinaru",starts_at:new Date(Date.now()+172800000).toISOString(),ends_at:null,registration_open:true,requires_login:false,requires_approval:false,capacity:null,taken:0,description:"Opis",rules:"",equipment:"",preparation:"",org_notes:"",host:"Sebastian",fee_info:"",summary:"Opis",join_open_minutes:60};
+let enrolled=false;
 let booking,meetingLink=null,seen=false,brief=null,paidCalls=0;
 const testDay = new Date().toLocaleDateString("sv-SE",{timeZone:"Europe/Warsaw"});
 const testTime = testDay+"T12:00:00.000Z";
@@ -57,6 +59,10 @@ try {
       return reply({items:[{id:user.id,seen,message:"Zmiana linku testowego",created_at:stamp}],unread:seen?0:1});
     }
     switch(body?.action) {
+      case "getMeeting":return reply(webinar);
+      case "getMyRegistration":return reply(null);
+      case "registerForMeeting":enrolled=body.data.consent===true&&body.data.email==="";return reply({status:"approved",token:user.id});
+      case "getRegistrationByToken":return reply({...webinar,status:"approved",hasEmail:false,account:true,canCancel:false,joinOpensAt:new Date(Date.now()+169200000).toISOString()});
       case "getEditorDashboard": return reply({aiConfigured:true,model:"test",pending:0,approved:1});
       case "listMaterials": return reply([]);
       case "listSources": return reply([{id:user.id,status:"approved",title:"Notatka autora",content:"Test źródła"}]);
@@ -305,6 +311,26 @@ try {
   await page.getByRole("button",{name:"Wróć do edycji"}).click();
   assert.equal(await page.getByLabel("Temat artykułu",{exact:true}).inputValue(),"Rozmowa z synem");
   console.log("OK: editorial source selection and review without generation");
+  await page.goto(base+"/spotkania/proba-webinaru");
+  const form=page.locator("form").filter({hasText:"Zapisz się na webinar"});
+  await form.waitFor();
+  for(const [width,height] of [[1440,900],[1024,768],[390,844]]){
+    await page.setViewportSize({width,height});
+    assert.ok(await form.evaluate(el=>el.scrollWidth<=el.clientWidth+1),"webinar form width "+width);
+  }
+  await form.locator('input[type="email"]').fill("");
+  await form.locator('input[autocomplete="name"]').fill("");
+  await form.locator('button[type="submit"]').click();
+  await form.getByText("Zaakceptuj wymagane zgody.").waitFor();
+  assert.equal(enrolled,false);
+  await form.locator('input[type="checkbox"]').check();
+  await form.locator('button[type="submit"]').click();
+  await page.getByRole("heading",{name:/Udział potwierdzony/i}).first().waitFor();
+  assert.equal(enrolled,true);
+  assert.equal(await page.getByRole("button",{name:/rezygnuj|anuluj/i}).count(),0);
+  const cal=decodeURIComponent(await page.locator('a[download="Webinar-TnB.ics"]').getAttribute("href"));
+  assert.ok(cal.includes("TRIGGER:-PT24H")&&cal.includes("TRIGGER:-PT1H")&&!cal.includes(user.id));
+  console.log("OK: webinar responsive form, consent, optional fields, confirmation without withdrawal and two private calendar alarms");
   assert.deepEqual(errors,[]);
   console.log("OK: admin header override, independent unsaved fields, reload, CMS draft and visual appearance");
 } catch (error) { console.error(errors,page.url(),(await page.locator("body").innerText()).slice(0,600)); throw error; } finally { await browser.close(); }
