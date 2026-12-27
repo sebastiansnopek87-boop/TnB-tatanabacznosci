@@ -194,7 +194,7 @@ const dateYmd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const timeHm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d(:00)?$/, "Godzina w formacie GG:MM.");
 const RequestSchema = z.discriminatedUnion("action", [
   z.object({action:z.literal("moveCall"),data:z.object({id:z.string().uuid(),previous:z.string().datetime({offset:true}),startsAt:z.string().datetime()})}),
-  z.object({action:z.literal("saveZoom"),data:z.object({previous:z.string().max(500),link:z.string().trim().max(500).regex(/^https:\/\/(?:[a-z0-9-]+\.)*zoom\.us\/j\/\d{9,11}\/?(?:\?pwd=[A-Za-z0-9_.~%+-]+)?$/i,"Wklej link uczestnika Zoom z numerem spotkania i opcjonalnym hasłem.")})}),
+  z.object({action:z.literal("adminSaveZoom"),data:z.object({previous:z.string().max(500),link:z.string().trim().max(500).regex(/^https:\/\/(?:[a-z0-9-]+\.)*zoom\.us\/j\/\d{9,11}\/?(?:\?pwd=[A-Za-z0-9_.~%+-]+)?$/i,"Wklej link uczestnika Zoom z numerem spotkania i opcjonalnym hasłem.")})}),
   z.object({ action: z.literal("processReminders") }),
   z.object({ action: z.literal("getConsultSlots") }),
   z.object({ action: z.literal("createConsultBooking"), data: z.object({
@@ -215,7 +215,7 @@ const RequestSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("adminSaveAvailability"), data: z.object({ intervals: z.array(z.object({ weekday:z.number().int().min(1).max(7), start_time:timeHm, end_time:timeHm, active:z.boolean() })).max(70), defaultLink:z.string().trim().max(500).refine(v=>v==="" || /^https:\/\/\S+$/.test(v),"Link musi zaczynać się od https://") }) }),
   z.object({ action: z.literal("adminBlockDate"), data: z.object({ day: dateYmd, reason:z.string().trim().max(200).default(""), remove:z.boolean().default(false) }) })
 ]);
-const ADMIN_ACTIONS = new Set(["saveZoom","adminListBookings","adminGetBooking","adminUpdateBooking","adminGetAvailability","adminSaveAvailability","adminBlockDate"]);
+const ADMIN_ACTIONS = new Set(["adminSaveZoom","adminListBookings","adminGetBooking","adminUpdateBooking","adminGetAvailability","adminSaveAvailability","adminBlockDate"]);
 const AUTH_ACTIONS = new Set(["moveCall","listMyBookings","cancelMyBooking"]);
 
 async function requireCron(s: Db, req: Request) {
@@ -334,7 +334,7 @@ async function handle(s: Db, req: Request, raw: unknown) {
   }
   const actor = ADMIN_ACTIONS.has(input.action) ? await requireAdmin(s, req) : AUTH_ACTIONS.has(input.action) ? await requireUser(s, req) : null;
   switch (input.action) {
-    case "saveZoom": {
+    case "adminSaveZoom": {
       const {link,previous}=input.data;
       const change=s.from("consult_settings").update({default_meeting_link:link,updated_at:new Date().toISOString()}).eq("id",1);
       const {data,error}=await (previous?change.eq("default_meeting_link",previous):change.is("default_meeting_link",null)).select("id").maybeSingle();

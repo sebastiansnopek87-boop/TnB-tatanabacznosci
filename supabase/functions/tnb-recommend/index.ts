@@ -76,7 +76,8 @@ async function recommend(need:string){
   .lte("published_at",new Date().toISOString()).order("published_at",{ascending:false}).limit(150);
  const docs=[...catalog.map(c=>({...c,article:false})),...(data??[]).map((a:{slug:string;title:string;excerpt:string|null;category:string})=>({...a,article:true,summary:a.excerpt??"",excerpt:""}))];
  const query=words(need), intent=topics(query);
- const ranked=docs.map(d=>{
+ const minor=/\b(?:[1-9]|1[0-7])\s*(?:lat|rok|lata)\b/i.test(need);
+ const ranked=docs.filter(d=>!minor||!/(dorosł|zanim zostanę ojcem)/i.test(d.title)).map(d=>{
    const title=words(d.title), meta=words([d.title,d.category,d.summary].join(" ")), tags=topics(meta);
    const detail=words(d.excerpt);
    const score=intent.reduce((n,t)=>n+(topics(title).includes(t)?5:tags.includes(t)?3:0),0)+

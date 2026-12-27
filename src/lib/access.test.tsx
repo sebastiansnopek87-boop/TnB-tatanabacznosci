@@ -242,7 +242,7 @@ describe("backend role checks (source contract, not a deployed function)", () =>
   const functions = readdirSync(FUNCTIONS_DIR).filter((n) => n.startsWith("tnb-") && existsSync(`${FUNCTIONS_DIR}/${n}/index.ts`)).sort();
   // Functions that expose admin or superadmin operations, and the ones that deliberately do not.
   const WITH_ROLE_CHECK = ["tnb-admin", "tnb-article-newsletter", "tnb-articles", "tnb-brand", "tnb-consult", "tnb-editor-ai", "tnb-editor-materials", "tnb-library-admin", "tnb-library-delivery", "tnb-media-admin", "tnb-meetings", "tnb-notifications", "tnb-orders", "tnb-pages", "tnb-payments", "tnb-platform", "tnb-podcast", "tnb-templates", "tnb-users", "tnb-voice", "tnb-youtube"];
-  const NO_ADMIN_OPERATIONS = ["tnb-assets", "tnb-avatar", "tnb-contact", "tnb-guest-comments", "tnb-health", "tnb-media", "tnb-newsletter", "tnb-recommend"];
+  const NO_ADMIN_OPERATIONS = ["tnb-alerts", "tnb-assets", "tnb-avatar", "tnb-contact", "tnb-guest-comments", "tnb-health", "tnb-media", "tnb-newsletter", "tnb-recommend"];
   const checksAdmin = (code: string) => /_role: "admin"|row\.role === "admin"|hasRole\(ctx(?:, \w+)?, "admin"\)|roleCheck\([\w.]+, [\w.]+, "admin"\)/.test(code);
   const adminActions = (code: string) => [...new Set([...code.matchAll(/"(admin[A-Z][A-Za-z]+)"/g)].map((m) => m[1]!))];
 

@@ -103,5 +103,5 @@ export const adminSaveAvailability = ({ data }: Input<AvailabilityInput>) =>
 export const adminBlockDate = ({ data }: Input<BlockDateInput>) =>
   invoke<{ ok: true }>("adminBlockDate", data);
 
-export const saveZoom=(data:{previous:string;link:string})=>invoke<{ok:true}>("saveZoom",data);
+export const saveZoom=(data:{previous:string;link:string})=>invoke<{ok:true}>("adminSaveZoom",data);
 export const moveCall=(data:{id:string;previous:string;startsAt:string})=>invoke<{ok:true;mail:boolean}>("moveCall",data);
