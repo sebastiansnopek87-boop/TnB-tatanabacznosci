@@ -23,7 +23,7 @@ const MSG: Record<string, { h: string; p: string }> = {
 
 function RegistrationStatus() {
   const { token } = Route.useParams();
-  const q = useQuery({ queryKey: ["meeting-reg", token], queryFn: () => getRegistrationByToken({ data: { token } }), retry: false });
+  const q = useQuery({ queryKey: ["meeting-reg", token], queryFn: () => getRegistrationByToken({ data: { token } }), refetchInterval: 30000, retry: false });
   const r = q.data; const msg = r ? (r.ended && r.status === "approved" ? { h: "Spotkanie zakończone", p: "Dziękujemy za udział." } : MSG[r.status] ?? MSG["pending"]) : null;
   return (
     <PageShell>

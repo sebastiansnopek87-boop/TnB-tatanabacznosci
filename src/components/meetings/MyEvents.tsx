@@ -6,8 +6,8 @@ import { MEETING_KINDS, fmtWhen, type MeetingKind } from "@/lib/meetings";
 import { MyRegBox } from "./MyRegBox";
 
 /** Moje TNB — webinars and LIVE meetings the user signed up for, split into upcoming / ended / cancelled. */
-export function MyEvents() {
-  const q = useQuery({ queryKey: ["my-meeting-regs"], queryFn: () => listMyRegistrations() });
+export function MyEvents({uid}:{uid:string}) {
+  const q = useQuery({ queryKey: ["my-meeting-regs",uid], queryFn: () => listMyRegistrations() });
   if (q.isLoading) return <p className="text-sm text-muted-foreground">Ładowanie…</p>;
   if (q.error) return <p className="text-sm text-destructive">Nie udało się wczytać wydarzeń.</p>;
   const rows = q.data ?? [];

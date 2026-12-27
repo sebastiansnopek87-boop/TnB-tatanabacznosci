@@ -203,7 +203,7 @@ function BookingPage() {
              <section>
                <h2 className="font-display text-xl font-semibold">Twoje dane i opis rozmowy</h2>
                <p className="mt-1 text-sm">{fmtDate(slot)}, godz. {fmtHm(slot)} · 30 minut · <button className="text-gold underline" onClick={()=>{setStep("pick");setErr(null)}} disabled={busy}>Zmień termin</button></p>
-               <p className="mt-2 text-sm text-muted-foreground">Wszystkie pola tekstowe są opcjonalne. {user && <button className="text-gold underline" disabled={busy} onClick={fillProfile}>Uzupełnij z profilu</button>}</p>
+               <p className="mt-2 text-sm text-muted-foreground">Wszystkie pola tekstowe są opcjonalne. Podaj e-mail, jeśli chcesz dostać link Zoom godzinę przed rozmową i powiadomienia o zmianach. {user && <button className="text-gold underline" disabled={busy} onClick={fillProfile}>Uzupełnij z profilu</button>}</p>
                <form className="mt-3 space-y-3" noValidate onSubmit={e=>{e.preventDefault();const issue=validate();setErr(issue);if(!issue) void submit()}}>
                  <fieldset disabled={busy} className="min-w-0 space-y-2">
               <input type="text" name="website" tabIndex={-1} autoComplete="off" value={f.website} onChange={(e) => set("website", e.target.value)} className="hidden" aria-hidden />
@@ -213,7 +213,7 @@ function BookingPage() {
                 <L label="Adres e-mail"><input className={input} type="email" value={f.email} maxLength={254} autoComplete="email" onChange={(e) => set("email", e.target.value)} /></L>
                 <L label="Telefon"><input className={input} type="tel" value={f.phone} maxLength={20} autoComplete="tel" onChange={(e) => set("phone", e.target.value)} /></L>
               </div>
-              {!f.email.trim() && <p className="text-xs text-gold">Bez e-maila nie dostaniesz przypomnienia. Zachowaj prywatny link po rezerwacji.</p>}
+              {!f.email.trim() && <p className="text-xs text-gold">Bez e-maila zachowaj prywatny adres rezerwacji. {user ? "Link Zoom będzie też w Moje TnB." : "Aby zobaczyć termin w Moje TnB, zaloguj się przed zapisem."}</p>}
               <L label="Temat rozmowy"><input className={input} value={f.topic} maxLength={150} onChange={(e) => set("topic", e.target.value)} /></L>
               <details><summary className="cursor-pointer py-1 text-sm text-gold">Dodaj powód lub pytanie (opcjonalnie)</summary>
               <L label="Co skłoniło Cię do umówienia rozmowy?"><textarea className={`${input} h-14`} value={f.reason} maxLength={2000} onChange={(e) => set("reason", e.target.value)} /></L>

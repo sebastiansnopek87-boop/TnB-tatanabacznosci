@@ -96,7 +96,7 @@ export const adminListBookings = ({ data }: Input<BookingListInput>) =>
 export const adminGetBooking = ({ data }: Input<{ id: string }>) =>
   invoke<ConsultBookingDetail>("adminGetBooking", data);
 export const adminUpdateBooking = ({ data }: Input<BookingUpdateInput>) =>
-  invoke<{ ok: true }>("adminUpdateBooking", data);
+  invoke<{ ok: true; delivery?: "queued"|"hour"|"no_email"|"unchanged" }>("adminUpdateBooking", data);
 export const adminGetAvailability = () => invoke<ConsultAvailability>("adminGetAvailability");
 export const adminSaveAvailability = ({ data }: Input<AvailabilityInput>) =>
   invoke<{ ok: true }>("adminSaveAvailability", data);

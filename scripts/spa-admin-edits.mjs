@@ -53,6 +53,9 @@ try {
     const body = req.postData() && req.headers()["content-type"]?.includes("json") ? req.postDataJSON() : {};
     console.log("fixture",url.pathname,body?.action ?? req.method());
     switch(body?.action) {
+      case "listMyPurchases": case "listMySaved": return reply([]);
+      case "listMyBookings": return reply([{id:"call",booking_number:"TEST",status:"booked",starts_at:testTime,ends_at:new Date(Date.now()+86400000).toISOString(),meeting_link:meetingLink,topic:""}]);
+      case "listMyRegistrations": return reply(["approved","pending","cancelled"].map(status=>({id:status,kind:"online",title:"Webinar "+status,starts_at:testTime,slug:null,ended:false,status,meetingCancelled:false,link:null})));
       case "getConsultSlots": return reply([{date:testDay,slots:[testTime]}]);
       case "createConsultBooking": booking=body.data; return reply({token:user.id});
       case "getBookingByToken": return reply({number:"TEST",link:meetingLink,status:"booked",starts_at:testTime,ends_at:testDay+"T12:30:00Z",confirmation:"no_email",account:true});
@@ -263,6 +266,19 @@ try {
   console.log("OK: private calendar export and updated meeting link");
   assert.ok(booking.consent && !booking.email && !booking.first_name && !booking.topic && !booking.reason && !booking.question);
   console.log("OK: compact calendar, no preselection, resuming form, required consent, booking without email");
+  await page.goto(base+"/moje-tnb");
+  const personal = page.locator("#moj-kalendarz");
+  await personal.getByText("Webinar approved").waitFor();
+  await personal.getByText("Webinar pending").waitFor();
+  assert.equal(await personal.getByText("Webinar cancelled").count(),0);
+  assert.equal(await personal.getByText("Dołącz na Zoomie").getAttribute("href"),meetingLink);
+  await personal.getByRole("button",{name:/liczba spotkań: 3/}).click();
+  await personal.getByRole("button",{name:"Następny miesiąc"}).click();
+  await personal.getByText(/Brak zapisów/).waitFor();
+  await personal.getByText("Najbliższe terminy").click();
+  await personal.getByText("Webinar approved").waitFor();
+  assert.ok(await personal.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  console.log("OK: combined calendar, Zoom link, pending and excluded cancelled events, mobile navigation");
   assert.deepEqual(errors,[]);
   console.log("OK: admin header override, independent unsaved fields, reload, CMS draft and visual appearance");
 } catch (error) { console.error(errors,page.url(),(await page.locator("body").innerText()).slice(0,600)); throw error; } finally { await browser.close(); }

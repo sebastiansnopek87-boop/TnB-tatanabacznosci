@@ -175,18 +175,18 @@ async function dispatch(s: Db, input: { event: string; to?: string | null; vars:
     }
   } catch (e) { console.error("consult notification failed", e instanceof Error ? e.message : e); return { status: "failed" as const, reason: "internal_error" }; }
 }
-type BookingMail = "confirmation" | "reminder" | "cancelled_user" | "cancelled_admin" | "admin_new" | "admin_cancelled";
+type BookingMail = "changed" | "waiting" | "confirmation" | "reminder" | "cancelled_user" | "cancelled_admin" | "admin_new" | "admin_cancelled";
 type BookingMailRow = { id: string; booking_number: string; first_name: string; email: string; starts_at: string; meeting_link: string | null; access_token: string; user_id: string | null };
-async function sendBookingMail(s: Db, kind: BookingMail, b: BookingMailRow) {
+async function sendBookingMail(s: Db, kind: BookingMail, b: BookingMailRow, key?: string) {
   if (!b.email && kind !== "admin_new") return {ok:false,reason:"no_email"};
-  const event = ({ confirmation: "booking_created", reminder: "booking_reminder", cancelled_user: "booking_cancelled", cancelled_admin: "booking_cancelled", admin_new: "consult_request_admin", admin_cancelled: null } as Record<string, string | null>)[kind];
+  const event = ({ changed:"booking_link_changed", waiting:"booking_link_pending", confirmation: "booking_created", reminder: "booking_reminder", cancelled_user: "booking_cancelled", cancelled_admin: "booking_cancelled", admin_new: "consult_request_admin", admin_cancelled: null } as Record<string, string | null>)[kind];
   if (!event) return { ok: false, reason: "event_not_integrated" };
   const origin = (Deno.env.get("PUBLIC_SITE_URL") || "https://tatanabacznosci.pl").replace(/\/+$/, "");
-  const base = { imie: b.first_name || (kind==="admin_new" ? "Nie podano" : ""), data_spotkania: fmtDate(b.starts_at), godzina_spotkania: fmtHm(b.starts_at) };
+  const base = { imie: b.first_name || "Nie podano", data_spotkania: fmtDate(b.starts_at), godzina_spotkania: fmtHm(b.starts_at) };
   const vars = kind === "admin_new" ? { ...base, email: b.email || "Nie podano", link_do_panelu: origin + "/admin/rozmowy" }
-    : kind === "reminder" ? { ...base, link_do_spotkania: b.meeting_link || origin + "/spotkania/rezerwacja/" + b.access_token }
+    : kind === "reminder" || kind === "changed" ? { ...base, link_do_spotkania: b.meeting_link || "" }
     : base;
-  const r = await dispatch(s, { event, to: b.email, vars, idempotencyKey: kind + "-" + b.id, relatedId: b.id });
+  const r = await dispatch(s, { event, to: b.email, vars, idempotencyKey: key ?? (kind + "-" + b.id), relatedId: b.id });
   return r.status === "sent" ? { ok: true } : { ok: false, reason: r.status === "simulated" ? "simulated" : r.reason ?? r.status };
 }
 const optionalText = (limit:number) => z.string().trim().max(limit).default("");
@@ -217,7 +217,7 @@ const ADMIN_ACTIONS = new Set(["adminListBookings","adminGetBooking","adminUpdat
 const AUTH_ACTIONS = new Set(["listMyBookings","cancelMyBooking"]);
 
 async function requireCron(s: Db, req: Request) {
-  const token = (req.headers.get("authorization") ?? "").match(/^Bearer ([^\\s,]+)$/)?.[1] ?? "";
+  const token = (req.headers.get("authorization") ?? "").match(/^Bearer ([^\s,]+)$/)?.[1] ?? "";
   if (!token) throw new HttpError(401, "Unauthorized");
   // Primary secret is stored in Supabase Vault; environment secrets remain valid during rotation.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy Supabase result typing; replace with generated database types.
@@ -242,25 +242,85 @@ async function requireCron(s: Db, req: Request) {
   }
   if (!matched) throw new HttpError(401, "Unauthorized");
 }
+// A notice UUID belongs to a single edit. A subsequent edit invalidates older work.
+// Only a logged failure gets a new attempt key. Concurrent runs share the same key.
 async function processReminders(s: Db, now = new Date()) {
-  const { data, error } = await s.from("consult_bookings")
-    .select("id, booking_number, first_name, email, starts_at, meeting_link, access_token, user_id")
-    .eq("status", "booked").eq("reminder_status", "pending")
-    .gt("starts_at", now.toISOString())
-    .lte("starts_at", new Date(now.getTime() + 24 * 3600_000).toISOString())
-    .limit(100);
-  if (error) throw new HttpError(500, "Nie udało się pobrać rezerwacji do przypomnienia.");
-  let sent = 0, skipped = 0;
-  for (const booking of data ?? []) {
-    const result = await sendBookingMail(s, "reminder", booking);
-    const status = result.ok ? "sent" : "skipped";
-    await s.from("consult_bookings").update({
-      reminder_status: status, reminder_error: result.ok ? null : result.reason, reminder_at: now.toISOString()
-    }).eq("id", booking.id).eq("status", "booked");
-    await logEvent(s, booking.id, result.ok ? "reminder_sent" : "reminder_skipped", result.ok ? null : result.reason ?? null);
-    if (result.ok) sent++; else skipped++;
+  const cutoff = new Date(now.getTime()+3600000).toISOString();
+  const {data,error}=await s.from("consult_bookings")
+    .select("id, booking_number, first_name, email, starts_at, meeting_link, access_token, user_id, link_notice, link_attempts, reminder_status, reminder_attempts")
+    .eq("status","booked").neq("email","").gt("ends_at",now.toISOString())
+    .or("link_notice.not.is.null,and(reminder_status.eq.pending,starts_at.gt."+now.toISOString()+",starts_at.lte."+cutoff+")")
+    .order("starts_at").limit(30);
+  if(error) throw new HttpError(500,"Nie udało się sprawdzić przypomnień.");
+  let sent=0,skipped=0;
+  for(const row of data ?? []) {
+    const changed=!!row.link_notice;
+    const due=row.reminder_status==="pending" && Date.parse(row.starts_at)<=now.getTime()+3600000;
+    const attempt=changed ? row.link_attempts : row.reminder_attempts;
+    const key=(changed ? "zoom-change-"+row.link_notice : "zoom-hour-"+row.id)+"-"+attempt;
+    const match=()=> {
+      const current=s.from("consult_bookings").select("id").eq("id",row.id).eq("status","booked");
+      return changed ? current.eq("link_notice",row.link_notice).eq("link_attempts",attempt)
+        : current.is("link_notice",null).eq("reminder_status","pending").eq("reminder_attempts",attempt);
+    };
+    if(!(await match().maybeSingle()).data) continue;
+    const result=await sendBookingMail(s,!row.meeting_link?"waiting":changed?"changed":"reminder",row,key);
+    let ok=result.ok, reason=result.reason;
+    if(reason==="duplicate"){
+      const {data:prior}=await s.from("email_notification_log").select("status").eq("idempotency_key",key).maybeSingle();
+      if(!prior || prior.status==="sending" || prior.status==="pending") continue;
+      ok=["sent","delivered"].includes(prior.status);
+      reason=prior.status==="failed"?"smtp_delivery_failed":prior.status;
+    }
+    const retry=!ok && attempt<2 && (reason==="smtp_delivery_failed" || reason==="internal_error");
+    const patch:Record<string,unknown>={};
+    if(changed){
+      patch["link_attempts"]=attempt+1;
+      if(!retry) patch["link_notice"]=null;
+    } else patch["reminder_attempts"]=attempt+1;
+    if(due && !retry){
+      patch["reminder_status"]=ok?"sent":"failed";
+      patch["reminder_error"]=ok?null:reason;
+      patch["reminder_at"]=now.toISOString();
+    }
+    let update=s.from("consult_bookings").update(patch).eq("id",row.id).eq("status","booked");
+    update=changed?update.eq("link_notice",row.link_notice).eq("link_attempts",attempt)
+      :update.is("link_notice",null).eq("reminder_status","pending").eq("reminder_attempts",attempt);
+    const saved=await update.select("id").maybeSingle();
+    if(!saved.data) continue;
+    await logEvent(s,row.id,ok?"reminder_sent":"reminder_skipped", (changed?"Aktualizacja linku":"Przypomnienie")+(ok?"":": "+reason));
+    if(ok) sent++; else skipped++;
   }
-  return { checked: data?.length ?? 0, sent, skipped };
+  return {checked:data?.length??0,sent,skipped};
+}
+
+type DueRoom = { id:string; email:string; access_token:string; starts_at:string; room_notice:string|null; room_attempts:number; due:boolean; direct_link:string|null };
+async function processRooms(s:Db) {
+  const {data,error}=await s.rpc("tnb_due_rooms");
+  if(error) throw new HttpError(500,"Nie udało się sprawdzić wydarzeń.");
+  const origin=(Deno.env.get("PUBLIC_SITE_URL") || "https://tatanabacznosci.pl").replace(/\/+$/, "");
+  let sent=0;
+  for(const row of (data ?? []) as DueRoom[]) {
+    const event=row.room_notice?"meeting_room_changed":"meeting_reminder";
+    const key=[event,row.id,row.room_notice || Date.parse(row.starts_at),row.room_attempts].join("-");
+    const result=await dispatch(s,{event,to:row.email,relatedId:row.id,idempotencyKey:key,
+      vars:{data_spotkania:fmtDate(row.starts_at),godzina_spotkania:fmtHm(row.starts_at),
+        link_do_spotkania:row.direct_link || origin+"/spotkania/zgloszenie/"+row.access_token}});
+    let status:string=result.status;
+    if(status==="duplicate"){
+      const {data:prior}=await s.from("email_notification_log").select("status").eq("idempotency_key",key).maybeSingle();
+      if(!prior || prior.status==="sending" || prior.status==="pending") continue;
+      status=prior.status;
+    }
+    const retry=status==="failed" && row.room_attempts<2;
+    const patch=retry ? {room_attempts:row.room_attempts+1} :
+      {room_attempts:0,room_notice:null,...(row.due?{reminded_start:row.starts_at}:{})};
+    const q=s.from("meeting_registrations").update(patch).eq("id",row.id).eq("status","approved").eq("room_attempts",row.room_attempts);
+    const saved=await (row.room_notice?q.eq("room_notice",row.room_notice):q.is("room_notice",null));
+    if(saved.error) throw new HttpError(500,"Błąd zapisu powiadomienia.");
+    if(status==="sent") sent++;
+  }
+  return {checked:data?.length??0,sent};
 }
 
 async function handle(s: Db, req: Request, raw: unknown) {
@@ -268,7 +328,7 @@ async function handle(s: Db, req: Request, raw: unknown) {
   if (input.action === "processReminders") {
     await requireCron(s, req);
     await s.from("consult_guest_limits").delete().lte("expires_at",new Date().toISOString());
-    return await processReminders(s);
+    return {...await processReminders(s),events:await processRooms(s)};
   }
   const actor = ADMIN_ACTIONS.has(input.action) ? await requireAdmin(s, req) : AUTH_ACTIONS.has(input.action) ? await requireUser(s, req) : null;
   switch (input.action) {
@@ -354,15 +414,21 @@ async function handle(s: Db, req: Request, raw: unknown) {
       return {booking:b,events:ev ?? []};
     }
     case "adminUpdateBooking": {
-      const d=input.data, now=new Date().toISOString(), cols="id, booking_number, first_name, email, starts_at, meeting_link, access_token, user_id, status";
+      const d=input.data, now=new Date().toISOString(), cols="id, booking_number, first_name, email, starts_at, meeting_link, access_token, user_id, status, ends_at, updated_at, reminder_status";
       const {data:cur}=await s.from("consult_bookings").select(cols).eq("id",d.id).maybeSingle();
       if(!cur) throw new HttpError(404,"Nie znaleziono rezerwacji.");
       if(d.action==="set_link") {
-        const {error}=await s.from("consult_bookings").update({meeting_link:d.link || null}).eq("id",d.id);
-        if(error) throw new HttpError(500,"Nie udało się zapisać linku.");
-        await logEvent(s,d.id,"link_changed",d.link || "Usunięto link",actor!.id);
+        if(cur.status!=="booked" || Date.parse(cur.ends_at)<=Date.now()) throw new HttpError(409,"Spotkanie nie jest aktywne.");
+        const next=d.link || null;
+        if(next===cur.meeting_link) return {ok:true,delivery:"unchanged"};
+        const notify=!!cur.email && (!!cur.meeting_link || cur.reminder_status!=="pending" || Date.parse(cur.starts_at)<=Date.now()+3600000);
+        const {data:saved,error}=await s.from("consult_bookings").update({
+          meeting_link:next,link_notice:notify?crypto.randomUUID():null,link_attempts:0
+        }).eq("id",d.id).eq("status","booked").eq("updated_at",cur.updated_at).select("id").maybeSingle();
+        if(error || !saved) throw new HttpError(409,"Odśwież rezerwację przed ponownym zapisem.");
+        await logEvent(s,d.id,"link_changed",next?"Zapisano link Zoom":"Usunięto link",actor!.id);
         await logAdminEvent(s,{type:"booking_link_changed",actor:actor!.id,objectKind:"booking",objectId:d.id,detail:cur.booking_number});
-        return {ok:true};
+        return {ok:true,delivery:notify?"queued":cur.email?"hour":"no_email"};
       }
       if(cur.status!=="booked") throw new HttpError(409,"Ta rezerwacja ma już status końcowy.");
       const status=d.action==="cancel"?"cancelled_admin":d.action;

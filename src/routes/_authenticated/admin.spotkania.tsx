@@ -96,7 +96,7 @@ type Form = {
 };
 const EMPTY: Form = { title: "", slug: "", kind: "online", summary: "", description: "", rules: "", starts: "", ends: "", location: "", location_public: false, capacity: "", registration_open: false, requires_login: false, requires_approval: true, online_link: "",
   host: "", venue_name: "", address: "", map_url: "", equipment: "", fee_info: "", organizer_contact: "", cancellation_policy: "", is_outdoor: false, route_length: "", route_duration: "",
-  difficulty: "", meeting_point: "", preparation: "", org_notes: "", join_open_minutes: "15", user_can_cancel: true, recording_url: "", recording_access: "participants" };
+  difficulty: "", meeting_point: "", preparation: "", org_notes: "", join_open_minutes: "60", user_can_cancel: true, recording_url: "", recording_access: "participants" };
 const toLocal = (iso: string | null) => { if (!iso) return ""; const d = new Date(iso); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
 const toBase64 = (f: File) => new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1] ?? ""); r.onerror = rej; r.readAsDataURL(f); });
 
@@ -180,8 +180,9 @@ function Editor({ id, onClose, onSaved }: { id: string | null; onClose: () => vo
         <fieldset className="space-y-4 border border-border/60 p-4">
           <legend className="px-2 text-sm font-medium">Webinar online</legend>
           <div className="grid gap-1.5">
-            <Label>Link do pokoju webinaru (Zoom, Google Meet, Jitsi…) — widoczny tylko dla zatwierdzonych uczestników w oknie dołączania</Label>
-            <div className="flex flex-wrap gap-2 sm:flex-nowrap"><Input value={f.online_link} maxLength={500} placeholder="https://" onChange={(e) => set("online_link", e.target.value)} />
+            <Label htmlFor="event-room">Link Zoom dla uczestników tego wydarzenia</Label>
+            <p className="text-sm text-muted-foreground">Wklej adres z zaproszenia dla uczestnika. Zatwierdzone osoby otrzymają e-mail po zmianie adresu i przypomnienie godzinę przed startem. Do otwarcia pokoju e-mail prowadzi do prywatnej strony zgłoszenia.</p>
+            <div className="flex flex-wrap gap-2 sm:flex-nowrap"><Input id="event-room" type="url" value={f.online_link} maxLength={500} placeholder="https://" onChange={(e) => set("online_link", e.target.value)} />
               <Button type="button" variant="outline" onClick={() => set("online_link", `https://meet.jit.si/TNB-${crypto.randomUUID().replace(/-/g, "").slice(0, 20)}`)}>Utwórz pokój Jitsi</Button></div>
             {!f.online_link && <p className="text-xs text-muted-foreground">Bez linku uczestnicy nie zobaczą przycisku „Dołącz do spotkania”.</p>}
           </div>

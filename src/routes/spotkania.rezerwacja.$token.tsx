@@ -75,6 +75,13 @@ function Confirmation() {
             <h1 className="mt-3 font-display text-[2.2rem] font-semibold uppercase leading-tight text-foreground">
               {b.status === "booked" ? "Rezerwacja potwierdzona" : BOOKING_STATUS[b.status as BookingStatus]}
             </h1>
+            {b.status==="booked" && <div className="mt-3 space-y-2 rounded-lg border border-gold/30 bg-card p-4 text-sm leading-relaxed">
+              <h2 className="font-display text-xl text-gold">Co dalej?</h2>
+              <p>{fmtDate(b.starts_at)} · {fmtHm(b.starts_at)}–{fmtHm(b.ends_at)} czasu polskiego · Zoom</p>
+              {b.confirmation !== "no_email" && <p>Godzinę przed rozmową wysyłamy przypomnienie z linkiem Zoom. Jeśli link będzie gotowy później lub ulegnie zmianie, wyślemy osobny e-mail. Sprawdź też folder Spam.</p>}
+              {b.account ? <p>Nawet jeśli e-mail nie dotrze, aktualny link znajdziesz w <Link className="text-gold underline" to="/moje-tnb">Moje TnB → Mój kalendarz</Link>.</p> : <p>Rezerwacja bez konta. Zachowaj prywatny adres poniżej, żeby wrócić po aktualny link Zoom.</p>}
+              <p>Dodaj termin do kalendarza i kilka minut przed rozmową sprawdź mikrofon.</p>
+            </div>}
             {b.status==="booked" && <div className="mt-4 flex flex-wrap items-center gap-3 text-sm">
               <div role="status" className="min-w-0 flex-1">
                 {q.isError ? <p>Nie udało się odświeżyć statusu. Sprawdź połączenie.</p> :
