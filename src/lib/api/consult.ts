@@ -68,7 +68,14 @@ export type ConsultBookingDetail = {
 async function invoke<T>(action: string, data?: unknown): Promise<T> {
   const body = data === undefined ? { action } : { action, data };
   const { data: result, error } = await supabase.functions.invoke<T>("tnb-consult", { body });
-  if (error) throw error;
+  if (error) {
+    if (error.context instanceof Response && [409,429,503].includes(error.context.status)) {
+      const body = await error.context.json().catch(()=>null);
+      if (typeof body?.message==="string") throw new Error(body.message);
+    }
+    if (action==="createConsultBooking") throw new Error("Nie udało się potwierdzić zapisu. Sprawdź dane i dostępność terminu.");
+    throw error;
+  }
   return result as T;
 }
 
