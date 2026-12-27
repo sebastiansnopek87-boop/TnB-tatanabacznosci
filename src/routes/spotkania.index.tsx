@@ -64,7 +64,7 @@ function Meetings() {
                   <p className="font-display text-2xl font-semibold uppercase text-foreground">Brak zaplanowanych spotkań</p>
                   <p className="mt-3 text-sm text-foreground/70">Nowe terminy pojawią się tutaj, gdy tylko je ogłosimy. Do tego czasu zapraszamy do rozmowy 1:1.</p>
                 </div>
-              ) : <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">{upcoming.map((m) => <MeetingCard key={m.id} m={m} />)}</div>}
+              ) : (["online","live"] as const).map(kind=>upcoming.some(m=>m.kind===kind)&&<div className="mt-6" key={kind}><h3 className="mb-3 text-xl text-gold">{kind==="online"?"Webinary na Zoomie":"Spotkania stacjonarne"}</h3><div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">{upcoming.filter(m=>m.kind===kind).map(m=><MeetingCard key={m.id} m={m}/>)}</div></div>)}
           </div>
         </section>
 

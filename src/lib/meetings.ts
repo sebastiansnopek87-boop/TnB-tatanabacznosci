@@ -10,7 +10,7 @@ export const MEETING_STATUS: Record<MeetingStatus, string> = { draft: "Szkic", p
 export const REG_STATUS: Record<RegStatus, string> = { pending: "Oczekuje na decyzję", approved: "Zatwierdzone", rejected: "Odrzucone", cancelled: "Anulowane" };
 export const DIFFICULTY: Record<string, string> = { latwa: "Łatwa", srednia: "Średnia", trudna: "Trudna" };
 
-export type PublicMeeting = {
+export type PublicMeeting = { featured_home?:boolean;
   id: string; slug: string; title: string; kind: MeetingKind; summary: string;
   starts_at: string; ends_at: string | null; location: string | null; has_image: boolean;
   capacity: number | null; taken: number; registration_open: boolean; requires_login: boolean; requires_approval: boolean;
@@ -25,8 +25,8 @@ export type MeetingDetail = PublicMeeting & {
 
 export const meetingImage = (m: { id: string; has_image: boolean }) => (m.has_image ? publicAssetUrl("meeting", m.id) : null);
 /** Effective end: explicit end or start + 2h. */
-export const endOf = (m: { starts_at: string; ends_at: string | null }) => (m.ends_at ? new Date(m.ends_at).getTime() : new Date(m.starts_at).getTime() + 2 * 3600_000);
-export const isPast = (m: { starts_at: string; ends_at: string | null }) => endOf(m) < Date.now();
+export const endOf = (m: { starts_at: string; ends_at: string | null; kind?:string }) => (m.ends_at ? new Date(m.ends_at).getTime() : new Date(m.starts_at).getTime() + (m.kind==="online"?1:2)*3600_000);
+export const isPast = (m: { starts_at: string; ends_at: string | null; kind?:string }) => endOf(m) < Date.now();
 export const freeSeats = (m: { capacity: number | null; taken: number }) => (m.capacity == null ? null : Math.max(0, m.capacity - m.taken));
 
 export function regState(m: PublicMeeting): { label: string; canRegister: boolean } {

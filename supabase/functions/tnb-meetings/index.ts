@@ -66,8 +66,8 @@ async function taken(s: Db, ids: string[]) {
   for (const r of data ?? []) map.set(r.meeting_id, (map.get(r.meeting_id) ?? 0) + 1);
   return map;
 }
-function endOf(m: { starts_at: string; ends_at: string | null }) {
-  return m.ends_at ? new Date(m.ends_at).getTime() : new Date(m.starts_at).getTime() + 3600_000;
+function endOf(m: { starts_at: string; ends_at: string | null; kind?:string }) {
+  return m.ends_at ? new Date(m.ends_at).getTime() : new Date(m.starts_at).getTime() + (m.kind==="online"?1:2)*3600_000;
 }
 type RegStatus = "pending" | "approved" | "rejected" | "cancelled";
 type MyReg = { status: RegStatus; token: string; link: string | null; joinOpensAt: string | null; recording: string | null; address: string | null; meeting_point: string | null; map_url: string | null; canCancel: boolean };

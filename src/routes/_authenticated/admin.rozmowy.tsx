@@ -1,3 +1,4 @@
+import {adminHub} from "@/lib/api/meetings";
 import { saveZoom } from "@/lib/api/consult";
 import { usePendingEdits } from "@/components/admin/usePendingEdits";
 import { createFileRoute } from "@tanstack/react-router";
@@ -216,13 +217,14 @@ function Availability({pending,setPending}: {pending:boolean; setPending:(dirty:
 }
 
 function RoomSettings(){
+ const hub=useQuery({queryKey:["meeting-hub"],queryFn:()=>adminHub()});
  const qc=useQueryClient();
  const q=useQuery({queryKey:["admin-consult-availability"],queryFn:()=>adminGetAvailability()});
  const [draft,setDraft]=useState<{previous:string;link:string}|null>(null);
  usePendingEdits(!!draft,"Wspólny link Zoom");
  const save=useMutation({mutationFn:saveZoom,onSuccess:()=>{
    setDraft(null);
-   for(const name of ["admin-consult-availability","admin-consults","admin-consult","my-consults","my-meeting-regs"])void qc.invalidateQueries({queryKey:[name]});
+   for(const name of ["meeting-hub","admin-consult-availability","admin-consults","admin-consult","my-consults","my-meeting-regs"])void qc.invalidateQueries({queryKey:[name]});
    toast.success("Zapisano wspólny link. Powiadomienia po zmianie adresu są wysyłane automatycznie.");
  },onError:e=>toast.error(errMsg(e))});
  const current=q.data?.defaultLink??"";
@@ -230,9 +232,10 @@ function RoomSettings(){
   <summary className="cursor-pointer text-gold">Wspólny link Zoom · rozmowy i wydarzenia online</summary>
   <p className="my-3 text-sm">Zmiana obejmie także trwające i przyszłe rezerwacje. Uczestnicy otrzymają informację w Moje TnB oraz e-mailem, jeśli podali adres. W Zoomie włącz poczekalnię i wpuszczaj tylko osoby z danego terminu.</p>
   {q.isError?<Button onClick={()=>q.refetch()}>Spróbuj ponownie</Button>:<fieldset disabled={!q.data||save.isPending} className="min-w-0 space-y-3">
+    {current&&<div className="flex flex-wrap items-center gap-3"><a className="text-gold underline" href={current} target="_blank" rel="noopener noreferrer">Otwórz Zoom</a><Button variant="outline" onClick={()=>navigator.clipboard.writeText(current).then(()=>toast.success("Skopiowano link"),()=>toast.error("Skopiuj adres z pola poniżej"))}>Kopiuj adres</Button></div>}
     <Label htmlFor="room-url">Adres uczestnika z zaproszenia Zoom</Label>
     <Input id="room-url" type="url" maxLength={500} value={draft?.link??current} onChange={e=>setDraft({link:e.target.value,previous:draft?.previous??current})}/>
-    <Button disabled={!draft?.link.trim()||draft.link.trim()===current} onClick={()=>{if(draft&&confirm("Zmienić link dla wszystkich aktywnych spotkań i powiadomić uczestników?"))save.mutate(draft)}}>Zapisz link Zoom</Button>
+    <Button disabled={!draft?.link.trim()||draft.link.trim()===current} onClick={()=>{if(draft&&confirm("Liczba aktywnych zapisów Zoom · "+(hub.data?.affected??"brak danych")+". Zmienić link dla wszystkich aktywnych spotkań i powiadomić uczestników?"))save.mutate(draft)}}>Zapisz link Zoom</Button>
     {draft&&<Button variant="outline" onClick={()=>setDraft(null)}>Cofnij</Button>}
   </fieldset>}
  </details>

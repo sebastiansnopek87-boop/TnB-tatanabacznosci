@@ -1,3 +1,5 @@
+import {adminHub,retryTask,setBuffer} from "@/lib/api/meetings";
+import {EVENT_MAP} from "@/lib/notify/registry";
 import { usePendingEdits } from "@/components/admin/usePendingEdits";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -32,6 +34,12 @@ function AdminMeetings() {
 function List({ onEdit, onRegs }: { onEdit: (id: string | null) => void; onRegs: (id: string, t: string, c: number | null) => void }) {
   const qc = useQueryClient();
   const list = useQuery({ queryKey: ["admin-meetings"], queryFn: () => adminListMeetings() });
+  const copy=useMutation({mutationFn:async(id:string)=>{
+    const m=await adminGetMeeting({data:{id}});
+    return adminSaveMeeting({data:{...m,id:null,slug:m.slug.slice(0,104)+"-"+crypto.randomUUID().slice(0,8),title:("Kopia · "+m.title).slice(0,200),
+      kind:m.kind as MeetingKind,difficulty:m.difficulty as Form["difficulty"],recording_access:"participants",recording_url:"",map_url:m.map_url??"",online_link:"",
+      registration_open:false,featured_home:false,registration_from:null,registration_until:null}});
+  },onSuccess:r=>{toast.success("Utworzono szkic. Wybierz nowy termin i włącz zapisy.");void qc.invalidateQueries({queryKey:["admin-meetings"]});onEdit(r.id)},onError:e=>toast.error(errMsg(e))});
   const cancel = useMutation({
     mutationFn: (v: { id: string; reason: string }) => adminCancelMeeting({ data: v }),
     onSuccess: (r) => { toast.success(`Spotkanie odwołane. Anulowane zgłoszenia: ${r.affected}.`); qc.invalidateQueries({ queryKey: ["admin-meetings"] }); qc.invalidateQueries({ queryKey: ["meetings"] }); },
@@ -45,9 +53,10 @@ function List({ onEdit, onRegs }: { onEdit: (id: string | null) => void; onRegs:
   return (
     <div className="max-w-5xl">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-display text-3xl font-semibold uppercase">Spotkania</h1>
+        <h1 className="font-display text-3xl font-semibold uppercase">Centrum spotkań</h1>
         <Button onClick={() => onEdit(null)}>+ Nowe spotkanie</Button>
       </div>
+      <Hub events={list.data??[]}/>
       <div className="mt-6 space-y-3">
         {list.isLoading ? <p className="text-sm text-muted-foreground">Ładowanie…</p>
           : list.error ? <p className="text-sm text-destructive">{errMsg(list.error)}</p>
@@ -70,7 +79,7 @@ function List({ onEdit, onRegs }: { onEdit: (id: string | null) => void; onRegs:
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  <Button size="sm" variant="outline" onClick={() => onEdit(m.id)}>Edytuj</Button>
+                  <Button size="sm" variant="outline" onClick={() => onEdit(m.id)}>Edytuj</Button>{m.kind==="online"&&<Button size="sm" variant="outline" disabled={copy.isPending} onClick={()=>copy.mutate(m.id)}>Powiel szkic</Button>}
                   <Button size="sm" variant="outline" onClick={() => onRegs(m.id, m.title, m.capacity)}>Zgłoszenia</Button>
                   {m.status !== "published" && <Button size="sm" disabled={setSt.isPending} onClick={() => setSt.mutate({ id: m.id, status: "published" })}>Opublikuj</Button>}
                   {m.status === "published" && <Button size="sm" variant="outline" disabled={setSt.isPending} onClick={() => setSt.mutate({ id: m.id, status: "draft" })}>Wycofaj publikację</Button>}
@@ -88,13 +97,14 @@ function List({ onEdit, onRegs }: { onEdit: (id: string | null) => void; onRegs:
 }
 
 type Form = {
+  from:string;until:string;featured_home:boolean;remind_day:boolean;remind_start:boolean;remind_quarter:boolean;
   title: string; slug: string; kind: MeetingKind; summary: string; description: string; rules: string; starts: string; ends: string;
   location: string; location_public: boolean; capacity: string; registration_open: boolean; requires_login: boolean; requires_approval: boolean; online_link: string;
   host: string; venue_name: string; address: string; map_url: string; equipment: string; fee_info: string; organizer_contact: string; cancellation_policy: string;
   is_outdoor: boolean; route_length: string; route_duration: string; difficulty: "" | "latwa" | "srednia" | "trudna"; meeting_point: string; preparation: string; org_notes: string;
   join_open_minutes: string; user_can_cancel: boolean; recording_url: string; recording_access: "participants" | "public";
 };
-const EMPTY: Form = { title: "", slug: "", kind: "online", summary: "", description: "", rules: "", starts: "", ends: "", location: "", location_public: false, capacity: "", registration_open: false, requires_login: false, requires_approval: true, online_link: "",
+const EMPTY: Form = { from:"",until:"",featured_home:false,remind_day:true,remind_start:true,remind_quarter:true, title: "", slug: "", kind: "online", summary: "", description: "", rules: "", starts: "", ends: "", location: "", location_public: false, capacity: "", registration_open: false, requires_login: false, requires_approval: true, online_link: "",
   host: "", venue_name: "", address: "", map_url: "", equipment: "", fee_info: "", organizer_contact: "", cancellation_policy: "", is_outdoor: false, route_length: "", route_duration: "",
   difficulty: "", meeting_point: "", preparation: "", org_notes: "", join_open_minutes: "60", user_can_cancel: true, recording_url: "", recording_access: "participants" };
 const toLocal = (iso: string | null) => { if (!iso) return ""; const d = new Date(iso); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
@@ -108,7 +118,7 @@ function Editor({ id, onClose, onSaved }: { id: string | null; onClose: () => vo
   useEffect(() => {
     if (dirty) return;
     const m = cur.data; if (!m) return;
-    setF({ title: m.title, slug: m.slug, kind: m.kind as MeetingKind, summary: m.summary, description: m.description, rules: m.rules, starts: toLocal(m.starts_at), ends: toLocal(m.ends_at),
+    setF({ from:toLocal(m.registration_from),until:toLocal(m.registration_until),featured_home:m.featured_home,remind_day:m.remind_day,remind_quarter:m.remind_quarter,remind_start:m.remind_start,title: m.title, slug: m.slug, kind: m.kind as MeetingKind, summary: m.summary, description: m.description, rules: m.rules, starts: toLocal(m.starts_at), ends: toLocal(m.ends_at),
       location: m.location, location_public: m.location_public, capacity: m.capacity ? String(m.capacity) : "", registration_open: m.registration_open,
       requires_login: m.requires_login, requires_approval: m.requires_approval, online_link: m.online_link ?? "",
       host: m.host, venue_name: m.venue_name, address: m.address, map_url: m.map_url ?? "", equipment: m.equipment, fee_info: m.fee_info, organizer_contact: m.organizer_contact,
@@ -124,6 +134,8 @@ function Editor({ id, onClose, onSaved }: { id: string | null; onClose: () => vo
       const cap = f.capacity.trim() ? Number(f.capacity) : null;
       if (cap !== null && (!Number.isInteger(cap) || cap < 1)) throw new Error("Limit uczestników musi być liczbą całkowitą większą od zera.");
       return adminSaveMeeting({ data: {
+        registration_from:f.from?new Date(f.from).toISOString():null,registration_until:f.until?new Date(f.until).toISOString():null,
+        featured_home:f.featured_home,remind_day:f.remind_day,remind_start:f.remind_start,remind_quarter:f.remind_quarter,
         id, slug: f.slug, title: f.title, kind: f.kind, summary: f.summary, description: f.description, rules: f.rules,
         starts_at: new Date(f.starts).toISOString(), ends_at: f.ends ? new Date(f.ends).toISOString() : null,
         location: f.location, location_public: f.location_public, capacity: cap, registration_open: f.registration_open,
@@ -147,7 +159,7 @@ function Editor({ id, onClose, onSaved }: { id: string | null; onClose: () => vo
   usePendingEdits(dirty || working, "Spotkanie");
   if (id && cur.error && !cur.data) return <p role="alert" className="text-destructive">{errMsg(cur.error)}</p>;
   if (id && cur.isLoading) return <p className="text-sm text-muted-foreground">Ładowanie…</p>;
-  const sw = (k: "location_public" | "registration_open" | "requires_login" | "requires_approval" | "is_outdoor" | "user_can_cancel", label: string) => (
+  const sw = (k: "featured_home"|"remind_day"|"remind_start"|"remind_quarter"|"location_public" | "registration_open" | "requires_login" | "requires_approval" | "is_outdoor" | "user_can_cancel", label: string) => (
     <label className="flex items-center justify-between gap-3 border border-border/60 p-3 text-sm"><span>{label}</span><Switch checked={f[k]} onCheckedChange={(v) => set(k, v)} /></label>
   );
   return (
@@ -175,7 +187,7 @@ function Editor({ id, onClose, onSaved }: { id: string | null; onClose: () => vo
         <Label className="grid gap-1.5"><span>Opłata (puste = bezpłatne)</span><Input value={f.fee_info} maxLength={500} onChange={(e) => set("fee_info", e.target.value)} /></Label>
         <Label className="grid gap-1.5"><span>Kontakt do organizatora</span><Input value={f.organizer_contact} maxLength={300} onChange={(e) => set("organizer_contact", e.target.value)} /></Label>
       </div>
-      <Label className="grid gap-1.5"><span>Zasady rezygnacji z udziału</span><Textarea value={f.cancellation_policy} maxLength={2000} onChange={(e) => set("cancellation_policy", e.target.value)} /></Label>
+      {f.kind==="live"&&<Label className="grid gap-1.5"><span>Zasady rezygnacji z udziału</span><Textarea value={f.cancellation_policy} maxLength={2000} onChange={(e) => set("cancellation_policy", e.target.value)} /></Label>}
       {f.kind === "online" ? (
         <fieldset className="space-y-4 border border-border/60 p-4">
           <legend className="px-2 text-sm font-medium">Webinar online</legend>
@@ -183,7 +195,14 @@ function Editor({ id, onClose, onSaved }: { id: string | null; onClose: () => vo
             <p className="text-sm">Wydarzenie korzysta ze wspólnego pokoju Zoom. <a className="text-gold underline" href="/admin/rozmowy">Ustawienia Zoom</a></p>
             <p className="text-xs text-muted-foreground">Godzinę wcześniej zatwierdzeni uczestnicy otrzymają link. Do otwarcia pokoju e-mail prowadzi do prywatnej strony zgłoszenia.</p>
           </div>
-          <Label className="grid gap-1.5"><span>Przycisk „Dołącz” pojawia się (minut przed startem)</span><Input type="number" min={0} max={240} value={f.join_open_minutes} onChange={(e) => set("join_open_minutes", e.target.value)} /></Label>
+          <p>Automatyczne potwierdzenie · bez anulowania przez uczestnika. Domyślnie 60 minut. Link Zoom godzinę przed startem.</p>
+          <div className="grid gap-3 sm:grid-cols-2">
+           <Label>Zapisy od<Input type="datetime-local" value={f.from} onChange={e=>set("from",e.target.value)}/></Label>
+           <Label>Zapisy do<Input type="datetime-local" value={f.until} onChange={e=>set("until",e.target.value)}/></Label>
+           {sw("featured_home","Pokaż na stronie głównej")}{sw("remind_day","Przypomnienie dzień wcześniej")}
+           {sw("remind_quarter","Przypomnienie 15 minut przed")}{sw("remind_start","Powiadomienie na start")}
+          </div>
+          <details className="border border-border p-3"><summary>Podgląd treści</summary><h2 className="text-xl text-gold">{f.title}</h2><p>{f.host} · {f.starts.replace("T"," ")} · {f.fee_info||"Bezpłatnie"}</p><p>{f.summary}</p><p className="whitespace-pre-line">{f.description}</p><p>{f.rules}</p></details>
           <Label className="grid gap-1.5"><span>Nagranie po zakończeniu (link https)</span><Input value={f.recording_url} maxLength={500} placeholder="https://" onChange={(e) => set("recording_url", e.target.value)} /></Label>
           <div><Label>Kto może odtworzyć nagranie</Label>
             <Select value={f.recording_access} onValueChange={(v) => set("recording_access", v as Form["recording_access"])}><SelectTrigger><SelectValue /></SelectTrigger>
@@ -220,9 +239,9 @@ function Editor({ id, onClose, onSaved }: { id: string | null; onClose: () => vo
       <div className="grid gap-2 sm:grid-cols-2">
         {f.kind === "live" && sw("location_public", "Pokaż adres i punkt zbiórki publicznie")}
         {sw("registration_open", "Zapisy włączone")}
-        {sw("requires_login", "Zapisy tylko dla zalogowanych")}
+        {f.kind==="live"&&<>{sw("requires_login", "Zapisy tylko dla zalogowanych")}
         {sw("requires_approval", "Zgłoszenia wymagają zatwierdzenia")}
-        {sw("user_can_cancel", "Uczestnik może sam zrezygnować przed startem")}
+        {sw("user_can_cancel", "Uczestnik może sam zrezygnować przed startem")}</>}
       </div>
       <div className="flex gap-2"><Button disabled={save.isPending} onClick={() => save.mutate()}>{save.isPending ? "Zapisywanie…" : id ? "Zapisz zmiany" : "Zapisz szkic"}</Button></div>
       <div className="border-t border-border/60 pt-5">
@@ -293,4 +312,33 @@ function Registrations({ id, title, capacity, onClose }: { id: string; title: st
       </div>
     </div>
   );
+}
+
+function Hub({events}:{events:Awaited<ReturnType<typeof adminListMeetings>>}){
+ const q=useQuery({queryKey:["meeting-hub"],queryFn:()=>adminHub(),refetchInterval:60000});
+ const [gap,setGap]=useState<string|null>(null);
+ const qc=useQueryClient();
+ const save=useMutation({mutationFn:setBuffer,onSuccess:()=>{setGap(null);void q.refetch();void qc.invalidateQueries({queryKey:["consult-slots"]});toast.success("Zapisano przerwę dla nowych terminów.")},onError:e=>toast.error(errMsg(e))});
+ const retry=useMutation({mutationFn:retryTask,onSuccess:()=>{void q.refetch();toast.success("Zlecono ponowną próbę.")},onError:e=>toast.error(errMsg(e))});
+ const h=q.data;
+ if(!h)return q.isError?<Button onClick={()=>q.refetch()}>Ponów odczyt raportu</Button>:<p>Sprawdzam terminy…</p>;
+ const upcoming=events.filter(e=>e.status==="published"&&!e.cancelled_at&&Date.parse(e.starts_at)>Date.now());
+ const agenda=[...upcoming.map(e=>({time:e.starts_at,label:e.title+" · zapisani "+e.approved})),...h.calls.map(c=>({time:c.starts_at,label:"Rozmowa 1:1"}))].sort((a,b)=>Date.parse(a.time)-Date.parse(b.time));
+ const bad=h.logs.filter(l=>l.status==="failed").length;
+ return <section className="my-4 space-y-4 rounded-lg border border-gold/40 p-4 text-sm">
+ <nav className="flex flex-wrap gap-4 text-gold underline"><a href="/admin/rozmowy">Rozmowy 1:1 i Zoom</a><a href="/admin/powiadomienia">Szablony i wysyłka</a></nav>
+ <p>Rozmowy 1:1 · {h.calls.length}　 Webinary · {upcoming.filter(e=>e.kind==="online").length}　 Zapisy na Zoom · {h.affected}</p>
+ {!h.ready&&<p role="alert">Brakuje linku Zoom</p>}
+ {bad>0&&<p role="alert">Błędy w ostatnich wysyłkach · {bad}</p>}
+ <details open><summary className="cursor-pointer text-gold">Najbliższe terminy</summary>
+ {!agenda.length&&<p>Brak nadchodzących spotkań</p>}
+ <div className="max-h-52 overflow-auto">{agenda.map((a,i)=><p key={i} className="border-b py-2">{fmtDate(a.time)} · {a.label}</p>)}</div></details>
+ <form className="flex flex-wrap items-end gap-3" onSubmit={e=>{e.preventDefault();save.mutate(Number(gap))}}>
+ <label>Przerwa między spotkaniami Zoom w minutach<Input type="number" required min={0} max={120} value={gap??h.minutes} onChange={e=>setGap(e.target.value)}/></label>
+ <Button disabled={save.isPending||gap===null}>Zapisz przerwę</Button></form>
+ <details><summary className="cursor-pointer text-gold">Historia zmian Zoom i ostatnie wysyłki</summary>
+ {h.history.map(l=><p key={l.created_at}>{fmtDate(l.created_at)} · Zmiana Zoom · {l.result}</p>)}
+ {h.failed.map(t=><p key={t.id}>{fmtDate(t.slot)} · {t.event} <Button disabled={retry.isPending} onClick={()=>retry.mutate(t.id)}>Ponów wysyłkę</Button></p>)}
+ {h.logs.map((l,i)=><p className="border-b py-2" key={i}>{fmtDate(l.created_at)} · {EVENT_MAP[l.kind]?.name??l.kind} · {({sent:"Wysłano",delivered:"Dostarczono",failed:"Błąd",skipped:"Pominięto",simulated:"Symulacja"} as Record<string,string>)[l.status]??l.status}</p>)}</details>
+ </section>;
 }
