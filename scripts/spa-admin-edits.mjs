@@ -60,7 +60,7 @@ try {
     }
     switch(body?.action) {
       case "getMeeting":return reply(webinar);
-      case "getMyRegistration":return reply(null);
+      case "getMyRegistration":return route.fulfill({headers,contentType:"application/json",body:"null"});
       case "registerForMeeting":enrolled=body.data.consent===true&&body.data.email==="";return reply({status:"approved",token:user.id});
       case "getRegistrationByToken":return reply({...webinar,status:"approved",hasEmail:false,account:true,canCancel:false,joinOpensAt:new Date(Date.now()+169200000).toISOString()});
       case "getEditorDashboard": return reply({aiConfigured:true,model:"test",pending:0,approved:1});
