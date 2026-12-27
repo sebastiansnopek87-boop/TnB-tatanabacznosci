@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useAuth } from "@/hooks/use-auth";
 import { usePlatformSettings } from "@/hooks/use-platform-settings";
@@ -17,34 +18,54 @@ export function EntryController({path}:{path:string}) {
   const [active,setActive] = useState<EntryIntro|null>(null);
   const [login,setLogin] = useState(false);
   const first = useRef(true);
+  const [visible,setVisible] = useState(!document.hidden);
+  useEffect(()=>{
+    const sync = () => setVisible(!document.hidden);
+    document.addEventListener("visibilitychange",sync);
+    sync();
+    return ()=>document.removeEventListener("visibilitychange",sync);
+  },[]);
   useEffect(()=>{
     const enter = () => setLogin(true);
     window.addEventListener("tnb-login-complete",enter);
     return ()=>window.removeEventListener("tnb-login-complete",enter);
   },[]);
   useEffect(()=>{
-    if (path === "/auth" || path.startsWith("/reset-password")) {
+    if (path.startsWith("/reset-password")) {
       first.current = false;
+      setLogin(false);
       setActive(null);
       return;
     }
-    if (!data || status==="loading" || (!first.current && !login)) return;
+    if (!data || status==="loading" || !visible || (!first.current && !login)) return;
+    if (path==="/auth" && (login || user || location.search.includes("error") || location.hash)) {
+      first.current = false;
+      return;
+    }
+    if (login && !user) return;
     const config = {...defaults,...data.entry_intro};
     first.current = false;
     setLogin(false);
-    if ((login && !user) || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     if (config.mode==="both" || config.mode===(login?"login":"load")) setActive(config);
-  },[path,status,user,data,login]);
-  return active ? <IntroPlayer config={active} close={()=>setActive(null)} /> : null;
+  },[path,status,user,data,login,visible]);
+  return active && visible ? <IntroPlayer automatic config={active} close={()=>setActive(null)} /> : null;
 }
 
-export function IntroPlayer({config:c,src,close}:{config:EntryIntro;src?:string;close:(failed?:boolean)=>void}) {
+export function IntroPlayer({config:c,src,close,automatic=false}:{automatic?:boolean;config:EntryIntro;src?:string;close:(failed?:boolean)=>void}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const {user} = useAuth();
   const logo = brandSrc(useBrand()?.logo);
+  const [reduced] = useState(()=>automatic && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  const [fallback,setFallback] = useState(false);
+  const [broken,setBroken] = useState(false);
+  const film = c.kind==="video" && !fallback && !reduced;
+  const seconds = reduced ? 1.4 : fallback ? 1.8 : c.seconds;
   const done = useRef(close);
-  done.current = close;
+  done.current = failed=>{
+    if (failed && automatic && film) setFallback(true);
+    else close(failed);
+  };
   const raw = user?.user_metadata?.["first_name"] || user?.user_metadata?.["full_name"];
   const name = typeof raw==="string" ? raw.trim().split(/\s/)[0] ?? "" : "";
   const greeting = c.greeting.includes("{imię}") && !/^[\p{L}-]{1,28}$/u.test(name)
@@ -52,10 +73,11 @@ export function IntroPlayer({config:c,src,close}:{config:EntryIntro;src?:string;
   useEffect(()=>{
     const el = dialog.current!;
     let live = true;
-    el.showModal();
+    if (typeof el.showModal==="function") el.showModal();
+    else el.setAttribute("open","");
     const end = (failed=false)=>{ if(live) done.current(failed); };
     const movie = video.current;
-    let timer = window.setTimeout(()=>end(!!movie), movie ? 3000 : c.seconds*1000);
+    let timer = window.setTimeout(()=>end(!!movie), movie ? 3000 : seconds*1000);
     if(movie) {
       movie.muted = true;
       movie.play().then(()=>{
@@ -64,17 +86,17 @@ export function IntroPlayer({config:c,src,close}:{config:EntryIntro;src?:string;
         timer = window.setTimeout(()=>end(),15000);
       }).catch(()=>end(true));
     }
-    return ()=>{live=false; clearTimeout(timer); el.close();};
-  },[c.seconds]);
-  return <dialog ref={dialog} className="tnb-intro" aria-label="Powitanie TnB" onCancel={()=>close()}
-    style={{"--time":c.seconds+"s","--light":c.light/100,"--size":c.size/100} as CSSProperties}>
-    {c.kind==="video" ? <video ref={video} muted playsInline src={src || introUrl(c.revision)}
-      style={{width:"100%",height:"100%",objectFit:c.fit}} onEnded={()=>close()} onError={()=>close(true)}/> :
+    return ()=>{live=false; clearTimeout(timer); el.close?.();};
+  },[seconds,film]);
+  return createPortal(<dialog data-film={film} ref={dialog} className="tnb-intro" data-still={reduced} aria-label="Powitanie TnB" onCancel={()=>close()}
+    style={{"--time":seconds+"s","--light":c.light/100,"--size":c.size/100} as CSSProperties}>
+    {film ? <video ref={video} muted playsInline src={src || introUrl(c.revision)}
+      style={{width:"100%",height:"100%",objectFit:c.fit}} onEnded={()=>close()} onError={()=>done.current(true)}/> :
     <div className="ti-scene">
       {Array.from({length:36},(_,i)=><i key={i} style={{left:(i*37%99)+"%",top:(i*i*17%97)+"%",animationDelay:-i*.13+"s"}}/>)}
       <div className="ti-mark">
         <div className="ti-disc">
-          {logo ? <img src={logo} alt="TnB" onError={()=>close(true)}/> : "TnB"}
+          {logo && !broken ? <img src={logo} alt="TnB" onError={()=>setBroken(true)}/> : "TnB"}
           <b/>
         </div>
         <div className="ti-star"/>
@@ -83,5 +105,5 @@ export function IntroPlayer({config:c,src,close}:{config:EntryIntro;src?:string;
       <div className="ti-flare"/>
     </div>}
     <button type="button" onClick={()=>close()}>Pomiń</button>
-  </dialog>;
+  </dialog>,document.body);
 }
