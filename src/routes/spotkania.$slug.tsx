@@ -133,7 +133,7 @@ function Registration({ m }: { m: MeetingDetail }) {
       setName((v) => v || md["full_name"] || md["name"] || ""); setEmail((v) => v || u.email || "");
     });
   }, []);
-  const mine = useQuery({ queryKey: ["my-meeting-reg", m.id, userId], queryFn: () => getMyRegistration({ data: { meetingId: m.id } }), enabled: !!userId });
+  const mine = useQuery({ queryKey: ["my-meeting-reg", m.id, userId], queryFn: () => getMyRegistration({ data: { meetingId: m.id } }), enabled: !!userId,refetchInterval:60000 });
 
   const box = "mt-12 border border-gold/40 bg-surface-deep p-6";
   if(userId===undefined||(userId&&mine.isPending))return <p>Sprawdzam zapisy…</p>;
@@ -166,7 +166,7 @@ function Registration({ m }: { m: MeetingDetail }) {
         guestKey=localStorage.getItem(storage)||crypto.randomUUID();
         localStorage.setItem(storage,guestKey);
       }
-      const r = await registerForMeeting({ data: { guestKey,meetingId: m.id, name, email, phone, message, consent: true, website, elapsedMs: Date.now() - started.current } });
+      const r = await registerForMeeting({ data: { ...(guestKey?{guestKey}:{}),meetingId: m.id, name, email, phone, message, consent: true, website, elapsedMs: Date.now() - started.current } });
       if ("error" in r) { setErr(r.error); setBusy(false); return; }
       navigate({ to: "/spotkania/zgloszenie/$token", params: { token: r.token } });
     } catch { setErr("Nie udało się wysłać zgłoszenia. Sprawdź dane i spróbuj ponownie."); setBusy(false); }

@@ -161,11 +161,10 @@ async function dispatch(s: Db,input:{event:string;to?:string|null;vars:Vars;idem
   } catch(e){console.error("meeting notification failed",e instanceof Error?e.message:e);return {status:"failed" as const,reason:"internal_error"};}
 }
 const origin=()=> (Deno.env.get("PUBLIC_SITE_URL") || "https://tatanabacznosci.pl").replace(/\/+$/,"");
-async function notifyRegistration(s:Db,event:string,r:{id:string;name:string;email:string;access_token:string},startsAt:string,keySuffix="",direct=""){
+async function notifyRegistration(s:Db,event:string,r:{id:string;name:string;email:string;access_token:string},startsAt:string,keySuffix=""){
   if(!r.email)return;
   const vars:Record<string,string>={imie:r.name.split(/\s+/)[0] || r.name,data_spotkania:new Date(startsAt).toLocaleDateString("pl-PL",{weekday:"long",day:"numeric",month:"long",year:"numeric",timeZone:"Europe/Warsaw"}).replace(/^./,x=>x.toUpperCase()),godzina_spotkania:new Date(startsAt).toLocaleTimeString("pl-PL",{hour:"2-digit",minute:"2-digit",timeZone:"Europe/Warsaw"})};
   if(event==="webinar_created"||event==="meeting_approved" || event==="meeting_changed") vars["link_do_spotkania"]=origin()+"/spotkania/zgloszenie/"+r.access_token;
-  if(direct)vars["link_do_spotkania"]=direct;
   return await dispatch(s,{event,to:r.email,vars,idempotencyKey:event+"-"+r.id+keySuffix,relatedId:r.id});
 }
 const meetingInput=z.object({
@@ -346,7 +345,8 @@ async function handle(s:Db,req:Request,raw:unknown) {
       if(d.email && m.kind==="online" && status==="approved" && Date.parse(m.starts_at)<=Date.now()+3600000){
         const {data:room}=await s.from("meetings").select("online_link").eq("id",m.id).eq("status","published").is("cancelled_at",null).maybeSingle();
         if(room?.online_link){
-          const sent=await notifyRegistration(s,"meeting_reminder",{...r,email:d.email,name:d.name},m.starts_at,"-late",room.online_link);
+          const sent=await dispatch(s,{event:"meeting_reminder",to:d.email,relatedId:r.id,idempotencyKey:["meeting_reminder",r.id,Date.parse(m.starts_at),0].join("-"),
+            vars:{data_spotkania:new Date(m.starts_at).toLocaleDateString("pl-PL",{timeZone:"Europe/Warsaw"}),godzina_spotkania:new Date(m.starts_at).toLocaleTimeString("pl-PL",{hour:"2-digit",minute:"2-digit",timeZone:"Europe/Warsaw"}),link_do_spotkania:room.online_link}});
           if(sent?.status==="sent")await s.from("meeting_registrations").update({reminded_start:m.starts_at}).eq("id",r.id);
         }
       } else if(d.email)await notifyRegistration(s,m.kind==="online"?"webinar_created":status==="approved"?"meeting_approved":"meeting_registration",{id:r.id,name:d.name,email:d.email,access_token:r.access_token},m.starts_at);
@@ -381,7 +381,11 @@ async function handle(s:Db,req:Request,raw:unknown) {
       const d=input.data;
       if(d.ends_at && new Date(d.ends_at)<=new Date(d.starts_at))throw new HttpError(400,"Zakończenie musi być późniejsze niż rozpoczęcie.");
       const {id,online_link,map_url,recording_url,...rest}=d;
-      if(rest.kind==="online")rest.is_outdoor=false;
+      if(rest.kind==="online"){
+        rest.is_outdoor=false;
+        rest.cancellation_policy="Zapis na webinar jest ostateczny. Nie można go anulować.";
+        if(!rest.ends_at)rest.ends_at=new Date(Date.parse(rest.starts_at)+3600000).toISOString();
+      }
       const {data:prev}=id?await s.from("meetings").select("starts_at,location,address,meeting_point,cancelled_at").eq("id",id).maybeSingle():{data:null};
       if(prev?.cancelled_at)throw new HttpError(409,"Spotkanie jest odwołane — nie można go edytować.");
       const row={...rest,online_link:online_link || null,map_url:map_url || null,recording_url:recording_url || null};
