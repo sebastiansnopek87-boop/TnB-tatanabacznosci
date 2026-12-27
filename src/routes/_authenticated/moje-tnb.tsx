@@ -1,3 +1,4 @@
+import { PersonalCalendar } from "@/components/consult/PersonalCalendar";
 import { commentAccess } from "@/lib/api/article-comment-access";
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
@@ -42,12 +43,13 @@ function MojeTnb() {
       <QuickAction icon={<BookOpen />} title="Odkrywaj treści" description="Biblioteka TNB" to="/biblioteka" />
       <QuickAction icon={<FolderOpen />} title="Moje materiały" description="Twoja kolekcja" onClick={() => jump('moje-materialy')} />
       <QuickAction icon={<MessageCircle />} title="Umów rozmowę" description="Spotkajmy się 1:1" to="/spotkania/rozmowa-1-1" />
-      <QuickAction icon={<CalendarDays />} title="Nadchodzące spotkania" description="Twoje terminy" onClick={() => jump('moje-spotkania')} />
+      <QuickAction icon={<CalendarDays />} title="Mój kalendarz" description="Rozmowy i wydarzenia" onClick={() => jump('moj-kalendarz')} />
     </nav>
+    {user && <PersonalCalendar key={user.id} uid={user.id}/>}
     <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-b border-border/60 pb-4"><h2 className="font-display text-2xl">Moja przestrzeń</h2><Button variant="ghost" className="h-auto px-0 py-1 text-xs text-gold" onClick={() => jump('zapisane-artykuly')}>Zapisane artykuły<ArrowUpRight className="size-3" /></Button></div>
     {user ? <div className="grid min-w-0 gap-x-10 lg:grid-cols-2">
-      <Space id="moje-spotkania" title="Najbliższe spotkania"><MyEvents /></Space>
-      <Space id="moje-rozmowy" title="Moje rozmowy"><MyMeetings /></Space>
+      <Space id="moje-spotkania" title="Najbliższe spotkania"><MyEvents uid={user.id} /></Space>
+      <Space id="moje-rozmowy" title="Moje rozmowy"><MyMeetings uid={user.id} /></Space>
       <Space id="zapisane-artykuly" title="Zapisane artykuły"><MyArticles uid={user.id} /></Space>
       <Space id="moje-materialy" title="Moje materiały"><MyPurchases /></Space>
     </div> : <p role="status" className="py-8 text-muted-foreground">Ładowanie Twojej przestrzeni…</p>}

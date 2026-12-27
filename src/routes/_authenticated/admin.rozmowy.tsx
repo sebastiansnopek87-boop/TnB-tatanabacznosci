@@ -93,7 +93,7 @@ function Details({ id, onClose }: { id: string; onClose: () => void }) {
   useEffect(() => { if (q.data && !edited) setLink(q.data.booking.meeting_link ?? ""); }, [q.data]);
   const upd = useMutation({
     mutationFn: (action: "cancel" | "completed" | "no_show" | "set_link") => updFn({ data: { id, action, link, reason } }),
-    onSuccess: (_, action) => { if (action === "set_link") setEdited(false); else setReason(""); toast.success("Zapisano."); qc.invalidateQueries({ queryKey: ["admin-consult", id] }); qc.invalidateQueries({ queryKey: ["admin-consults"] }); },
+    onSuccess: (res, action) => { if (action === "set_link") setEdited(false); else setReason(""); toast.success(res.delivery ? { queued:"Zapisano. Aktualizacja czeka na wysłanie e-mailem.", hour:"Zapisano. Link wyślemy godzinę przed rozmową.", no_email:"Zapisano bez wysyłki. Uczestnik nie podał e-maila.", unchanged:"Link pozostał bez zmian." }[res.delivery] : "Zapisano."); qc.invalidateQueries({ queryKey: ["admin-consult", id] }); qc.invalidateQueries({ queryKey: ["admin-consults"] }); },
     onError: (e) => toast.error(errMsg(e)),
   });
   if (q.isLoading) return <p className="text-sm text-muted-foreground">Ładowanie…</p>;
@@ -121,8 +121,8 @@ function Details({ id, onClose }: { id: string; onClose: () => void }) {
         {b.cancel_reason && <div className="sm:col-span-2">{row("Powód anulowania", `${b.cancel_reason} (${fmtDT(b.cancelled_at)})`)}</div>}
       </dl>
       <div className="space-y-2">
-        <Label htmlFor="personal-meeting">Link do spotkania</Label>
-        <p className="text-sm text-muted-foreground">Wklej adres HTTPS dla uczestnika. Po zapisaniu przycisk dołączenia pojawi się na prywatnej stronie rezerwacji. Nie wklejaj linku organizatora.</p>
+        <Label htmlFor="personal-meeting">Link Zoom dla uczestnika</Label>
+        <p className="text-sm text-muted-foreground">Wklej link Zoom z zaproszenia dla uczestnika. Zmiana adresu uruchamia powiadomienie e-mail. Po zapisaniu przycisk dołączenia pojawi się na prywatnej stronie rezerwacji. Nie wklejaj linku organizatora.</p>
         <div className="flex flex-wrap gap-2"><Input id="personal-meeting" className="max-w-md" value={link} placeholder="https://" disabled={upd.isPending} onChange={(e) => { setEdited(true); setLink(e.target.value); }} /><Button variant="outline" disabled={upd.isPending} onClick={() => upd.mutate("set_link")}>Zapisz link</Button></div>
       </div>
       {b.status === "booked" && (
