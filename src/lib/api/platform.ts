@@ -42,7 +42,7 @@ type SecurityStatus = { checks: SecurityCheck[]; events: SecurityEvent[] };
 type EdgeErrorBody = { message?: unknown; error?: unknown };
 
 const PUBLIC_PLATFORM_COLUMNS =
-  "platform_name, contact_email, support_email, notice_enabled, maintenance_enabled, maintenance_message, social_youtube, social_spotify, social_tiktok, social_instagram, podcast_layout, module_visibility, brand_settings, visual_effects, company_legal_name, company_legal_form, company_nip, company_regon, company_krs, company_address_street, company_address_postal, company_address_city, company_address_country, contact_phone, contact_hours, footer_description, footer_copyright, footer_show_contact";
+  "platform_name, contact_email, support_email, notice_enabled, maintenance_enabled, maintenance_message, social_youtube, social_spotify, social_tiktok, social_instagram, podcast_layout, module_visibility, brand_settings, entry_intro, visual_effects, company_legal_name, company_legal_form, company_nip, company_regon, company_krs, company_address_street, company_address_postal, company_address_city, company_address_country, contact_phone, contact_hours, footer_description, footer_copyright, footer_show_contact";
 
 async function invokePlatform<T>(body: Record<string, unknown>): Promise<T> {
   const { data: sessionData, error: sessionError } = await supabase.auth.getSession();

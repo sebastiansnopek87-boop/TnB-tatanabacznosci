@@ -34,7 +34,7 @@ try {
     const response = await page.goto(base, { waitUntil: "domcontentloaded", timeout: 30000 });
     if (response?.status() !== 200) throw new Error("Home HTTP " + response?.status());
     const menu=page.getByRole("button",{name:"Menu",exact:true});
-    const waitlist=page.getByRole("button",{name:"Dołącz do listy oczekujących"});
+    const waitlist=page.getByRole("button",{name:"Powiadom mnie o premierze"});
     await menu.or(waitlist).first().waitFor({timeout:15000});
     if(!local && await waitlist.isVisible()) {
       if(await page.getByRole("textbox",{name:"Twoje imię"}).count()!==1 || await page.getByRole("textbox",{name:"Adres e-mail"}).count()!==1) throw new Error("Missing waitlist fields");

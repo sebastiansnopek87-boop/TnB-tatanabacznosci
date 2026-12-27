@@ -38,6 +38,10 @@ try {
     const headers = {"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info, accept-profile, x-supabase-api-version","Access-Control-Allow-Methods":"GET,POST,OPTIONS,PUT"};
     const reply = json => route.fulfill({json,headers});
     if (req.method() === "OPTIONS") return reply({});
+    if (url.pathname.endsWith("/auth/v1/token")) return reply({
+      access_token:"isolated-fixture",refresh_token:"fixture",expires_in:3600,token_type:"bearer",
+      user:{...user,user_metadata:{first_name:"Sebastian"}}
+    });
     if (url.pathname.endsWith("/auth/v1/user")) { console.log("fixture account"); return reply(user); }
     if (url.pathname.endsWith("/articles") || url.pathname.endsWith("/article_categories")) return reply([]);
     if (url.pathname.endsWith("/rpc/community_alerts")) return reply([]);
@@ -83,6 +87,7 @@ try {
       case "getNotificationOverview": return reply({provider:{connected:true},settings:{delivery_mode:"test"}});
       case "adminListTemplates": return reply([]);
       case "getPlatformSettings": return reply({settings,canEdit:true,email:{}});
+      case "saveIntro": settings.entry_intro = {...body.intro,revision:"saved"}; return reply(settings.entry_intro);
       case "getBrandSettings": return reply({settings:settings.brand_settings,canEdit:true});
       case "saveBrandSettings": settings.brand_settings = body.settings; return reply({ok:true});
       case "getPublicPage":
@@ -134,6 +139,19 @@ try {
   await page.goto(base+"/o-tnb");
   await signup.waitFor();
   assert.match(await cta.innerText(), /możesz założyć konto/i);
+  await page.setViewportSize({width:390,height:844});
+  await page.goto(base+"/auth?powrot=%2Fadmin%2Fustawienia");
+  await page.locator("#email").fill(user.email);
+  await page.locator("#password").fill("isolated-fixture");
+  await page.locator("#password").press("Enter");
+  await page.locator("dialog.tnb-intro[open]").waitFor();
+  await page.locator("dialog.tnb-intro").waitFor({state:"detached"});
+  await page.locator("#animacja").waitFor();
+  await page.reload();
+  await page.locator("#animacja").waitFor();
+  assert.equal(await page.locator("dialog.tnb-intro").count(),0);
+  await page.setViewportSize({width:1280,height:800});
+  console.log("OK: mobile password login, automatic closing and no repeat on reload");
   await page.addInitScript(({project,user})=>localStorage.setItem("sb-"+project+"-auth-token", JSON.stringify({
     access_token:"isolated-fixture",refresh_token:"fixture",expires_at:Math.floor(Date.now()/1000)+3600,user
   })),{project,user});
@@ -146,6 +164,21 @@ try {
   }
   console.log("OK: guest registration visible, signed-in CMS registration hidden on both pages");
   await page.goto(base+"/admin/ustawienia");
+  const intro = page.locator("#animacja");
+  const mode = intro.locator("select").first();
+  await intro.getByText("Podgląd animacji").click();
+  await page.locator("dialog.tnb-intro[open]").waitFor();
+  await page.keyboard.press("Escape");
+  await mode.selectOption("load");
+  await intro.getByText("Zapisz animację").click();
+  await page.getByText("Animacja wejścia zapisana.").waitFor();
+  assert.equal(settings.entry_intro.mode,"load");
+  await page.reload();
+  await page.locator("dialog.tnb-intro button").click();
+  await mode.selectOption("login");
+  await intro.getByText("Zapisz animację").click();
+  await page.getByText("Animacja wejścia zapisana.").waitFor();
+  console.log("OK: entry preview, dismissal, save and full page reload");
   const header = page.getByAltText("Znak w nagłówku");
   await header.waitFor();
   assert.match(await header.getAttribute("src"),/header.png/);

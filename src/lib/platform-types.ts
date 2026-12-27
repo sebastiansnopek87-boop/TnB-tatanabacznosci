@@ -14,6 +14,7 @@ export type PublicPlatformSettings = {
   podcast_layout?: string;
   module_visibility?: ModuleVisibility;
   brand_settings?: Record<string, string | boolean>;
+  entry_intro?: Partial<EntryIntro>;
   visual_effects?: VisualEffects;
   company_legal_name?: string | null;
   company_legal_form?: string | null;
@@ -47,4 +48,11 @@ export type VisualEffects = {
   reveal: boolean;
   interactive: boolean;
   panels: boolean;
+};
+
+export type EntryIntro = {
+  mode: "off" | "login" | "load" | "both";
+  kind: "logo" | "video";
+  seconds: number; size: number; light: number; greeting: string;
+  fit: "contain" | "cover"; clip: string | null; revision: string;
 };

@@ -30,7 +30,18 @@ const MIME_TYPES: Record<string, string> = {
   ico: "image/x-icon",
 };
 
+const introSchema = z.object({
+  mode: z.enum(["login","load","both","off"]), kind: z.enum(["logo","video"]),
+  seconds: z.number().min(1.5).max(5), size: z.number().min(60).max(120),
+  light: z.number().min(0).max(100), greeting: z.string().max(64),
+  fit: z.enum(["contain","cover"]), clip: z.string().regex(/^[0-9a-f-]{36}\.mp4$/).nullable(),
+  revision: z.string().min(1).max(40),
+}).strict();
+
 const RequestSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("introPreview") }),
+  z.object({ action: z.literal("introUpload") }),
+  z.object({ action: z.literal("saveIntro"), intro: introSchema }),
   z.object({ action: z.literal("getBrandSettings") }),
   z.object({ action: z.literal("createBrandUpload"), name: z.string().min(1).max(200), type: z.string().max(100), size: z.number().int().positive() }),
   z.object({ action: z.literal("finalizeBrandUpload"), path: z.string().regex(FILE_RE, "Nieprawidłowa ścieżka pliku.") }),
@@ -151,6 +162,43 @@ async function logEvent(ctx: Context, event: {
   } catch {
     console.error("TNB brand audit event failed");
   }
+}
+
+async function introUpload(ctx: Context) {
+  await requireSuperadmin(ctx);
+  const path = crypto.randomUUID() + ".mp4";
+  const { data, error } = await ctx.supabaseAdmin.storage.from("tnb-intro").createSignedUploadUrl(path);
+  if (error || !data) throw new ApiError("Nie udało się przygotować przesyłania.", 500, "upload_failed");
+  return { path, token: data.token };
+}
+
+async function saveIntro(ctx: Context, intro: z.infer<typeof introSchema>) {
+  await requireSuperadmin(ctx);
+  if (intro.kind === "video" && !intro.clip) throw new ApiError("Wybierz film.",400,"missing_video");
+  if (intro.clip) {
+    const { data } = await ctx.supabaseAdmin.storage.from("tnb-intro").download(intro.clip);
+    if (!data || data.size > 20971520 || data.type !== "video/mp4" || await data.slice(4,8).text() !== "ftyp")
+      throw new ApiError("Nie udało się potwierdzić formatu MP4.",400,"invalid_video");
+  }
+  const next = { ...intro, revision: crypto.randomUUID() };
+  const {data,error} = await ctx.supabaseAdmin.from("platform_settings")
+    .update({entry_intro:next, updated_by:ctx.userId, updated_at:new Date().toISOString()})
+    .eq("id",1).eq("entry_intro->>revision",intro.revision).select("entry_intro").maybeSingle();
+  await logEvent(ctx,{type:"settings_update",objectKind:"settings",objectId:"entry_intro",result:data?"ok":"failed"});
+  if (error) throw new ApiError("Błąd zapisu animacji.",500,"save_failed");
+  if (!data) throw new ApiError("Ustawienia zmieniono w innej karcie. Odśwież stronę.",409,"conflict");
+  return data.entry_intro;
+}
+
+async function serveIntro(revision: string) {
+  const db = createAdminClient();
+  const {data} = await db.from("platform_settings").select("entry_intro").eq("id",1).single();
+  const intro = introSchema.safeParse(data?.entry_intro);
+  if (intro.success && intro.data.clip && intro.data.revision === revision && intro.data.kind === "video" && intro.data.mode !== "off") {
+    const {data:link} = await db.storage.from("tnb-intro").createSignedUrl(intro.data.clip,120);
+    if (link) return new Response(null,{status:302, headers:{Location:link.signedUrl,"Cache-Control":"no-store"}});
+  }
+  return new Response(null,{status:404});
 }
 
 async function getBrandSettings(ctx: Context) {
@@ -313,6 +361,7 @@ Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers });
 
   if (req.method === "GET") {
+    if (url.searchParams.has("intro")) return addHeaders(await serveIntro(url.searchParams.get("intro") ?? ""),headers);
     const file = url.searchParams.get("file") ?? "";
     const response = await servePublicBrandImage(file, !file && url.searchParams.get("asset") === "logo");
     return addHeaders(response, headers);
@@ -342,6 +391,18 @@ Deno.serve(async (req: Request) => {
 
     let result: unknown;
     switch (parsed.data.action) {
+      case "introPreview": {
+        await requireSuperadmin(ctx);
+        const {data} = await ctx.supabaseAdmin.from("platform_settings").select("entry_intro").eq("id",1).single();
+        const current = introSchema.safeParse(data?.entry_intro);
+        if (!current.success || !current.data.clip) throw new ApiError("Brak filmu.",404,"no_clip");
+        const {data:link} = await ctx.supabaseAdmin.storage.from("tnb-intro").createSignedUrl(current.data.clip,120);
+        if (!link) throw new ApiError("Plik niedostępny.",404,"no_video");
+        result = {url:link.signedUrl};
+        break;
+      }
+      case "introUpload": result = await introUpload(ctx); break;
+      case "saveIntro": result = await saveIntro(ctx,parsed.data.intro); break;
       case "getBrandSettings":
         result = await getBrandSettings(ctx);
         break;
