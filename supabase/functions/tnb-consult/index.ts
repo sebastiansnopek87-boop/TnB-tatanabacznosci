@@ -88,13 +88,18 @@ const canUserCancel = (startsAt: string, now = Date.now()) => new Date(startsAt)
 
 async function computeSlots(s: Db, now = new Date()) {
   const today = warsawYmd(now), last = addDays(today, HORIZON_DAYS);
-  const [{ data: av }, { data: blocked }, { data: booked }] = await Promise.all([
+  const [{ data: av }, { data: blocked }, { data: booked },events,policy] = await Promise.all([
     s.from("consult_availability").select("weekday, start_time, end_time").eq("active", true),
     s.from("consult_blocked_dates").select("day").gte("day", today).lte("day", last),
-    s.from("consult_bookings").select("starts_at, ends_at").eq("status", "booked").gte("ends_at", now.toISOString())
+    s.from("consult_bookings").select("starts_at, ends_at").eq("status", "booked").gte("ends_at", new Date(+now-7200000).toISOString()),
+    s.from("meetings").select("starts_at,ends_at").eq("kind","online").eq("status","published").is("cancelled_at",null).or("ends_at.gt."+new Date(+now-7200000).toISOString()+",ends_at.is.null"),
+    s.from("consult_settings").select("buffer_minutes").eq("id",1).single()
   ]);
   const blockedSet = new Set((blocked ?? []).map((b: { day: string }) => b.day));
   const taken = (booked ?? []).map((b: { starts_at: string; ends_at: string }) => [new Date(b.starts_at).getTime(), new Date(b.ends_at).getTime()] as const);
+  if(events.error||policy.error)throw new HttpError(503,"Nie można sprawdzić kalendarza Zoom.");
+  const gap=policy.data.buffer_minutes*60000;
+  for(const m of events.data??[])taken.push([Date.parse(m.starts_at),m.ends_at?Date.parse(m.ends_at):Date.parse(m.starts_at)+3600000]);
   const minStart = now.getTime() + MIN_NOTICE_HOURS * 3600_000;
   const out: { date: string; slots: string[] }[] = [];
   for (let i = 0; i <= HORIZON_DAYS; i++) {
@@ -106,7 +111,7 @@ async function computeSlots(s: Db, now = new Date()) {
       for (let m = sh! * 60 + sm!; m + SLOT_MINUTES <= eh! * 60 + em!; m += SLOT_MINUTES) {
         const start = warsawToUtc(day, String(Math.floor(m / 60)) + ":" + String(m % 60));
         const t = start.getTime(), e = t + SLOT_MINUTES * 60_000;
-        if (t < minStart || warsawYmd(start) !== day || taken.some(([bs, be]) => t < be && e > bs)) continue;
+        if (t < minStart || warsawYmd(start) !== day || taken.some(([bs, be]) => t < be+gap && e+gap > bs)) continue;
         set.add(start.toISOString());
       }
     }
@@ -175,15 +180,15 @@ async function dispatch(s: Db, input: { event: string; to?: string | null; vars:
     }
   } catch (e) { console.error("consult notification failed", e instanceof Error ? e.message : e); return { status: "failed" as const, reason: "internal_error" }; }
 }
-type BookingMail = "changed" | "waiting" | "confirmation" | "reminder" | "cancelled_user" | "cancelled_admin" | "admin_new" | "admin_cancelled";
+type BookingMail = "admin_move" | "move" | "changed" | "waiting" | "confirmation" | "reminder" | "cancelled_user" | "cancelled_admin" | "admin_new" | "admin_cancelled";
 type BookingMailRow = { id: string; booking_number: string; first_name: string; email: string; starts_at: string; meeting_link: string | null; access_token: string; user_id: string | null };
 async function sendBookingMail(s: Db, kind: BookingMail, b: BookingMailRow, key?: string) {
-  if (!b.email && kind !== "admin_new") return {ok:false,reason:"no_email"};
-  const event = ({ changed:"booking_link_changed", waiting:"booking_link_pending", confirmation: "booking_created", reminder: "booking_reminder", cancelled_user: "booking_cancelled", cancelled_admin: "booking_cancelled", admin_new: "consult_request_admin", admin_cancelled: null } as Record<string, string | null>)[kind];
+  if (!b.email && !kind.startsWith("admin_")) return {ok:false,reason:"no_email"};
+  const event = ({ changed:"booking_link_changed", waiting:"booking_link_pending", confirmation: "booking_created", reminder: "booking_reminder", cancelled_user: "booking_cancelled", cancelled_admin: "booking_cancelled", admin_new: "consult_request_admin", admin_cancelled:"booking_cancel_admin", admin_move:"booking_move_admin",move:"booking_rescheduled" } as Record<string, string | null>)[kind];
   if (!event) return { ok: false, reason: "event_not_integrated" };
   const origin = (Deno.env.get("PUBLIC_SITE_URL") || "https://tatanabacznosci.pl").replace(/\/+$/, "");
   const base = { imie: b.first_name || "Nie podano", data_spotkania: fmtDate(b.starts_at), godzina_spotkania: fmtHm(b.starts_at) };
-  const vars = kind === "admin_new" ? { ...base, email: b.email || "Nie podano", link_do_panelu: origin + "/admin/rozmowy" }
+  const vars = kind.startsWith("admin_") ? { ...base, email: b.email || "Nie podano", link_do_panelu: origin + "/admin/rozmowy" }
     : kind === "reminder" || kind === "changed" ? { ...base, link_do_spotkania: b.meeting_link || "" }
     : base;
   const r = await dispatch(s, { event, to: b.email, vars, idempotencyKey: key ?? (kind + "-" + b.id), relatedId: b.id });
@@ -302,7 +307,11 @@ async function processRooms(s:Db) {
   if(error) throw new HttpError(500,"Nie udało się sprawdzić wydarzeń.");
   const origin=(Deno.env.get("PUBLIC_SITE_URL") || "https://tatanabacznosci.pl").replace(/\/+$/, "");
   let sent=0;
-  for(const row of (data ?? []) as DueRoom[]) {
+  const pending=(data??[]) as DueRoom[];
+  async function deliver(row:DueRoom){
+    const {data:reg}=await s.from("meeting_registrations").select("room_notice,status,meetings(starts_at,cancelled_at,status,online_link)").eq("id",row.id).maybeSingle();
+    const m=(Array.isArray(reg?.meetings)?reg?.meetings[0]:reg?.meetings);
+    if(!m||m.cancelled_at||m.status!=="published"||reg?.status!=="approved"||reg.room_notice!==row.room_notice||Date.parse(m.starts_at)!==Date.parse(row.starts_at)||row.direct_link&&m.online_link!==row.direct_link)return;
     const event=row.room_notice?"meeting_room_changed":"meeting_reminder";
     const key=[event,row.id,row.room_notice || Date.parse(row.starts_at),row.room_attempts].join("-");
     const result=await dispatch(s,{event,to:row.email,relatedId:row.id,idempotencyKey:key,
@@ -311,7 +320,7 @@ async function processRooms(s:Db) {
     let status:string=result.status;
     if(status==="duplicate"){
       const {data:prior}=await s.from("email_notification_log").select("status").eq("idempotency_key",key).maybeSingle();
-      if(!prior || prior.status==="sending" || prior.status==="pending") continue;
+      if(!prior || prior.status==="sending" || prior.status==="pending") return;
       status=prior.status;
     }
     const retry=status==="failed" && row.room_attempts<2;
@@ -322,15 +331,64 @@ async function processRooms(s:Db) {
     if(saved.error) throw new HttpError(500,"Błąd zapisu powiadomienia.");
     if(status==="sent") sent++;
   }
+  while(pending.length)await Promise.all(pending.splice(0,5).map(deliver));
   return {checked:data?.length??0,sent};
 }
 
+type Task={id:string;event:string;ref:string;slot:string;attempts:number};
+async function runTasks(s:Db){
+ const {data,error}=await s.rpc("tnb_claim_mail");
+ if(error)throw new HttpError(500,"Błąd kolejki.");
+ const queue=(data??[]) as Task[], count=queue.length;
+ async function deliver(t:Task){
+   const report=t.event==="meeting_report", call=t.event==="call_day";
+   const read=async()=>{
+     if(report)return {meeting_id:t.ref,email:"",status:"approved",starts_at:t.slot};
+     const q=call?await s.from("consult_bookings").select("email,status,starts_at").eq("id",t.ref).maybeSingle():
+       await s.from("meeting_registrations").select("email,status,meeting_id").eq("id",t.ref).maybeSingle();
+     if(q.error)throw q.error;
+     return q.data as {email:string;status:string;meeting_id?:string;starts_at?:string}|null;
+   };
+   const r=await read();
+   const event=call?"booking_day":t.event==="event_day"?"meeting_day":t.event;
+   const cancelled=event==="meeting_cancelled";
+   const m=call?null:await s.from("meetings").select("title,starts_at,status,cancelled_at,remind_day").eq("id",r?.meeting_id??t.ref).maybeSingle();
+   if(m?.error)throw m.error;
+   const active=r && (report||r.email) && (call?r.status==="booked":cancelled?!!m?.data?.cancelled_at:
+     !m?.data?.cancelled_at&&m?.data?.status==="published"&&["approved","pending"].includes(r.status)&&(event!=="meeting_day"||m.data.remind_day));
+   let state="obsolete";
+   if(active && Date.parse(m?.data?.starts_at??r?.starts_at??"")===Date.parse(t.slot)&&(cancelled||Date.parse(t.slot)>Date.now())){
+     let total=0;
+     if(report){
+       const result=await s.from("meeting_registrations").select("id",{count:"exact",head:true}).eq("meeting_id",t.ref).eq("status","approved");
+       if(result.error)throw result.error;
+       total=result.count??0;
+     }
+     const key="task-"+t.id+"-"+t.attempts;
+     const res=await dispatch(s,{event,to:r?.email,relatedId:t.ref,idempotencyKey:key,vars:{
+       imie:"Uczestniku",tytul_materialu:m?.data?.title||"Rozmowa 1:1",opis_materialu:String(total),data_spotkania:fmtDate(t.slot),godzina_spotkania:fmtHm(t.slot),
+       link_do_panelu:"https://tatanabacznosci.pl/admin/spotkania"}});
+     state=res.status;
+     if(state==="duplicate"){
+       const prior=await s.from("email_notification_log").select("status").eq("idempotency_key",key).maybeSingle();
+       if(!prior.data||["pending","sending"].includes(prior.data.status))return;
+       state=prior.data.status;
+     }
+     if(state==="failed"&&t.attempts<2)state="waiting";
+   }
+   await s.from("tnb_mail_tasks").update({state,attempts:t.attempts+1,available:new Date(Date.now()+60000).toISOString()}).eq("id",t.id).eq("attempts",t.attempts);
+ }
+ while(queue.length)await Promise.all(queue.splice(0,5).map(deliver));
+ return count;
+}
 async function handle(s: Db, req: Request, raw: unknown) {
   const input = RequestSchema.parse(raw);
   if (input.action === "processReminders") {
     await requireCron(s, req);
     await s.from("consult_guest_limits").delete().lte("expires_at",new Date().toISOString());
-    return {...await processReminders(s),events:await processRooms(s)};
+    const calls=await processReminders(s);
+    const events=await processRooms(s);
+    return {...calls,events,tasks:await runTasks(s)};
   }
   const actor = ADMIN_ACTIONS.has(input.action) ? await requireAdmin(s, req) : AUTH_ACTIONS.has(input.action) ? await requireUser(s, req) : null;
   switch (input.action) {
@@ -354,8 +412,8 @@ async function handle(s: Db, req: Request, raw: unknown) {
       if(error||!b)throw new HttpError(409,"Nie udało się zmienić terminu. Odśwież kalendarz.");
       await logEvent(s,id,"rescheduled","Zmiana terminu z "+fmtDate(previous)+" "+fmtHm(previous),actor!.id);
       const revision=crypto.randomUUID();
-      const confirmation=await sendBookingMail(s,"confirmation",b,"move-"+revision);
-      await sendBookingMail(s,"admin_new",b,"move-admin-"+revision);
+      const confirmation=await sendBookingMail(s,"move",b,"move-"+revision);
+      await sendBookingMail(s,"admin_move",b,"move-admin-"+revision);
       return {ok:true,mail:confirmation.ok};
     }
     case "getConsultSlots": return await computeSlots(s);
@@ -452,7 +510,7 @@ async function handle(s: Db, req: Request, raw: unknown) {
       await logAdminEvent(s,{type:"booking_"+status,actor:actor!.id,objectKind:"booking",objectId:d.id,result:error?"failed":"ok",detail:cur.booking_number});
       if(error) throw new HttpError(500,"Nie udało się zmienić statusu.");
       await logEvent(s,d.id,status,d.reason || null,actor!.id);
-      if(status==="cancelled_admin") await sendBookingMail(s,"cancelled_admin",cur);
+      if(status==="cancelled_admin"){await sendBookingMail(s,"cancelled_admin",cur);await sendBookingMail(s,"admin_cancelled",cur);}
       return {ok:true};
     }
     case "adminGetAvailability": {
