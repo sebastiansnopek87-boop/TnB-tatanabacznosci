@@ -1,3 +1,4 @@
+import { LoadingMark } from "./LoadingMark";
 import { useQuery } from "@tanstack/react-query";
 import { useRouterState } from "@tanstack/react-router";
 import type { ReactNode } from "react";
@@ -25,16 +26,7 @@ function useIsAdmin() {
 }
 
 function SettingsPending() {
-  return (
-    <main
-      className="flex min-h-screen items-center justify-center bg-background px-6 text-center"
-      role="status"
-      aria-live="polite"
-      aria-busy="true"
-    >
-      <p className="text-sm text-muted-foreground">Sprawdzamy dostępność strony…</p>
-    </main>
-  );
+  return <main className="grid min-h-screen place-items-center bg-background"><LoadingMark/></main>;
 }
 
 function SettingsUnavailable() {
@@ -62,7 +54,7 @@ export function MaintenanceGate({ children }: { children: ReactNode }) {
   const settings = usePlatformSettings();
   const s = settings.data;
   const exempt = EXEMPT.some((r) => r.test(path));
-  const { data: isAdmin } = useIsAdmin();
+  const { data: isAdmin, isPending: checkingRole } = useIsAdmin();
 
   if (exempt) return <>{children}</>;
 
@@ -71,6 +63,7 @@ export function MaintenanceGate({ children }: { children: ReactNode }) {
   if (settings.isPending) return <SettingsPending />;
   if (settings.isError || !s) return <SettingsUnavailable />;
 
+  if (s.maintenance_enabled && checkingRole) return <SettingsPending />;
   if (s.maintenance_enabled && !isAdmin) {
     return <PrelaunchPage message={s.maintenance_message} platformName={s.platform_name} />;
   }

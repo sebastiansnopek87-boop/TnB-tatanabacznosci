@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // browser code does with an answer, not that the deployed backend gives it.
 const { invoke, query, getSession } = vi.hoisted(() => ({ invoke: vi.fn(), query: vi.fn(), getSession: vi.fn() }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { functions: { invoke }, auth: { getSession, getUser: vi.fn() }, rpc: vi.fn() } }));
-vi.mock("@tanstack/react-query", () => ({ useQuery: (options: { queryKey: unknown[] }) => query(options) }));
+vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ invalidateQueries: vi.fn() }), useQuery: (options: { queryKey: unknown[] }) => query(options) }));
 vi.mock("@tanstack/react-router", () => ({
   createFileRoute: () => (options: Record<string, unknown>) => ({ options }),
   Link: ({ to, children }: { to: string; children: unknown }) => <a href={to}>{children as never}</a>,
@@ -139,6 +139,8 @@ describe("sign-up list page (MOCK backend)", () => {
   it("shows every sign-up with address, date, status, source and the counter", () => {
     const html = render({ data: ROWS });
     expect(html).toContain("Zapisy na otwarcie i newsletter");
+    expect(html).toContain("Lista oczekujących na premierę");
+    expect(html).toContain("Uruchom premierę i powiadom zapisanych");
     for (const r of ROWS) expect(html).toContain(r.email);
     expect(html).toContain("Strona przedpremierowa");
     expect(html).toContain("Formularz na stronie");

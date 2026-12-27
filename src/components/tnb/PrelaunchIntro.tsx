@@ -1,27 +1,34 @@
+import { useState } from "react";
+import { BookOpen, Headphones, Users, MessagesSquare } from "lucide-react";
 import type { Brand } from "@/hooks/use-brand-settings";
+import "./launch.css";
+
+const previews = [
+  { icon: Headphones, name: "Głos TnB", title: "Kiedy ostatnio ktoś zapytał, co u Ciebie?", text: "Włącz podcast w drodze do domu. Posłuchaj, jak inni ojcowie radzą sobie z presją, o której rzadko mówią przy stole." },
+  { icon: BookOpen, name: "Ojcostwo", title: "„Tato, masz chwilę?” A jeśli to ta chwila?", text: "Co powiedzieć, kiedy syn zamyka drzwi, a córka pyta o coś, na co sam nie znasz odpowiedzi? W artykułach znajdziesz historie z domu i pomysły na pierwsze zdanie." },
+  { icon: MessagesSquare, name: "Rozmowy 1:1", title: "Tu możesz powiedzieć „nie daję rady”.", text: "Pół godziny ze mną na Zoomie. Bez oceniania i bez opłat. Możesz po prostu opowiedzieć, z czym dziś wracasz do domu." },
+  { icon: Users, name: "Społeczność", title: "Co zostaje, kiedy zdejmujesz mundur?", text: "Po 18 latach służby sam szukałem odpowiedzi. Na spotkaniach i w rozmowach społeczności będzie miejsce też na Twoją historię, z mundurem lub bez." },
+];
+
 export function PrelaunchIntro({brand,platformName,message,logoSrc}: {
   brand: Brand | null; platformName: string; message: string; logoSrc: string;
 }) {
-  return (
-        <section className="min-w-0 max-w-2xl break-words">
-          <div className="flex items-center gap-4">
-            <img src={logoSrc} alt="Logo Tata Na Baczności" className="h-20 w-20 object-contain sm:h-24 sm:w-24" />
-            <div>
-              <p className="font-display text-lg font-semibold uppercase tracking-[0.12em] text-[#c49a61] sm:text-2xl">{brand?.site_name || platformName}</p>
-              {brand?.show_slogan !== false && brand?.slogan && <p className="mt-1 text-xs uppercase tracking-[0.16em] text-[#c5b9a5]">{brand.slogan}</p>}
-            </div>
-          </div>
-          <p className="mt-16 text-xs font-semibold uppercase tracking-[0.28em] text-[#c49a61]">Przedpremiera · {brand?.site_name || platformName}</p>
-          <h1 className="mt-5 max-w-xl font-display text-5xl font-semibold uppercase leading-[0.98] tracking-[0.015em] sm:text-7xl">
-            {brand?.public_title || <>Tu powstaje <span className="text-[#c49a61]">coś ważnego.</span></>}
-          </h1>
-          <p className="mt-8 max-w-xl whitespace-pre-line text-base leading-8 text-[#d1c9bb] sm:text-lg">
-            {message || brand?.public_description || "Pracujemy nad miejscem, w którym będzie można znaleźć prawdziwe rozmowy o ojcostwie, rodzinie, odpowiedzialności i życiu. Jeszcze chwila cierpliwości."}
-          </p>
-          <div className="mt-10 flex items-center gap-3 text-sm text-[#c49a61]">
-            <span className="h-px w-12 bg-[#a77d49]" />
-            <span className="uppercase tracking-[0.18em]">Pracujemy nad uruchomieniem</span>
-          </div>
-        </section>
-  );
+  const [selected, choose] = useState(0);
+  const item = previews[selected]!;
+  return <section className="launch-story">
+    <div className="launch-sign">
+      <img src={logoSrc} fetchPriority="high" alt="Logo Tata Na Baczności" width={216} height={216}/>
+      <div><p className="font-display">{brand?.site_name || platformName}</p>
+      {brand?.show_slogan!==false && brand?.slogan && <small>{brand.slogan}</small>}
+      <span>Przed premierą</span></div>
+    </div>
+    <h1 className="font-display">Dla wielu jesteś oparciem. <em>A Ty na kim możesz się oprzeć?</em></h1>
+    <p className="launch-lead">{message || brand?.public_description || "Mam na imię Sebastian. Jestem tatą trójki dzieci. Zapraszam Cię do rozmowy o tym, co naprawdę dzieje się po powrocie do domu."}</p>
+    <a className="launch-jump" href="#premiera">Chcę dostać zaproszenie ↓</a>
+    <p className="launch-kicker">Wybierz, co Cię ciekawi</p>
+    <div role="group" aria-label="Zajrzyj do TnB" className="launch-topics">
+      {previews.map(({icon:Icon,name},i)=><button type="button" key={name} aria-pressed={selected===i} aria-controls="launch-preview" onClick={()=>choose(i)}><Icon aria-hidden size={16}/>{name}</button>)}
+    </div>
+    <div id="launch-preview" aria-live="polite" aria-atomic="true"><div key={selected} className="launch-excerpt"><h2 className="font-display">{item.title}</h2><p>{item.text}</p></div></div>
+  </section>;
 }

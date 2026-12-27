@@ -94,7 +94,18 @@ export function ProfileCard({ user, onSaved }: { user: User; onSaved: (u: User) 
       <dl className="mb-6 grid gap-3 [&_dd]:break-all text-sm sm:grid-cols-2">
         <div><dt className="eyebrow text-gold/80">Adres e-mail</dt><dd className="mt-1 break-all text-foreground">{user.email}</dd></div>
         <div><dt className="eyebrow text-gold/80">Data rejestracji</dt><dd className="mt-1 text-foreground">{registered}</dd></div>
-        <div className="sm:col-span-2"><dt className="eyebrow text-gold/80">TNB ID</dt><dd className="mt-1 font-mono tracking-wider text-foreground">{ident.data?.tnb_id ?? "…"}</dd><p className="mt-1 text-xs text-muted-foreground">Stały identyfikator Twojego konta. Nie jest hasłem — możesz go podać w kontakcie z obsługą.</p></div>
+        <div className="sm:col-span-2 rounded-lg border border-gold/30 bg-gold/5 p-4">
+          <dt className="eyebrow text-gold">Twój numer TnB</dt>
+          <dd className="mt-2 flex flex-wrap items-center gap-3">
+            <strong className="font-mono text-lg tracking-wider">{ident.data?.tnb_id ?? "…"}</strong>
+            {ident.data&&<Button type="button" size="sm" variant="outline" onClick={()=>navigator.clipboard.writeText(ident.data!.tnb_id).then(()=>setMsg({tone:"ok",text:"Numer skopiowany."}),()=>setMsg({tone:"error",text:"Zaznacz numer i skopiuj go ręcznie."}))}>Kopiuj numer</Button>}
+          </dd>
+          <dd className="mt-2 space-y-2 text-sm leading-relaxed text-muted-foreground">
+            <p>TNB to skrót od Tata Na Baczności. Kolejne dwie litery to inicjały imienia i nazwiska, a sześć losowych cyfr odróżnia Cię od osób z takimi samymi inicjałami.</p>
+            <p>{ident.data?.tnb_id.startsWith("TNBXX-")?"XX zastępuje brakujące inicjały. Uzupełnij imię i nazwisko poniżej, aby je nadać. ":""}Po nadaniu inicjałów numer pozostaje stały, nawet jeśli zmienisz nazwisko lub nick.</p>
+            <p>W przyszłości numer ma pomóc powiązać Twoje zaproszenia do społeczności z poleceniami, konkursami i rabatami. Program zaproszeń jeszcze nie działa.</p>
+          </dd>
+        </div>
       </dl>
       <fieldset className="mb-6 space-y-3 rounded-sm border border-border/60 p-4">
         <legend className="px-1 text-sm font-medium text-foreground">Jak chcesz być widoczny w społeczności?</legend>

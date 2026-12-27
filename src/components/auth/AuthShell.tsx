@@ -1,3 +1,4 @@
+import { usePlatformSettings } from "@/hooks/use-platform-settings";
 import { CookieSettings } from "@/components/tnb/CookieConsent";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
@@ -13,15 +14,16 @@ export function AuthShell({ step, title, lead, children, footer }: {
   footer?: ReactNode;
 }) {
   const brand = useBrand();
-  const logoSrc = brandSrc(brand?.logo) || logo;
+  const ready = !!usePlatformSettings().data;
+  const logoSrc = brandSrc(brand?.logo) || (ready?logo:undefined);
   const slogan = getBrandSlogan(brand);
   return (
-    <div className="auth-backdrop relative flex min-h-screen flex-col items-center justify-center overflow-x-hidden px-5 py-12 sm:py-16">
-      <Link to="/" aria-label="Tata Na Baczności — strona główna" className="animate-in fade-in duration-700">
-        <img src={logoSrc} alt="Tata Na Baczności" className="h-auto w-28 object-contain sm:w-36" />
+    <div className="auth-backdrop relative flex min-h-screen flex-col items-center justify-center overflow-x-hidden px-5 py-6 sm:py-8">
+      <Link to="/" aria-label="Tata Na Baczności — strona główna" className="block h-40 w-40 sm:h-48 sm:w-48">
+        <img src={logoSrc} fetchPriority="high" style={{visibility:logoSrc?"visible":"hidden"}} alt="Tata Na Baczności" className="h-40 w-40 object-contain sm:h-48 sm:w-48" />
       </Link>
       {slogan && <p data-brand-slogan className="mt-3 w-full max-w-md break-words text-center text-xs uppercase leading-relaxed text-gold/80">{slogan}</p>}
-      <div className="mt-8 w-full max-w-md animate-in fade-in slide-in-from-bottom-2 duration-500">
+      <div className="mt-8 w-full max-w-md animate-in fade-in slide-in-from-bottom-2 duration-200">
         <div className="relative border border-border/70 bg-card/80 p-7 shadow-2xl backdrop-blur-sm sm:p-10">
           <span aria-hidden className="absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-primary to-transparent" />
           <p className="eyebrow text-gold">{step}</p>
