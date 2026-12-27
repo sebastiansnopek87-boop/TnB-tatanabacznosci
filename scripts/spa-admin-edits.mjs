@@ -328,8 +328,8 @@ try {
   await page.getByRole("heading",{name:/Udział potwierdzony/i}).first().waitFor();
   assert.equal(enrolled,true);
   assert.equal(await page.getByRole("button",{name:/rezygnuj|anuluj/i}).count(),0);
-  const cal=decodeURIComponent(await page.locator('a[download="Webinar-TnB.ics"]').getAttribute("href"));
-  assert.ok(cal.includes("TRIGGER:-PT24H")&&cal.includes("TRIGGER:-PT1H")&&!cal.includes(user.id));
+  const webinarCal=decodeURIComponent(await page.locator('a[download="Webinar-TnB.ics"]').getAttribute("href"));
+  assert.ok(webinarCal.includes("TRIGGER:-PT24H")&&webinarCal.includes("TRIGGER:-PT1H")&&!webinarCal.includes(user.id));
   console.log("OK: webinar responsive form, consent, optional fields, confirmation without withdrawal and two private calendar alarms");
   assert.deepEqual(errors,[]);
   console.log("OK: admin header override, independent unsaved fields, reload, CMS draft and visual appearance");
