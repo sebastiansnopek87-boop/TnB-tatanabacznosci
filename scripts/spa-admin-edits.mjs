@@ -10,7 +10,7 @@ const settings = { platform_name:"TnB", maintenance_enabled:false, maintenance_m
 const record = {id:user.id, slug:"test", title:"Opublikowana", intro:"", status:"published", updated_at:stamp, system_key:null,
   sections:[{id:"s1",kind:"text",heading:"Nagłówek",body:"Treść",image:null,items:[],buttons:[]}],seo_title:"",seo_description:""};
 const errors = [];
-let booking,meetingLink=null;
+let booking,meetingLink=null,seen=false;
 const testDay = new Date().toLocaleDateString("sv-SE",{timeZone:"Europe/Warsaw"});
 const testTime = testDay+"T12:00:00.000Z";
 const page = await browser.newPage({serviceWorkers:"block"});
@@ -52,6 +52,10 @@ try {
     if (req.resourceType() === "image") return route.fulfill({contentType:"image/svg+xml",body:'<svg xmlns="http://www.w3.org/2000/svg" width="50" height="50"/>'});
     const body = req.postData() && req.headers()["content-type"]?.includes("json") ? req.postDataJSON() : {};
     console.log("fixture",url.pathname,body?.action ?? req.method());
+    if(url.pathname.endsWith("/tnb-alerts")){
+      if(body.action==="read"){seen=true;return reply({ok:true});}
+      return reply({items:[{id:user.id,seen,message:"Zmiana linku testowego",created_at:stamp}],unread:seen?0:1});
+    }
     switch(body?.action) {
       case "listMyPurchases": case "listMySaved": return reply([]);
       case "listMyBookings": return reply([{id:"call",booking_number:"TEST",status:"booked",starts_at:testTime,ends_at:new Date(Date.now()+86400000).toISOString(),meeting_link:meetingLink,topic:""}]);
@@ -279,6 +283,12 @@ try {
   await personal.getByText("Webinar approved").waitFor();
   assert.ok(await personal.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
   console.log("OK: combined calendar, Zoom link, pending and excluded cancelled events, mobile navigation");
+  const bell=page.getByRole("button",{name:"Powiadomienia, nieprzeczytane: 1",exact:true});
+  await bell.waitFor();
+  assert.equal(await bell.locator("span").textContent(),"1");
+  await page.locator("#powiadomienia").getByRole("button",{name:"Oznacz jako przeczytane",exact:true}).click();
+  await page.getByRole("button",{name:"Powiadomienia, nieprzeczytane: 0",exact:true}).waitFor();
+  assert.equal(seen,true);
   assert.deepEqual(errors,[]);
   console.log("OK: admin header override, independent unsaved fields, reload, CMS draft and visual appearance");
 } catch (error) { console.error(errors,page.url(),(await page.locator("body").innerText()).slice(0,600)); throw error; } finally { await browser.close(); }

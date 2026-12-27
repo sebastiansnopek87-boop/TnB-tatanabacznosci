@@ -180,11 +180,8 @@ function Editor({ id, onClose, onSaved }: { id: string | null; onClose: () => vo
         <fieldset className="space-y-4 border border-border/60 p-4">
           <legend className="px-2 text-sm font-medium">Webinar online</legend>
           <div className="grid gap-1.5">
-            <Label htmlFor="event-room">Link Zoom dla uczestników tego wydarzenia</Label>
-            <p className="text-sm text-muted-foreground">Wklej adres z zaproszenia dla uczestnika. Zatwierdzone osoby otrzymają e-mail po zmianie adresu i przypomnienie godzinę przed startem. Do otwarcia pokoju e-mail prowadzi do prywatnej strony zgłoszenia.</p>
-            <div className="flex flex-wrap gap-2 sm:flex-nowrap"><Input id="event-room" type="url" value={f.online_link} maxLength={500} placeholder="https://" onChange={(e) => set("online_link", e.target.value)} />
-              <Button type="button" variant="outline" onClick={() => set("online_link", `https://meet.jit.si/TNB-${crypto.randomUUID().replace(/-/g, "").slice(0, 20)}`)}>Utwórz pokój Jitsi</Button></div>
-            {!f.online_link && <p className="text-xs text-muted-foreground">Bez linku uczestnicy nie zobaczą przycisku „Dołącz do spotkania”.</p>}
+            <p className="text-sm">Wydarzenie korzysta ze wspólnego pokoju Zoom. <a className="text-gold underline" href="/admin/rozmowy">Ustawienia Zoom</a></p>
+            <p className="text-xs text-muted-foreground">Godzinę wcześniej zatwierdzeni uczestnicy otrzymają link. Do otwarcia pokoju e-mail prowadzi do prywatnej strony zgłoszenia.</p>
           </div>
           <Label className="grid gap-1.5"><span>Przycisk „Dołącz” pojawia się (minut przed startem)</span><Input type="number" min={0} max={240} value={f.join_open_minutes} onChange={(e) => set("join_open_minutes", e.target.value)} /></Label>
           <Label className="grid gap-1.5"><span>Nagranie po zakończeniu (link https)</span><Input value={f.recording_url} maxLength={500} placeholder="https://" onChange={(e) => set("recording_url", e.target.value)} /></Label>
