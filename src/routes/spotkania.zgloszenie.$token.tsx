@@ -1,3 +1,4 @@
+import {CalendarFile} from "@/components/meetings/CalendarFile";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { PageShell } from "@/components/tnb/PageShell";
@@ -27,11 +28,11 @@ function RegistrationStatus() {
   const r = q.data; const msg = r ? (r.ended && r.status === "approved" ? { h: "Spotkanie zakończone", p: "Dziękujemy za udział." } : MSG[r.status] ?? MSG["pending"]) : null;
   return (
     <PageShell>
-      <div className="mx-auto max-w-2xl px-5 py-20">
+      <div className="mx-auto max-w-2xl px-5 py-6">
         {q.isLoading ? <p className="text-sm text-muted-foreground">Ładowanie…</p>
           : !r || !msg ? (<><h1 className="font-display text-3xl font-semibold uppercase text-foreground">Nie znaleziono zgłoszenia</h1><Link to="/spotkania" className="mt-6 inline-block text-gold underline">Wróć do spotkań</Link></>)
           : (
-            <div className="border border-gold/40 bg-surface-deep p-8">
+            <div className="border border-gold/40 bg-surface-deep p-4 sm:p-8">
               <p className="eyebrow text-gold">Spotkania TNB</p>
               <h1 className="mt-3 font-display text-3xl font-semibold uppercase text-foreground">{msg.h}</h1>
               <p className="mt-4 text-sm leading-[1.75] text-foreground/80">{msg.p}</p>
@@ -40,6 +41,12 @@ function RegistrationStatus() {
                 <p className="mt-1 text-foreground/70">{fmtWhen(r.starts_at)}</p>
                   {r.status === "approved" && r.kind === "live" && r.location && !r.address && <p className="mt-1 text-foreground/70">{r.location}</p>}
               </div>
+              {r.kind==="online"&&r.status==="approved"&&!r.ended&&<div className="mt-4 space-y-3 break-words text-sm">
+                <p>Zoom · czas polski · {r.ends_at?Math.round((Date.parse(r.ends_at)-Date.parse(r.starts_at))/60000):60} min {r.host&&" · "+r.host}</p>
+                <p>{r.hasEmail?(r.link?"Możesz już dołączyć. Sprawdź też e-mail.":"Godzinę przed startem wyślemy link na Twój e-mail."):"Zapis bez e-maila. Nie otrzymasz wiadomości."} {r.account?<a className="text-gold underline" href="/moje-tnb#moj-kalendarz">Sprawdź swój kalendarz w Moje TnB</a>:"Zachowaj prywatny adres. Wróć tutaj po link Zoom."}</p>
+                <input aria-label="Prywatny adres zgłoszenia" className="w-full border bg-background p-2" readOnly onFocus={e=>e.target.select()} value={window.location.origin+window.location.pathname}/>
+                <CalendarFile webinar start={r.starts_at} end={r.ends_at||new Date(Date.parse(r.starts_at)+3600000).toISOString()} address={window.location.origin+window.location.pathname} number={"webinar-"+(r.slug||Date.parse(r.starts_at))}/>
+              </div>}
               {r.meetingCancelled && <p className="mt-4 text-sm text-foreground/80">Spotkanie zostało odwołane.{r.cancel_reason ? ` ${r.cancel_reason}` : ""}</p>}
               <div className="mt-6 border-t border-border/60 pt-6"><MyRegBox m={r} reg={r} onChange={() => q.refetch()} /></div>
               <p className="mt-6 text-xs text-muted-foreground">Zachowaj ten adres — pod nim zawsze sprawdzisz aktualny status zgłoszenia.</p>

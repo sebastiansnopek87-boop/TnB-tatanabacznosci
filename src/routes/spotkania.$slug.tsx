@@ -75,7 +75,7 @@ function MeetingPage() {
         <Extra title="Potrzebne wyposażenie" text={m.equipment} />
         <Extra title="Wymagane przygotowanie" text={m.preparation} />
         <Extra title="Uwagi organizacyjne" text={m.org_notes} />
-        <Extra title="Zasady rezygnacji" text={m.cancellation_policy} />
+        <Extra title="Zasady rezygnacji" text={m.kind==="online"?"Zapis na webinar jest ostateczny. Nie można go anulować.":m.cancellation_policy} />
         {m.organizer_contact && <p className="mt-6 text-sm text-foreground/75">Kontakt do organizatora: <span className="break-words text-foreground">{m.organizer_contact}</span></p>}
         {m.recording_public && <a href={m.recording_public} target="_blank" rel="noopener noreferrer" className={`${btn} mt-8 inline-block`}>Odtwórz nagranie</a>}
         <Registration m={m} />
@@ -133,10 +133,11 @@ function Registration({ m }: { m: MeetingDetail }) {
       setName((v) => v || md["full_name"] || md["name"] || ""); setEmail((v) => v || u.email || "");
     });
   }, []);
-  const mine = useQuery({ queryKey: ["my-meeting-reg", m.id, userId], queryFn: () => getMyRegistration({ data: { meetingId: m.id } }), enabled: !!userId });
+  const mine = useQuery({ queryKey: ["my-meeting-reg", m.id, userId], queryFn: () => getMyRegistration({ data: { meetingId: m.id } }), enabled: !!userId,refetchInterval:60000 });
 
   const box = "mt-12 border border-gold/40 bg-surface-deep p-6";
-  if (mine.data && !(mine.data.status === "cancelled" && st.canRegister)) return <section className={box}><MyRegBox m={m} reg={mine.data} onChange={() => mine.refetch()} /></section>;
+  if(userId===undefined||(userId&&mine.isPending))return <p>Sprawdzam zapisy…</p>;
+  if (mine.data && !(m.kind==="live" && mine.data.status === "cancelled" && st.canRegister)) return <section className={box}><MyRegBox m={m} reg={mine.data} onChange={() => mine.refetch()} /></section>;
   if (!st.canRegister) return <section className={box}><p className="font-display text-xl font-semibold uppercase text-foreground">{st.label}</p><p className="mt-2 text-sm text-foreground/70">Zgłoszenia na to spotkanie nie są obecnie przyjmowane.</p></section>;
   if (m.requires_login && userId === null) {
     return (
@@ -153,13 +154,19 @@ function Registration({ m }: { m: MeetingDetail }) {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault(); setErr(null);
-    if (name.trim().length < 3) return setErr("Podaj imię i nazwisko.");
-    if (!/^\S+@\S+\.\S+$/.test(email.trim())) return setErr("Podaj poprawny adres e-mail.");
+    if (m.kind==="live" && name.trim().length < 3) return setErr("Podaj imię i nazwisko.");
+    if ((m.kind==="live"||email.trim()) && !/^\S+@\S+\.\S+$/.test(email.trim())) return setErr("Podaj poprawny adres e-mail.");
     if (phone.trim() && !/^\+?[0-9 ()-]{7,20}$/.test(phone.trim())) return setErr("Podaj poprawny numer telefonu.");
     if (!consent) return setErr("Zaakceptuj wymagane zgody.");
     setBusy(true);
     try {
-      const r = await registerForMeeting({ data: { meetingId: m.id, name, email, phone, message, consent: true, website, elapsedMs: Date.now() - started.current } });
+      let guestKey:string|undefined;
+      if(!userId&&!email.trim()&&m.kind==="online"){
+        const storage="tnb-webinar-"+m.id;
+        guestKey=localStorage.getItem(storage)||crypto.randomUUID();
+        localStorage.setItem(storage,guestKey);
+      }
+      const r = await registerForMeeting({ data: { ...(guestKey?{guestKey}:{}),meetingId: m.id, name, email, phone, message, consent: true, website, elapsedMs: Date.now() - started.current } });
       if ("error" in r) { setErr(r.error); setBusy(false); return; }
       navigate({ to: "/spotkania/zgloszenie/$token", params: { token: r.token } });
     } catch { setErr("Nie udało się wysłać zgłoszenia. Sprawdź dane i spróbuj ponownie."); setBusy(false); }
@@ -169,8 +176,9 @@ function Registration({ m }: { m: MeetingDetail }) {
     <form onSubmit={submit} noValidate className={`${box} space-y-4`}>
       <h2 className="font-display text-2xl font-semibold uppercase text-foreground">{m.kind === "online" ? "Zapisz się na webinar" : "Zapisz się na spotkanie LIVE"}</h2>
       <p className="text-xs text-muted-foreground">{m.requires_approval ? "Zgłoszenie zostanie rozpatrzone przez organizatora." : "Po wysłaniu zgłoszenia Twój udział zostanie potwierdzony."}{!m.requires_login && " Konto nie jest wymagane."}</p>
-      <label className="block text-sm text-foreground/85">Imię i nazwisko *<input className={`${input} mt-1`} value={name} onChange={(e) => setName(e.target.value)} maxLength={120} autoComplete="name" /></label>
-      <label className="block text-sm text-foreground/85">Adres e-mail *<input className={`${input} mt-1`} type="email" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={254} autoComplete="email" /></label>
+      <label className="block text-sm text-foreground/85">{m.kind==="online"?"Imię (opcjonalnie)":"Imię i nazwisko *"}<input className={`${input} mt-1`} value={name} onChange={(e) => setName(e.target.value)} maxLength={120} autoComplete="name" /></label>
+      <label className="block text-sm text-foreground/85">Adres e-mail {m.kind==="online"?"(opcjonalnie)":"*"}<input className={`${input} mt-1`} type="email" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={254} autoComplete="email" /></label>
+      {m.kind==="online"&&<p className="border-l-2 border-gold pl-3 text-sm">Po zapisie nie można zrezygnować. {email.trim()?"Link Zoom wyślemy godzinę przed startem lub od razu przy późnym zapisie.":"Bez adresu e-mail nie otrzymasz wiadomości."} {userId?"Termin znajdziesz w Moje TnB.":"Zachowaj prywatną stronę zgłoszenia. Zapis gościa nie trafi do kalendarza Moje TnB."}</p>}
       <label className="block text-sm text-foreground/85">Numer telefonu (opcjonalnie)<input className={`${input} mt-1`} type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={20} autoComplete="tel" /></label>
       <label className="block text-sm text-foreground/85">Wiadomość do organizatora (opcjonalnie)<textarea className={`${input} mt-1 min-h-24`} value={message} onChange={(e) => setMessage(e.target.value)} maxLength={1000} /></label>
       <label className="absolute -left-[9999px]" aria-hidden="true">Strona www<input tabIndex={-1} autoComplete="off" value={website} onChange={(e) => setWebsite(e.target.value)} /></label>
@@ -183,4 +191,3 @@ function Registration({ m }: { m: MeetingDetail }) {
     </form>
   );
 }
-
