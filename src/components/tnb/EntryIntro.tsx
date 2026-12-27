@@ -45,8 +45,8 @@ export function IntroPlayer({config:c,src,close}:{config:EntryIntro;src?:string;
   const logo = brandSrc(useBrand()?.logo);
   const done = useRef(close);
   done.current = close;
-  const raw = user?.user_metadata?.first_name || user?.user_metadata?.full_name;
-  const name = typeof raw==="string" ? raw.trim().split(/\s/)[0] : "";
+  const raw = user?.user_metadata?.["first_name"] || user?.user_metadata?.["full_name"];
+  const name = typeof raw==="string" ? raw.trim().split(/\s/)[0] ?? "" : "";
   const greeting = c.greeting.includes("{imię}") && !/^[\p{L}-]{1,28}$/u.test(name)
     ? "Witaj w TnB" : c.greeting.replaceAll("{imię}",name==="Sebastian"?"Sebastianie":name);
   useEffect(()=>{
