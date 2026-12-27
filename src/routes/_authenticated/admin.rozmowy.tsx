@@ -58,12 +58,13 @@ function Bookings({ onOpen }: { onOpen: (id: string) => void }) {
               <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
                 <div className="min-w-0 space-y-1 text-sm">
                   <p className="font-medium text-foreground"><span>{fmtDate(b.starts_at)}</span>, {fmtHm(b.starts_at)} · {b.booking_number}</p>
-                  <p className="break-words text-foreground/85">{b.first_name} {b.last_name} · {b.email}{b.phone ? ` · ${b.phone}` : ""}</p>
-                  <p className="break-words text-foreground/85">Temat: {b.topic}</p>
+                  <p className="break-words text-foreground/85">{[[b.first_name,b.last_name].filter(Boolean).join(" "),b.email,b.phone].filter(Boolean).join(" · ") || "Bez danych kontaktowych"}</p>
+                  <p className="break-words text-foreground/85">{b.topic || "Temat do ustalenia podczas rozmowy"}</p>
                   <p className="line-clamp-2 break-words text-muted-foreground">{b.reason}</p>
                   <div className="flex flex-wrap gap-2 pt-1">
                     <Badge variant={b.status === "booked" ? "default" : "outline"}>{BOOKING_STATUS[b.status as BookingStatus]}</Badge>
-                    <Badge variant="outline">Potwierdzenie: {MAIL_STATUS[b.confirmation_status]}</Badge>
+                    <Badge variant="outline">{b.email ? "Potwierdzenie: "+MAIL_STATUS[b.confirmation_status] : "Bez e-maila"}</Badge>
+                    {b.status==="booked" && !b.meeting_link && <Badge variant="outline" className="text-gold">Dodaj link do spotkania w szczegółach</Badge>}
                     {b.cancel_reason && <Badge variant="outline">Powód: {b.cancel_reason}</Badge>}
                   </div>
                 </div>
@@ -108,11 +109,11 @@ function Details({ id, onClose }: { id: string; onClose: () => void }) {
       <dl className="grid gap-4 border border-border/60 p-5 text-sm sm:grid-cols-2">
         {row("Termin", <span>{fmtDate(b.starts_at)}, {fmtHm(b.starts_at)}–{fmtHm(b.ends_at)}</span>)}
         {row("Status", BOOKING_STATUS[b.status as BookingStatus])}
-        {row("Imię i nazwisko", `${b.first_name} ${b.last_name}`)}
+        {row("Imię i nazwisko", `${b.first_name} ${b.last_name}`.trim())}
         {row("E-mail", b.email)}
         {row("Telefon", b.phone)}
         {row("Konto", b.user_id ? "Zalogowany użytkownik" : "Bez konta")}
-        {row("Potwierdzenie e-mail", `${MAIL_STATUS[b.confirmation_status]}${b.confirmation_error ? ` (${b.confirmation_error})` : ""}`)}
+        {row("Potwierdzenie e-mail", !b.email ? "Nie podano adresu" : `${MAIL_STATUS[b.confirmation_status]}${b.confirmation_error ? ` (${b.confirmation_error})` : ""}`)}
         {row("Przypomnienie", MAIL_STATUS[b.reminder_status])}
         <div className="sm:col-span-2">{row("Temat rozmowy", b.topic)}</div>
         <div className="sm:col-span-2">{row("Co skłoniło do rozmowy", b.reason)}</div>

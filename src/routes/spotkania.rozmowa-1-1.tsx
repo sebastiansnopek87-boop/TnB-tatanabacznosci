@@ -85,9 +85,9 @@ function BookingPage() {
   const fillProfile = () => {
     if (!user) return;
     const m = user.user_metadata;
-    setF(old => ({ ...old, first_name: old.first_name || String(m.first_name ?? "").slice(0,60),
-      last_name: old.last_name || String(m.last_name ?? "").slice(0,80), email: old.email || user.email || "",
-      phone: old.phone || (m.phone ? [m.phone_prefix,m.phone].filter(Boolean).join(" ").slice(0,20) : "") }));
+    setF(old => ({ ...old, first_name: old.first_name || String(m["first_name"] ?? "").slice(0,60),
+      last_name: old.last_name || String(m["last_name"] ?? "").slice(0,80), email: old.email || user.email || "",
+      phone: old.phone || (m["phone"] ? [m["phone_prefix"],m["phone"]].filter(Boolean).join(" ").slice(0,20) : "") }));
   };
 
   const days = slots.data ?? [];
