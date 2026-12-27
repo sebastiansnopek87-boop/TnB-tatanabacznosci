@@ -94,10 +94,12 @@ async function candidates(db: SupabaseClient, p: ProposalContext | null, topic: 
 
 // Plan: full text while the budget allows; larger/remaining docs are summarised (extra AI call,
 // whole text read) up to MAX_SUMMARIES; anything beyond is listed as skipped — never silently cut.
-async function planSources(db: SupabaseClient, p: ProposalContext | null, topic: string): Promise<Doc[]> {
+async function planSources(db: SupabaseClient, p: ProposalContext | null, topic: string, selected?:string[]): Promise<Doc[]> {
   const docs: Doc[] = [];
-  for (const c of await candidates(db, p, topic)) {
+  const inputs=selected===undefined?await candidates(db,p,topic):[...new Set(selected)].map(id=>({table:"ai_sources",id}));
+  for (const c of inputs) {
     const d = await loadDoc(db, c.table, c.id);
+    if(selected && !d?.text.trim())throw new Error("Wybrane źródło jest puste lub nie ma już akceptacji. Sprawdź źródła.");
     if (d && d.text.trim()) docs.push({ ...d, ref: "", usage: "full", chars: 0, excerpt: d.text.slice(0, 600) });
   }
   let used = 0, summaries = 0;
@@ -139,7 +141,8 @@ async function reloadDocs(db: SupabaseClient, stored: Array<SourceUse & { summar
   for (const s of stored ?? []) {
     if (s.usage === "skipped" || !s.table) continue;
     const d = await loadDoc(db, s.table, s.id);
-    if (d) out.push({ ...s, text: d.text });
+    if(!d)throw new Error("Źródło jest niedostępne lub wycofane. Sprawdź je przed generowaniem.");
+    out.push({ ...s, text: d.text });
   }
   return out;
 }
@@ -166,6 +169,10 @@ ${MATERIAL_RULES.map((r) => `- ${r}`).join("\n")}
 - Treść sekcji to wyłącznie gotowy tekst dla czytelnika: bez nawiasów kwadratowych z poleceniami, bez „tutaj dodaj…”, bez pustych miejsc, bez etykiet „Sugestia AI”, bez nagłówków Markdown (śródtytuł idzie w polu heading).
 - Jeżeli brakuje danych do konkretnego faktu lub osobistego doświadczenia Sebastiana — nie wymyślaj go: napisz tekst bez tego elementu, a informację zapisz w editorial_notes (te uwagi nigdy nie są publikowane).
 
+ZASADY REPORTAŻU TNB:
+- Oddziel fakty, relację rozmówcy i komentarz autora. Nie inscenizuj zdarzeń ani dialogów. Zaznacz w notatkach, co wymaga potwierdzenia. Nie ujawniaj tożsamości dzieci.
+- Przykłady stylu służą wyłącznie do rozpoznania tonu. Nie kopiuj cudzych zdań. Pisz naturalnie, konkretnie, bez mentorskości i patosu.
+- Własne wspomnienia Sebastiana wykorzystuj tylko gdy podał je jako fakty. Ilustracje generowane oznacz w opisie jako ilustracje AI, nigdy jako dokumentację wydarzeń.
 WYTYCZNE REDAKCYJNE:
 ${s?.guidelines ?? ""}
 ${[...IDENTITY.items, ...LANGUAGE.items].map((i) => `- ${i}`).join("\n")}
@@ -196,7 +203,7 @@ async function snapshot(db: SupabaseClient, id: string, author: "ai" | "human", 
   if (error) throw new Error(`Nie udało się zapisać wersji: ${error.message}`);
 }
 
-const Origin = z.object({ proposalId: z.string().uuid().nullable(), topic: z.string().trim().max(600).default("") })
+const Origin = z.object({ sourceIds:z.array(z.string().uuid()).max(12).optional(), proposalId: z.string().uuid().nullable(), topic: z.string().trim().max(600).default("") })
   .refine((o) => o.proposalId || o.topic.length >= 5, "Podaj temat artykułu (co najmniej 5 znaków) albo wybierz propozycję.");
 
 // ---------- Step 0: summary before creation (no model call) ----------
@@ -207,7 +214,7 @@ export const previewCreateMaterial = createServerFn({ method: "POST" }).middlewa
     const { data: p } = data.proposalId ? await db.from("ai_proposals").select("*").eq("id", data.proposalId).maybeSingle() : { data: null };
     if (data.proposalId && !p) return fail(new Error("Nie znaleziono propozycji."));
     const topic = p?.title ?? data.topic;
-    const docs = await planSources(db, p, topic);
+    const docs = await planSources(db, p, topic, data.sourceIds);
     const chars = docs.reduce((a, d) => a + d.chars, 0);
     return { ok: true as const, topic, format: pickFormat(p?.format ?? "artykuł"), sources: publicSources(docs), chars, tokens: Math.round((chars + 6000) / 3.5),
       summaries: docs.filter((d) => d.usage === "summary").length, duplicates: await duplicates(db, topic) };
@@ -215,7 +222,7 @@ export const previewCreateMaterial = createServerFn({ method: "POST" }).middlewa
 
 // ---------- Step 1: sources (full text loaded; long ones summarised) ----------
 export const startMaterial = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ proposalId: z.string().uuid().nullable(), topic: z.string().trim().max(600).default(""), format: z.string().max(60), direction: z.string().max(2000).default(""), confirmed: z.literal(true) })
+  .inputValidator((d: unknown) => z.object({ sourceIds:z.array(z.string().uuid()).max(12).optional(), proposalId: z.string().uuid().nullable(), topic: z.string().trim().max(600).default(""), format: z.string().max(60), direction: z.string().max(10000).default(""), confirmed: z.literal(true) })
     .refine((o) => o.proposalId || o.topic.length >= 5, "Podaj temat artykułu (co najmniej 5 znaków).").parse(d))
   .handler(async ({ data, context: c }) => {
     const db = await guard(c, "create");
@@ -225,7 +232,7 @@ export const startMaterial = createServerFn({ method: "POST" }).middleware([requ
     if (data.proposalId && !p) return fail(new Error("Nie znaleziono propozycji."));
     const topic = (p?.title ?? data.topic).slice(0, 300);
     try {
-      const docs = await planSources(db, p, topic);
+      const docs = await planSources(db, p, topic, data.sourceIds);
       const usage = await summarise(docs, topic);
       const meta: ArticleMeta = { notes: [], images: [], usage: { ...usage, images: 0 } };
       const { data: m, error } = await db.from("ai_materials").insert({ proposal_id: p?.id ?? null, title: topic, format: pickFormat(data.format), status: "generating", created_by: c.userId,
@@ -243,7 +250,7 @@ export const writeMaterial = createServerFn({ method: "POST" }).middleware([requ
     const ai = await import("./ai/editor.server.ts");
     const { data: m } = await db.from("ai_materials").select("*").eq("id", data.id).maybeSingle();
     if (!m) return fail(new Error("Nie znaleziono materiału."));
-    if (m.status !== "generating" && (m.sections ?? []).length) return fail(new Error("Ten materiał ma już treść."));
+    if (m.handoff_id || (m.sections ?? []).length) return fail(new Error("Ten materiał ma już treść."));
     const { data: p } = m.proposal_id ? await db.from("ai_proposals").select("*").eq("id", m.proposal_id).maybeSingle() : { data: null };
     const docs = await reloadDocs(db, m.sources ?? []);
     const { data: catRows } = await db.from("article_categories").select("slug,name").order("sort_order");
@@ -273,7 +280,8 @@ ${srcBlock(docs)}`;
       const meta: ArticleMeta = { ...meta0, lead: t(out.lead, 600), meta_title: t(out.meta_title, 70), meta_description: t(out.meta_description, 170), slug: slugify(out.slug || out.title),
         category: cats.some((x) => x.slug === out.category) ? out.category : "", tags: out.tags.map((x) => t(x, 40)).filter(Boolean).slice(0, 12), cta: t(out.cta, 400),
         reflection_question: t(out.reflection_question, 400), notes: out.editorial_notes.map((x) => t(x, 1000)).filter(Boolean).slice(0, 30), images: plan, usage: addUsage(meta0, usage) };
-      await db.from("ai_materials").update({ title: t(out.title || m.title, 300), subtitle: t(out.subtitle, 500), sections, meta, last_author: "ai", updated_at: new Date().toISOString() }).eq("id", m.id);
+      const written=await db.from("ai_materials").update({ title: t(out.title || m.title, 300), subtitle: t(out.subtitle, 500), sections, meta, last_author: "ai", updated_at: new Date().toISOString() }).eq("id",m.id).eq("updated_at",m.updated_at).select("id").maybeSingle();
+      if(written.error||!written.data)throw new Error("Nie zapisano tekstu. Odśwież materiał i sprawdź wersję.");
       await snapshot(db, m.id, "ai", c.userId, "Artykuł napisany przez AI");
       if (p && ["new", "considering", "accepted"].includes(p.status)) await db.from("ai_proposals").update({ status: "in_progress" }).eq("id", p.id);
       if (p) await db.from("ai_proposal_events").insert({ proposal_id: p.id, action: "material", to_status: "in_progress", note: "AI napisało pełny artykuł" });
@@ -299,7 +307,7 @@ export const generateMaterialImage = createServerFn({ method: "POST" }).middlewa
   .handler(async ({ data, context: c }) => {
     const db = await guard(c, "image");
     const ai = await import("./ai/editor.server.ts");
-    const { data: m } = await db.from("ai_materials").select("title,subtitle,sections,meta,handoff_id").eq("id", data.id).maybeSingle();
+    const { data: m } = await db.from("ai_materials").select("title,subtitle,sections,meta,handoff_id,updated_at").eq("id", data.id).maybeSingle();
     if (!m) return fail(new Error("Nie znaleziono materiału."));
     if (m.handoff_id) return fail(new Error("Materiał został już przekazany."));
     const meta = (m.meta ?? {}) as ArticleMeta; const imgs = meta.images ?? [];
@@ -312,8 +320,13 @@ export const generateMaterialImage = createServerFn({ method: "POST" }).middlewa
       const { bytes, usage } = await ai.generateImagePng(prompt);
       const old = img.file;
       img.file = await storeImage(data.id, bytes); img.status = "proposed"; img.prompt = prompt;
-      if (old) { const { supabaseAdmin } = await import("./compat.ts"); await supabaseAdmin.storage.from(BUCKET).remove([`ai/${data.id}/${old}`]); }
-      await db.from("ai_materials").update({ meta: { ...meta, images: imgs, usage: addUsage(meta, { ...usage, calls: 0 }, 1) }, updated_at: new Date().toISOString() }).eq("id", data.id);
+      const stored=await db.from("ai_materials").update({meta:{...meta,images:imgs,usage:addUsage(meta,{...usage,calls:0},1)},updated_at:new Date().toISOString()}).eq("id",data.id).eq("updated_at",m.updated_at).is("handoff_id",null).select("id").maybeSingle();
+      const {supabaseAdmin}=await import("./compat.ts");
+      if(stored.error||!stored.data){
+        if(!stored.error)await supabaseAdmin.storage.from(BUCKET).remove([`ai/${data.id}/${img.file}`]);
+        throw new Error("Nie potwierdzono zapisu obrazu. Odśwież materiał przed kolejną próbą.");
+      }
+      if(old)await supabaseAdmin.storage.from(BUCKET).remove([`ai/${data.id}/${old}`]);
       await logEvent({ type: "ai_material_image", actor: c.userId, objectKind: "ai_material", objectId: data.id, detail: `${img.placement}:${img.file}` });
       return { ok: true as const, file: img.file };
     } catch (e) {

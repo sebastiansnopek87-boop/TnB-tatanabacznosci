@@ -1,3 +1,4 @@
+import { Assignment } from "@/components/admin/ai/Assignment";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -18,6 +19,11 @@ export const Route = createFileRoute("/_authenticated/admin/asystent-ai")({
   component: EditorAi,
 });
 
+type SourceRow=Awaited<ReturnType<typeof listSources>>[number];
+type MaterialRow=Awaited<ReturnType<typeof listMaterials>>[number];
+type ProposalRow=Awaited<ReturnType<typeof listProposals>>["proposals"][number];
+type AnalysisRow=Awaited<ReturnType<typeof listAnalyses>>[number];
+type Decision={proposal_id:string;created_at:string;action:string;from_status:string;to_status:string;note:string};
 const TABS = [["pulpit", "Start"], ["zrodla", "Źródła wiedzy"], ["analiza", "Analiza tematów"], ["propozycje", "Propozycje materiałów"], ["materialy", "Materiały w pracy"], ["historia", "Historia analiz"], ["ustawienia", "Ustawienia agenta"]] as const;
 type Tab = (typeof TABS)[number][0];
 const STATUS: Record<string, string> = { new: "Nowa", considering: "Do rozważenia", accepted: "Zaakceptowana", rejected: "Odrzucona", later: "Odłożona na później", in_progress: "W trakcie realizacji", done: "Zrealizowana" };
@@ -35,10 +41,10 @@ function EditorAi() {
   const dash = getEditorDashboard;
   const q = useQuery({ queryKey: ["ai-ed", "dash"], queryFn: () => dash(), retry: false });
   if (q.isLoading) return <p className="text-muted-foreground">Ładowanie…</p>;
-  if (q.error) return <div className="max-w-xl"><h1 className="font-display text-3xl font-semibold uppercase">Asystent redakcyjny AI</h1><p role="alert" className="mt-4 text-sm text-destructive">{errMsg(q.error)}</p></div>;
+  if (q.error) return <div className="max-w-xl"><h1 className="font-display text-3xl font-semibold uppercase">Centrum redakcji TnB</h1><p role="alert" className="mt-4 text-sm text-destructive">{errMsg(q.error)}</p></div>;
   return (
     <div className="max-w-5xl">
-      <h1 className="font-display text-3xl font-semibold uppercase">Asystent redakcyjny AI</h1>
+      <h1 className="font-display text-3xl font-semibold uppercase">Centrum redakcji TnB</h1>
       <p className="mt-2 text-sm text-muted-foreground">Na podstawie zatwierdzonych źródeł analizuje tematy, proponuje materiały i tworzy ich pełne wersje robocze — Ty jesteś redaktorem: edytujesz, zlecasz poprawki, zatwierdzasz i publikujesz w istniejących modułach. Model nie jest trenowany na danych TNB — przy każdej analizie dostaje wybrane źródła jako kontekst. Decyzje należą do redakcji.</p>
       <div className="mt-6 flex flex-wrap gap-2" role="tablist">{TABS.map(([k, l]) => <Button key={k} role="tab" aria-selected={tab === k} size="sm" variant={tab === k ? "default" : "outline"} onClick={() => setTab(k)}>{l}</Button>)}</div>
       <div className="mt-6">
@@ -57,22 +63,19 @@ function EditorAi() {
 function Dashboard({ d, go, open }: { d: Awaited<ReturnType<typeof getEditorDashboard>>; go: (t: Tab) => void; open: (id: string) => void }) {
   const list = listMaterials;
   const mq = useQuery({ queryKey: ["ai-ed", "materials"], queryFn: () => list() });
-  const [creating, setCreating] = useState(false);
-  const rows = (mq.data ?? []) as any[];
+
+  const rows = (mq.data ?? []) as MaterialRow[];
   const active = rows.filter((m) => !m.handoff_id && !["rejected", "archived", "published"].includes(m.status));
   const attention = active.filter((m) => m.imagesPending || ["draft", "review", "editing"].includes(m.status));
-  const Row = ({ m }: { m: any }) => <li className="flex flex-wrap items-center justify-between gap-2 border-t border-border/40 py-2 text-sm">
+  const Row = ({ m }: { m: MaterialRow }) => <li className="flex flex-wrap items-center justify-between gap-2 border-t border-border/40 py-2 text-sm">
     <span className="min-w-0"><span className="font-medium">{m.title}</span><span className="block text-xs text-muted-foreground">{stageOf(m).label}{m.imagesPending ? ` · obrazy do decyzji: ${m.imagesPending}` : ""}{m.notes ? ` · uwagi redakcyjne: ${m.notes}` : ""} · {fmt(m.updated_at)}</span></span>
     <Button size="sm" variant="outline" onClick={() => open(m.id)}>Otwórz</Button></li>;
   return (
     <div className="space-y-6">
-      <section className="border border-gold/60 p-6">
-        <h2 className="font-display text-2xl font-semibold uppercase">Co chcesz stworzyć?</h2>
-        <p className="mt-1 text-sm text-muted-foreground">Wpisz temat — AI dobierze źródła, napisze kompletny artykuł z SEO i obrazami. Ty czytasz, zlecasz poprawki i zatwierdzasz.</p>
-        <div className="mt-4">{creating ? <CreateArticle aiOn={d.aiConfigured} onCreated={open} onCancel={() => setCreating(false)} /> :
-          <div className="flex flex-wrap gap-2"><Button disabled={!d.aiConfigured} onClick={() => setCreating(true)}>+ STWÓRZ NOWY ARTYKUŁ</Button><Button variant="outline" onClick={() => go("propozycje")}>Wybierz z propozycji AI ({d.fresh + d.accepted})</Button><Button variant="outline" onClick={() => go("analiza")}>Znajdź nowe tematy (analiza)</Button></div>}</div>
-        {!d.aiConfigured && <p className="mt-2 text-sm text-destructive">Połączenie z modelem AI nie jest skonfigurowane — tworzenie wyłączone.</p>}
-      </section>
+      <div className="grid grid-cols-3 gap-2">
+        {([["W pracy",active.length,"materialy"],["Do oceny",attention.length,"materialy"],["Źródła do akceptacji",d.pending,"zrodla"]] as const).map(([text,value,tab])=><button key={text} onClick={()=>go(tab)} className="min-w-0 rounded-lg border border-border bg-card p-3 text-left text-xs sm:text-sm"><span className="block font-display text-2xl text-gold">{value}</span>{text}</button>)}
+      </div>
+      <Assignment enabled={d.aiConfigured} open={open} sources={()=>go("zrodla")} settings={()=>go("ustawienia")}/>
       <section className={box}><h3 className="text-xs uppercase tracking-widest text-gold">Wymaga Twojej uwagi</h3>
         {attention.length ? <ul className="mt-2">{attention.map((m) => <Row key={m.id} m={m} />)}</ul> : <p className="mt-2 text-sm text-muted-foreground">Nic nie czeka na Twoją decyzję.</p>}
         {d.pending > 0 && <p className="mt-2 text-sm text-gold">{d.pending} źródeł czeka na zatwierdzenie — <button className="underline" onClick={() => go("zrodla")}>przejdź do źródeł</button>.</p>}</section>
@@ -113,8 +116,8 @@ function Sources() {
         <Button size="sm">Dodaj</Button>
       </form>
       <div className="flex flex-wrap gap-2">{[["all", "Wszystkie"], ...Object.entries(SRC_STATUS)].map(([k, l]) => <Button key={k} size="sm" variant={filter === k ? "default" : "outline"} onClick={() => setFilter(k!)}>{l}</Button>)}</div>
-      {q.isLoading ? <p className="text-muted-foreground">Ładowanie…</p> : (q.data ?? []).filter((s: any) => filter === "all" || s.status === filter).length === 0 ? <p className="text-sm text-muted-foreground">Brak źródeł w tym widoku. Artykuły i materiały Biblioteki są uwzględniane automatycznie i nie trzeba ich tu dodawać.</p> : (
-        <ul className="space-y-3">{(q.data ?? []).filter((s: any) => filter === "all" || s.status === filter).map((s: any) => (
+      {q.isLoading ? <p className="text-muted-foreground">Ładowanie…</p> : (q.data ?? []).filter((s: SourceRow) => filter === "all" || s.status === filter).length === 0 ? <p className="text-sm text-muted-foreground">Brak źródeł w tym widoku. Artykuły i materiały Biblioteki są uwzględniane automatycznie i nie trzeba ich tu dodawać.</p> : (
+        <ul className="space-y-3">{(q.data ?? []).filter((s: SourceRow) => filter === "all" || s.status === filter).map((s: SourceRow) => (
           <li key={s.id} className={box}>
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="min-w-0"><p className="font-medium break-words">{s.title || s.url || "Bez tytułu"}</p>
@@ -135,7 +138,7 @@ function Sources() {
   );
 }
 
-function SourceEditor({ s, save }: { s: any; save: (p: any) => void }) {
+function SourceEditor({ s, save }: { s: SourceRow; save: (p: Record<string,unknown>) => void }) {
   const [f, setF] = useState({ title: s.title ?? "", author: s.author ?? "", published_on: s.published_on ?? "", admin_comment: s.admin_comment ?? "", content: s.content ?? "" });
   return (
     <div className="mt-3 space-y-2 border-t border-border/60 pt-3">
@@ -159,7 +162,7 @@ function Analysis({ aiOn, go }: { aiOn: boolean; go: (t: Tab) => void }) {
   const [from, setFrom] = useState(""), [to, setTo] = useState(""), [focus, setFocus] = useState("");
   const [pv, setPv] = useState<Awaited<ReturnType<typeof previewAnalysisData>> | null>(null);
   const [busy, setBusy] = useState(false);
-  const payload = () => ({ scopes: scopes as any, from: from || null, to: to || null });
+  const payload = () => ({ scopes: scopes as Parameters<typeof previewAnalysisData>[0]["data"]["scopes"], from: from || null, to: to || null });
   useEffect(() => { setPv(null); }, [scopes, from, to]);
   return (
     <div className="space-y-4">
@@ -180,7 +183,7 @@ function Analysis({ aiOn, go }: { aiOn: boolean; go: (t: Tab) => void }) {
         }}>{busy ? "Analiza trwa (do ok. 2 min)…" : "Przeprowadź analizę"}</Button>
       </div>
       {pv && <div className={box + " text-sm"}>
-        <p className="font-medium">Do dostawcy AI (Lovable AI, model OpenAI) zostanie wysłanych {pv.docs.length} źródeł, ok. {Math.round(pv.totalChars / 1000)} tys. znaków, wraz z wytycznymi redakcyjnymi i tytułami wcześniej ocenionych propozycji.</p>
+        <p className="font-medium">Do dostawcy AI (OpenAI) zostanie wysłanych {pv.docs.length} źródeł, ok. {Math.round(pv.totalChars / 1000)} tys. znaków, wraz z wytycznymi redakcyjnymi i tytułami wcześniej ocenionych propozycji.</p>
         <p className="mt-1 text-xs text-muted-foreground">Nie wysyłamy e-maili, numerów telefonów, imion autorów wpisów ani danych kont. Każde uruchomienie zużywa kredyty AI obszaru roboczego.</p>
         {pv.communityBlocked && <p className="mt-2 text-xs text-gold">Analiza społeczności jest wyłączona w ustawieniach — wpisy nie zostaną użyte.</p>}
         <ul className="mt-2 max-h-64 list-disc overflow-y-auto pl-5 text-xs">{pv.docs.map((d: { ref: string; kind: string; title: string; chars: number }) => <li key={d.ref}>{d.ref} · {d.kind} · {d.title} ({d.chars} zn.)</li>)}</ul>
@@ -204,13 +207,13 @@ function Proposals({ aiOn, onCreated }: { aiOn: boolean; onCreated: (id: string)
   const act = async (p: Promise<{ ok: boolean; error?: string }>, msg: string) => { const r = await p; r.ok ? (toast.success(msg), refresh()) : toast.error(r.error ?? "Błąd"); };
   if (q.isLoading) return <p className="text-muted-foreground">Ładowanie…</p>;
   const all = q.data?.proposals ?? [];
-  const shown = all.filter((p: any) => filter === "all" || (filter === "active" ? !["rejected", "done"].includes(p.status) : p.status === filter));
+  const shown = all.filter((p: ProposalRow) => filter === "all" || (filter === "active" ? !["rejected", "done"].includes(p.status) : p.status === filter));
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap gap-2">{[["active", "Aktywne"], ["all", "Wszystkie"], ...Object.entries(STATUS)].map(([k, l]) => <Button key={k} size="sm" variant={filter === k ? "default" : "outline"} onClick={() => setFilter(k!)}>{l}</Button>)}</div>
       {!shown.length && <p className="text-sm text-muted-foreground">{all.length ? "Brak propozycji w tym widoku." : "Nie ma jeszcze propozycji. Przeprowadź pierwszą analizę."}</p>}
-      <ul className="space-y-3">{shown.map((p: any) => {
-        const d = p.data ?? {}; const ev = (q.data?.events ?? []).filter((e: any) => e.proposal_id === p.id);
+      <ul className="space-y-3">{shown.map((p: ProposalRow) => {
+        const d = p.data ?? {}; const ev = (q.data?.events ?? []).filter((e: Decision) => e.proposal_id === p.id);
         return (
           <li key={p.id} className={box}>
             <div className="flex flex-wrap items-start justify-between gap-2">
@@ -229,7 +232,7 @@ function Proposals({ aiOn, onCreated }: { aiOn: boolean; onCreated: (id: string)
                 <div><dt className="text-xs uppercase text-muted-foreground">Powiązane materiały TNB</dt><dd><RefList refs={d.related} /></dd></div>
                 <div><dt className="text-xs uppercase text-muted-foreground">Źródła użyte do propozycji</dt><dd><RefList refs={d.sources} /></dd></div>
               </dl>
-              <div className="border-l-2 border-gold pl-3"><p className="text-xs uppercase text-gold">Fakty ze źródeł</p>{(d.facts ?? []).length ? <ul className="list-disc pl-5">{d.facts.map((f: any, i: number) => <li key={i}>{f.text} <span className="text-xs text-muted-foreground">— {f.source?.title}</span></li>)}</ul> : <p className="text-muted-foreground">Brak faktów przypisanych do źródeł.</p>}</div>
+              <div className="border-l-2 border-gold pl-3"><p className="text-xs uppercase text-gold">Fakty ze źródeł</p>{(d.facts ?? []).length ? <ul className="list-disc pl-5">{d.facts.map((f: {text:string;source?:{title:string};refs?:{title:string}[]}, i: number) => <li key={i}>{f.text} <span className="text-xs text-muted-foreground">— {f.source?.title}</span></li>)}</ul> : <p className="text-muted-foreground">Brak faktów przypisanych do źródeł.</p>}</div>
               <div className="border-l-2 border-border pl-3"><p className="text-xs uppercase text-muted-foreground">Sugestie AI (nie fakty)</p><ul className="list-disc pl-5">{(d.suggestions ?? []).map((t: string, i: number) => <li key={i}>{t}</li>)}</ul></div>
               {d.duplicate_warning && <p className="text-gold">Możliwe powtórzenie: {d.duplicate_warning}</p>}
               <div><p className="text-xs uppercase text-muted-foreground">Kolejne kroki</p><ul className="list-disc pl-5">{(d.next_steps ?? []).map((t: string, i: number) => <li key={i}>{t}</li>)}</ul></div>
@@ -248,10 +251,10 @@ function Proposals({ aiOn, onCreated }: { aiOn: boolean; onCreated: (id: string)
               </div></details>
               <label className="block text-xs">Powiąż z istniejącym materiałem
                 <select className={input} value={p.linked_id ? `${p.linked_kind}:${p.linked_id}` : ""} onChange={(e) => { const [k, id] = e.target.value.split(":"); act(upd({ data: { id: p.id, link: k && id ? { kind: k as "article" | "library", id } : null } }), "Zapisano powiązanie"); }}>
-                  <option value="">— brak —</option>{(q.data?.materials ?? []).map((m: any) => <option key={m.id} value={`${m.kind}:${m.id}`}>{m.kind === "article" ? "Artykuł" : "Biblioteka"}: {m.title}</option>)}
+                  <option value="">— brak —</option>{(q.data?.materials ?? []).map((m: {id:string;kind:string;title:string}) => <option key={m.id} value={`${m.kind}:${m.id}`}>{m.kind === "article" ? "Artykuł" : "Biblioteka"}: {m.title}</option>)}
                 </select></label>
               {p.reject_reason && <p className="text-xs text-muted-foreground">Powód odrzucenia: {p.reject_reason}</p>}
-              <div><p className="text-xs uppercase text-muted-foreground">Historia decyzji</p><ul className="text-xs text-muted-foreground">{ev.map((e: any, i: number) => <li key={i}>{fmt(e.created_at)} — {e.action === "status" ? `${STATUS[e.from_status] ?? e.from_status} → ${STATUS[e.to_status] ?? e.to_status}` : e.note ?? e.action}{e.action === "status" && e.note ? ` (${e.note})` : ""}</li>)}</ul></div>
+              <div><p className="text-xs uppercase text-muted-foreground">Historia decyzji</p><ul className="text-xs text-muted-foreground">{ev.map((e: Decision, i: number) => <li key={i}>{fmt(e.created_at)} — {e.action === "status" ? `${STATUS[e.from_status] ?? e.from_status} → ${STATUS[e.to_status] ?? e.to_status}` : e.note ?? e.action}{e.action === "status" && e.note ? ` (${e.note})` : ""}</li>)}</ul></div>
             </div>}
           </li>);
       })}</ul>
@@ -259,7 +262,7 @@ function Proposals({ aiOn, onCreated }: { aiOn: boolean; onCreated: (id: string)
   );
 }
 
-function EditTitle({ p, save }: { p: any; save: (t: string, d: string) => void }) {
+function EditTitle({ p, save }: { p: ProposalRow; save: (t: string, d: string) => void }) {
   const [t, setT] = useState(p.title), [d, setD] = useState(p.description ?? "");
   return <div className="space-y-2"><input className={input} value={t} maxLength={300} onChange={(e) => setT(e.target.value)} aria-label="Tytuł roboczy" /><textarea className={input} rows={2} value={d} maxLength={3000} onChange={(e) => setD(e.target.value)} aria-label="Opis" /><Button size="sm" variant="outline" onClick={() => save(t, d)}>Zapisz tytuł i opis</Button></div>;
 }
@@ -273,13 +276,13 @@ function History() {
   return (
     <div className="space-y-3">
       <p className="text-xs text-muted-foreground">Analiza pokazuje sygnały z dostępnych treści, a nie badanie opinii wszystkich użytkowników.</p>
-      {q.data.map((a: any) => (
+      {q.data.map((a: AnalysisRow) => (
         <div key={a.id} className={box + " text-sm"}>
           <div className="flex flex-wrap justify-between gap-2"><p>{fmt(a.created_at)} · {a.status === "done" ? "zakończona" : a.status === "failed" ? "błąd" : "w toku"} · {a.source_count} źródeł · zakres: {(a.scope ?? []).map((s: string) => SCOPES.find(([k]) => k === s)?.[1] ?? s).join(", ")}{a.period_from || a.period_to ? ` · okres ${a.period_from ?? "…"}–${a.period_to ?? "…"}` : ""}</p>
             <Button size="sm" variant="outline" onClick={() => setOpen(open === a.id ? null : a.id)}>{open === a.id ? "Zwiń" : "Wyniki"}</Button></div>
           {a.error && <p className="mt-1 text-destructive">{a.error}</p>}
           {open === a.id && <div className="mt-3 space-y-3">
-            {Object.entries(FINDINGS).map(([k, l]) => (a.findings?.[k] ?? []).length ? <div key={k}><p className="text-xs uppercase text-gold">{l}</p><ul className="list-disc pl-5">{a.findings[k].map((f: any, i: number) => <li key={i}>{f.text}{f.refs?.length ? <span className="text-xs text-muted-foreground"> — {f.refs.map((r: any) => r.title).join("; ")}</span> : null}</li>)}</ul></div> : null)}
+            {Object.entries(FINDINGS).map(([k, l]) => (a.findings?.[k] ?? []).length ? <div key={k}><p className="text-xs uppercase text-gold">{l}</p><ul className="list-disc pl-5">{a.findings[k].map((f: {text:string;source?:{title:string};refs?:{title:string}[]}, i: number) => <li key={i}>{f.text}{f.refs?.length ? <span className="text-xs text-muted-foreground"> — {f.refs.map((r: {title:string}) => r.title).join("; ")}</span> : null}</li>)}</ul></div> : null)}
             {(a.findings?.skipped ?? []).length > 0 && <div><p className="text-xs uppercase text-muted-foreground">Pominięte jako powtórzenia ocenionych tematów</p><ul className="list-disc pl-5 text-xs">{a.findings.skipped.map((s: string, i: number) => <li key={i}>{s}</li>)}</ul></div>}
             <div><p className="text-xs uppercase text-muted-foreground">Źródła użyte</p><RefList refs={a.sources_used} /></div>
           </div>}
@@ -301,13 +304,15 @@ function Settings({ d }: { d: Awaited<ReturnType<typeof getEditorDashboard>> }) 
       <section className={box + " space-y-2 text-sm"}><h2 className="font-semibold">Stałe zasady tworzenia materiałów</h2><p className="text-xs text-muted-foreground">Dołączane do każdego wywołania AI przy tworzeniu i poprawianiu materiałów (niezmienne).</p><ul className="list-disc pl-5">{MATERIAL_RULES.map((r) => <li key={r}>{r}</li>)}</ul></section>
       <section className={box + " space-y-2 text-sm"}>
         <h2 className="font-semibold">Połączenie z modelem AI</h2>
-        <p>Dostawca: Lovable AI (bramka platformy), model {d.model}. Klucz jest przechowywany wyłącznie na serwerze. Status: <strong>{d.aiConfigured ? "skonfigurowane" : "brak konfiguracji"}</strong>.</p>
+        {!d.aiConfigured&&<p>Dodaj OPENAI_API_KEY w sekretach funkcji Supabase i odśwież stronę. Nie wpisuj klucza do zasad redakcji.</p>}
+        <p>Test odczytuje dostępność obu modeli bez tworzenia treści. Generowanie jest rozliczane przez OpenAI API.</p>
+        <p>OpenAI · tekst {d.model} · obrazy {d.imageModel}. Klucz jest przechowywany wyłącznie na serwerze. Status: <strong>{d.aiConfigured ? "klucz zapisany" : "brak klucza"}</strong>.</p>
         <p className="text-xs text-muted-foreground">Wysyłane dane: treść wybranych źródeł (artykuły, Biblioteka, zatwierdzone źródła i notatki, opcjonalnie anonimowe fragmenty publicznych wpisów), wytyczne redakcyjne i tytuły ocenionych propozycji. Każde wywołanie (test, analiza, rozwinięcie, konspekt) uruchamia się tylko po kliknięciu i zużywa kredyty AI.</p>
-        <Button size="sm" variant="outline" disabled={!d.aiConfigured || testing} onClick={async () => { setTesting(true); try { const r = await test(); r.ok ? toast.success("Połączenie działa.") : toast.error(r.error); } catch (e) { toast.error(errMsg(e)); } finally { setTesting(false); } }}>{testing ? "Sprawdzanie…" : "Sprawdź połączenie (1 krótkie wywołanie)"}</Button>
+        <Button size="sm" variant="outline" disabled={!d.aiConfigured || testing} onClick={async () => { setTesting(true); try { const r = await test(); r.ok ? toast.success("Potwierdzono dostęp do modeli. Nie generowano treści.") : toast.error(r.error); } catch (e) { toast.error(errMsg(e)); } finally { setTesting(false); } }}>{testing ? "Sprawdzanie…" : "Sprawdź połączenie (1 krótkie wywołanie)"}</Button>
       </section>
       <section className={box + " space-y-2"}>
-        <h2 className="font-semibold">Pamięć redakcyjna — stałe wytyczne</h2>
-        <p className="text-xs text-muted-foreground">Uwzględniane w każdej analizie razem ze Standardami redakcyjnymi TNB (tożsamość i język).</p>
+        <h2 className="font-semibold">Zasady reportażu i styl TnB</h2>
+        <p className="text-xs text-muted-foreground">Oddzielamy relacje rozmówców od faktów i opinii. Nie tworzymy fikcyjnych cytatów ani wspomnień. Chronimy prywatność dzieci. Dopisz poniżej swoje stałe wytyczne.</p>
         <textarea className={input} rows={12} maxLength={8000} value={f.guidelines} onChange={(e) => setF({ ...f, guidelines: e.target.value })} aria-label="Wytyczne redakcyjne" />
       </section>
       <section className={box + " space-y-2 text-sm"}>
