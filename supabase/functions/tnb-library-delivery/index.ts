@@ -1,3 +1,4 @@
+import { ADAPTERS, forCart } from "../tnb-payments/providers.ts";
 import { createClient } from "@supabase/supabase-js";
 import { corsHeaders } from "npm:@supabase/supabase-js@2.117.2/cors";
 import { z } from "zod";
@@ -145,20 +146,67 @@ const merchantInput=z.object({
  account:z.string().transform(s=>s.replace(/\s/g,"").replace(/^PL/i,"")), nip:z.string().trim().max(10),
  terms:z.string().trim().max(60)
 });
-const stockInput=z.object({id:z.string().uuid(),name:z.string().trim().min(2).max(120),price:z.number().int().min(100).max(10000000),stock:z.number().int().min(0).max(100000),enabled:z.boolean()});
+const examples:Record<string,string>={
+ "d34d94c1-3a39-4540-a991-58ca6082a104":`Tata na Baczności • 7 rozmów z dzieckiem
+Wybierz jedno pytanie na spacer. Najpierw sam odpowiedz na nie w dwóch zdaniach. Daj dziecku czas i prawo do pominięcia pytania.
+1. Kiedy ostatnio śmialiśmy się tak mocno, że bolały nas brzuchy? Co zrobimy znowu?
+2. Gdybyś przez godzinę mógł mnie czegoś uczyć, co by to było?
+3. Po czym poznajesz, że naprawdę cię słucham?
+4. Czy jest coś, co robię za ciebie, a chcesz spróbować samodzielnie?
+5. Co ostatnio było trudne i jak mogę ci wtedy pomóc?
+6. Co moglibyśmy zmienić w naszych porankach, żeby mniej się spieszyć?
+7. Jaką jedną rzecz zrobimy tylko we dwoje w przyszłym tygodniu?
+Zapiszcie wybrany dzień i godzinę. To tata pilnuje terminu.`,
+ "d34d94c1-3a39-4540-a991-58ca6082a105":"TnB • Nasz tydzień\nWspólny cel: ______\nTym razem odpuszczamy: ______\n"+["Poniedziałek","Wtorek","Środa","Czwartek","Piątek","Sobota","Niedziela"].map(d=>d+"\nKto i o której odbiera dzieci: _____\nPosiłek i zakupy: _____\n15 minut razem bez ekranu: _____\nCzas dla siebie: _____\n").join("\n")+"\nNa koniec tygodnia • Co powtórzymy? _____ Co zmienimy? _____"
+};
+const processor=z.enum(["payu","p24"]);
+const keys=z.object({pos:z.string().regex(/^\d{1,20}$/),client:z.string().regex(/^\d{1,20}$/),a:z.string().trim().min(4).max(255),b:z.string().trim().min(4).max(255)});
+type Processor=z.infer<typeof processor>;
+function adapter(g:Processor,x:z.infer<typeof keys>){
+ const p=forCart({id:g,environment:"live",enabled:true,is_default:false,merchant_id:x.client,pos_id:x.pos,client_id:x.client},
+ g==="payu"?{PAYU_CLIENT_SECRET:x.a,PAYU_SECOND_KEY:x.b}:{P24_API_KEY:x.a,P24_CRC:x.b});
+ return {p,api:ADAPTERS[g]};
+}
+async function account(s:Db,g:Processor,k:string){
+ const {data}=await s.rpc("tnb_gateway_get",{k,g});
+ if(!data)throw new HttpError(503,"Brak konfiguracji operatora.");
+ return adapter(g,keys.parse(data));
+}
+async function confirmOnline(s:Db,req:Request,url:URL){
+ const g=processor.parse(url.searchParams.get("gateway")),id=z.string().uuid().parse(url.searchParams.get("order"));
+ const {data:o}=await s.from("tnb_cart_orders").select("gateway_key,gateway_ref,total,stage,gateway_event").eq("id",id).eq("payment",g).eq("is_test",false).maybeSingle();
+ if(!o?.gateway_ref)return json({},503);
+ const raw=await req.text();
+ if(raw.length>65536)return json({},413);
+ const {api,p}=await account(s,g,o.gateway_key);
+ const n=await api.notice(p,raw,req.headers);
+ if(!n||n.orderId!==id||n.providerRef!==o.gateway_ref||n.currency!=="PLN"||n.amount!==o.total)return json({},400);
+ if(n.outcome==="pending"||o.gateway_event===n.eventId)return api.ack();
+ const paid=n.outcome==="paid";
+ const token=createFreeMaterialToken();
+ const {data}=await s.from("tnb_cart_orders").update({stage:paid?"paid":"cancelled",operator_id:null,bank_ref:paid?n.eventId:null,gateway_event:n.eventId,paid_on:paid?new Date().toISOString():null,token_hash:await hashFreeMaterialToken(token),token_until:new Date(Date.now()+604800000).toISOString(),mail_status:"pending",payment_url:null})
+ .eq("id",id).eq("stage","pending").eq("gateway_ref",n.providerRef).select(officeFields).maybeSingle();
+ if(!data)return json({},503);
+ await sendOrder(s,data as unknown as Sale,token,paid?"paid":"cancelled");
+ return api.ack();
+}
+const steps=["Pakowanie","Oczekuje na nadanie","Odebrano od nadawcy","W drodze","W doręczeniu","Doręczono"];
+const placement=z.object({sector:z.enum(["library","shop"]),activity:z.enum(["business","paid"])});
+const stockInput=z.object({sector:placement.shape.sector.default("library"),activity:placement.shape.activity.default("business"),id:z.string().uuid(),name:z.string().trim().min(2).max(120),price:z.number().int().min(100).max(10000000),stock:z.number().int().min(0).max(100000),enabled:z.boolean()});
 function validMerchant(m:z.infer<typeof merchantInput>){
  if(!m.terms||m.name.length<4||m.address.length<8||!EMAIL.test(m.email)||!/^[0-9]{26}$/.test(m.account)||/test|fikcyjn|example\./i.test(JSON.stringify(m)))return false;
  if(m.nip && (!/^\d{10}$/.test(m.nip)||[6,5,7,2,3,4,5,6,7].reduce((a,v,i)=>a+v*Number(m.nip[i]),0)%11!==Number(m.nip[9])))return false;
  return BigInt(m.account.slice(2)+"2521"+m.account.slice(0,2))%97n===1n;
 }
-const fields="id,lines,total,created_at,mail_status,stage,receipt_no,paid_on,seller";
+const fields="id,lines,total,created_at,mail_status,stage,receipt_no,paid_on,seller,payment,parcel,documents,payment_url";
 const officeFields=fields+",buyer,email,delivery,bank_ref,rules";
-type Sale={id:string;stage:string;receipt_no:number;buyer:string;email:string;seller:z.infer<typeof merchantInput>;total:number;lines:Array<Goods&{qty:number}>;delivery:{method:string;fee:number}|null};
+type Sale={payment:string;parcel:{label:string;carrier?:string;number?:string}[];id:string;stage:string;receipt_no:number;buyer:string;email:string;seller:z.infer<typeof merchantInput>;total:number;lines:Array<Goods&{qty:number}>;delivery:{method:string;fee:number}|null};
 async function sendOrder(s:Db,o:Sale,token:string,dispatch:string) {
  const ref="TNB-"+o.receipt_no;
- const state:Record<string,string>={pending:"Oczekujemy na przelew",paid:"Wpłata potwierdzona",shipped:"Przesyłka nadana",cancelled:"Zamówienie anulowane",refunded:"Zwrot potwierdzony"};
- const pay=o.stage==="pending"?" Przelew na rachunek "+o.seller.account+". Tytuł przelewu "+ref+".":"";
- const title=ref+" · "+state[o.stage];
+ const state:Record<string,string>={pending:["payu","p24"].includes(o.payment)?"Oczekujemy na płatność online":"Oczekujemy na przelew",paid:"Wpłata potwierdzona",shipped:"Przesyłka nadana",cancelled:"Zamówienie anulowane",refunded:"Zwrot potwierdzony"};
+ const last=o.parcel?.at(-1);
+ const pay=o.stage!=="pending"?"":o.payment==="blik"?" Przelew BLIK na telefon "+o.seller.account+". Tytuł "+ref:o.payment!=="bank"?" Płatność online przez "+o.payment+".":o.stage==="pending"?" Przelew na rachunek "+o.seller.account+". Tytuł przelewu "+ref+".":"";
+ const title=ref+" · "+(last&&o.stage!=="refunded"?last.label:state[o.stage])+(last?.number?" · "+last.carrier+" "+last.number:"");
  const summary=o.lines.map(l=>l.qty+" × "+l.name).join(", ")+(o.delivery?" · "+o.delivery.method+" "+(o.delivery.fee/100).toFixed(2)+" zł":"")+" · Razem "+(o.total/100).toFixed(2)+" zł. "+o.seller.name+", "+o.seller.address+", "+o.seller.email+"."+pay;
  const send=(admin:boolean)=>dispatchFreeMaterial(s,{admin,cart:true,id:o.id,to:o.email,firstName:o.buyer,operation:o.stage,dispatch,
    title,summary,link:"https://tatanabacznosci.pl/biblioteka#odbior="+token}).catch(()=>({status:"failed"}));
@@ -167,7 +215,10 @@ async function sendOrder(s:Db,o:Sale,token:string,dispatch:string) {
  return {ref,name:o.seller.name,account:o.seller.account,mailed:buyer.status==="sent",total:o.total};
 }
 const cartInput = z.discriminatedUnion("op", [
-  z.object({op:z.literal("merchant"),merchant:merchantInput,goods:z.array(stockInput).max(200),revision:z.number().int(),active:z.boolean(),ack:z.boolean()}),
+ z.object({op:z.literal("gateway"),g:processor,revision:z.number().int(),credentials:keys.nullable()}),
+ z.object({op:z.literal("document"),id:z.string().uuid(),type:z.enum(["Faktura","Paragon","Korekta"]),number:z.string().trim().min(1).max(90)}),
+ z.object({op:z.literal("parcel"),id:z.string().uuid(),index:z.number().int().min(0).max(5),carrier:z.string().trim().max(48),number:z.string().trim().max(80)}),
+  z.object({op:z.literal("merchant"),merchant:merchantInput,blik:z.string().regex(/^(?:[0-9]{9})?$/),placement:z.record(z.string().uuid(),placement),goods:z.array(stockInput).max(200),revision:z.number().int(),active:z.boolean(),ack:z.boolean()}),
   z.object({op:z.literal("settle"),id:z.string().uuid(),expected:z.string(),action:z.enum(["paid","shipped","refunded","cancelled","resend"]),bank:z.string().trim().max(120),total:z.number().int()}),
   z.object({ op:z.literal("file"),token:z.string().max(60).optional(), order:z.string().uuid(), item:z.string().uuid() }),
   z.object({ op: z.literal("catalog") }),
@@ -175,7 +226,7 @@ const cartInput = z.discriminatedUnion("op", [
   z.object({ op: z.literal("configure"), revision: z.number().int(), methods: z.array(shipOption).max(30) }),
   z.object({ op: z.literal("mine") }),
   z.object({ op: z.literal("receipt"), token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }),
-  z.object({ op: z.literal("checkout"), instant:z.boolean(), request: z.string().uuid(), buyer: z.string().trim().min(2).max(100),
+  z.object({ op: z.literal("checkout"),payment:z.enum(["bank","blik","p24","payu"]).default("bank"), instant:z.boolean(), request: z.string().uuid(), buyer: z.string().trim().min(2).max(100),
     email: z.string().trim().toLowerCase().email().max(254), accept: z.literal(true),
     lines: z.array(z.object({id:z.string().min(1).max(80), qty:z.number().int().min(1).max(20), price:z.number().int().positive()})).min(1).max(30),
     revision: z.number().int(), total: z.number().int().positive(),
@@ -183,7 +234,7 @@ const cartInput = z.discriminatedUnion("op", [
       code:z.string().regex(/^\d{2}-\d{3}$/), point:z.string().trim().max(120)}).nullable()
   })
 ]);
-type Goods = {id:string; name:string; price:number; physical:boolean; stock:number; sample:boolean};
+type Goods = {sector?:string;activity?:string;extra?:boolean;id:string; name:string; price:number; physical:boolean; stock:number; sample:boolean};
 async function cart(s:Db, req:Request, raw:unknown) {
   const cmd = cartInput.parse(raw);
   const u = await member(s,req);
@@ -198,6 +249,43 @@ async function cart(s:Db, req:Request, raw:unknown) {
     return {orders:data};
   }
   const admin = u && (await roleCheck(s,u.id,"admin")).data && (await roleCheck(s,u.id,"superadmin")).data;
+  if(cmd.op==="gateway"||cmd.op==="parcel"||cmd.op==="document"){
+   if(!admin||!u)throw new HttpError(403,"Brak uprawnień.");
+   if(cmd.op==="gateway"){
+    if(cmd.credentials){
+      const {p,api}=adapter(cmd.g,cmd.credentials);
+      const ok=await api.test(p).catch(()=>null);
+      if(!ok?.ok) throw new HttpError(409,"Operator nie potwierdził dostępu. Sprawdź dane produkcyjne.");
+      const {error}=await s.rpc("tnb_gateway_save",{g:cmd.g,credentials:cmd.credentials,rev:cmd.revision});
+      if(error)throw new HttpError(409,"Nie zapisano. Odśwież panel.");
+    }else{
+      const {data:c}=await s.from("tnb_cart_settings").select("gateways").eq("id",true).single();
+      if(!c)throw new HttpError(409,"Błąd ustawień.");
+      delete c.gateways[cmd.g];
+      const {error}=await s.from("tnb_cart_settings").update({gateways:c.gateways,revision:cmd.revision+1}).eq("id",true).eq("revision",cmd.revision).select("revision").single();
+      if(error)throw new HttpError(409,"Odśwież panel.");
+    }
+    await logEvent(s,{type:"cart_gateway",actor:u.id,objectKind:"payment",objectId:cmd.g,result:"ok"});
+    return {ok:true};
+   }
+   const {data:o}=await s.from("tnb_cart_orders").select("stage,parcel,delivery,documents").eq("id",cmd.id).eq("is_test",false).single();
+   if(!o||!["paid","shipped","refunded"].includes(o.stage))throw new HttpError(409,"Sprawdź wpłatę.");
+   const at=new Date().toISOString();
+   if(cmd.op==="document"){
+    const {error}=await s.from("tnb_cart_orders").update({documents:[...o.documents,{type:cmd.type,number:cmd.number,at}]}).eq("id",cmd.id).eq("documents",JSON.stringify(o.documents)).select("id").single();
+    if(error)throw new HttpError(409,"Nie zapisano dokumentu.");
+    await logEvent(s,{type:"cart_document",actor:u.id,objectKind:"payment",objectId:cmd.id,result:"ok"});
+    return {ok:true};
+   }
+   if(!o.delivery||o.stage==="refunded"||cmd.index!==o.parcel.length||!steps[cmd.index])throw new HttpError(409,"Odśwież status przesyłki.");
+   const {carrier,number}=cmd.index===2?cmd:o.parcel.at(-1)??{};
+   if(cmd.index===2&&(!carrier||!number))throw new HttpError(400,"Podaj przewoźnika i numer.");
+   const token=createFreeMaterialToken();
+   const {data}=await s.from("tnb_cart_orders").update({operator_id:u.id,parcel:[...o.parcel,{at,label:steps[cmd.index],carrier,number}],...(cmd.index===2?{stage:"shipped"}:{}),token_hash:await hashFreeMaterialToken(token),token_until:new Date(Date.now()+604800000).toISOString(),mail_status:"pending"})
+    .eq("id",cmd.id).eq("stage",o.stage).eq("parcel",JSON.stringify(o.parcel)).select(officeFields).single();
+   if(!data)throw new HttpError(409,"Nie zapisano zmiany.");
+   return sendOrder(s,data as unknown as Sale,token,"parcel-"+cmd.index);
+  }
   if(cmd.op==="file"){
     let query=s.from("tnb_cart_orders").select("lines").eq("id",cmd.order).eq("is_test",false).in("stage",["paid","shipped"]);
     if(cmd.token)query=query.eq("token_hash",await hashFreeMaterialToken(cmd.token)).gt("token_until",new Date().toISOString());
@@ -205,6 +293,7 @@ async function cart(s:Db, req:Request, raw:unknown) {
     else throw new HttpError(401,"Zaloguj się lub otwórz link z wiadomości.");
     const {data:order}=await query.maybeSingle();
     if(!order?.lines?.some((l:Goods)=>!l.physical&&l.id===cmd.item)) throw new HttpError(403,"Brak pozycji.");
+    if(examples[cmd.item])return {text:examples[cmd.item]};
     const {data:file}=await s.from("library_item_content").select("file_path,file_name").eq("item_id",cmd.item).eq("watermark_status","ready").maybeSingle();
     if(!file?.file_path?.startsWith("files/"+cmd.item+"/")) throw new HttpError(404,"Brak pliku.");
     const {data:signed}=await s.storage.from(BUCKET).createSignedUrl(file.file_path,300,{download:file.file_name||"TnB.pdf"});
@@ -221,7 +310,7 @@ async function cart(s:Db, req:Request, raw:unknown) {
         await loadSmtpFromVault(()=>s.rpc("tnb_smtp_get_config"));
         if(!smtpConfig().configured||settings?.delivery_mode!=="live"||!EMAIL.test(settings.notification_recipient||"")) throw new HttpError(409,"Skonfiguruj pocztę i adres administratora.");
       }
-      const {data,error}=await s.from("tnb_cart_settings").update({merchant:cmd.merchant,goods:cmd.goods,sales_open:cmd.active,revision:cmd.revision+1})
+      const {data,error}=await s.from("tnb_cart_settings").update({blik:cmd.blik,placement:cmd.placement,merchant:cmd.merchant,goods:cmd.goods,sales_open:cmd.active,revision:cmd.revision+1})
         .eq("id",true).eq("revision",cmd.revision).select("revision").maybeSingle();
       if(error||!data)throw new HttpError(409,"Zmieniono stan produktów. Odśwież dane.");
       return data;
@@ -233,7 +322,9 @@ async function cart(s:Db, req:Request, raw:unknown) {
     const update={operator_id:u.id,token_hash:await hashFreeMaterialToken(token),token_until:new Date(Date.now()+604800000).toISOString(),mail_status:"pending",
       ...(cmd.action==="resend"?{}:{stage:cmd.action}),...(cmd.action==="paid"?{paid_on:new Date().toISOString(),bank_ref:cmd.bank}:{})};
     let order=s.from("tnb_cart_orders").update(update).eq("id",cmd.id).eq("total",cmd.total).eq("is_test",false).eq("stage",cmd.expected);
-    if(cmd.action==="shipped")order=order.not("delivery","is",null);
+    if(cmd.action==="shipped")throw new HttpError(409,"Zmień status paczki.");
+    if(cmd.action==="paid")order=order.in("payment",["bank","blik"]);
+    if(cmd.action==="cancelled")order=order.is("gateway_ref",null);
     const {data,error}=await order.select(officeFields).maybeSingle();
     if(error||!data)throw new HttpError(409,"Nie zapisano. Sprawdź status, kwotę i unikalny numer operacji.");
     return sendOrder(s,data as unknown as Sale,token,crypto.randomUUID());
@@ -248,7 +339,7 @@ async function cart(s:Db, req:Request, raw:unknown) {
       return data;
     }
   }
-  const {data:cfg}=await s.from("tnb_cart_settings").select("methods,revision,merchant,goods,sales_open").eq("id",true).single();
+  const {data:cfg}=await s.from("tnb_cart_settings").select("methods,revision,merchant,goods,sales_open,blik,gateways,placement").eq("id",true).single();
   if(!cfg) throw new HttpError(503,"Nie można odczytać dostaw.");
   if(cmd.op==="manage"){
     let query=s.from("tnb_cart_orders").select(officeFields).eq("is_test",false).order("created_at",{ascending:false});
@@ -256,17 +347,18 @@ async function cart(s:Db, req:Request, raw:unknown) {
     const {data,error}=await query.limit(200);
     const {data:totals,error:problem}=await s.rpc("tnb_transfer_totals");
     if(error||problem)throw new HttpError(503,"Nie można wczytać rozliczeń.");
-    return {...cfg,orders:data,totals};
+    const {data:books}=await s.from("library_items").select("id,title").eq("status","published").eq("access","premium").eq("purchasable",true);
+    return {...cfg,gateways:Object.keys(cfg.gateways),books:books??[],orders:data,totals};
   }
   const methods=z.array(shipOption).parse(cfg.methods).filter(m=>m.enabled);
   const products: Goods[]=[];
-  for(const p of z.array(stockInput).parse(cfg.goods)) if(p.enabled)products.push({...p,physical:true,sample:false});
+  for(const p of z.array(stockInput).parse(cfg.goods)) if(p.enabled)products.push({...p,extra:true,physical:!examples[p.id],sample:false});
   const {data:books,error}=await s.from("library_items").select("id,title,price_amount,status,slug")
     .eq("access","premium").eq("purchasable",true).gte("price_amount",100);
   if(error) throw new HttpError(503,"Błąd katalogu.");
   for(const p of books ?? []) if(p.status==="published" && !p.slug.startsWith("tnb-test-"))
-    products.push({id:p.id,name:p.title,price:p.price_amount,physical:false,stock:1,sample:p.status==="draft"});
-  if(cmd.op==="catalog") return {products,methods,revision:cfg.revision,active:cfg.sales_open,seller:cfg.sales_open?{...cfg.merchant,account:""}:null};
+    products.push({...(cfg.placement?.[p.id]??{sector:"library",activity:"business"}),id:p.id,name:p.title,price:p.price_amount,physical:false,stock:1,sample:p.status==="draft"});
+  if(cmd.op==="catalog") return {products,methods,options:["bank",...(cfg.blik?["blik"]:[]),...Object.keys(cfg.gateways??{})],revision:cfg.revision,active:cfg.sales_open,seller:cfg.sales_open?{...cfg.merchant,account:""}:null};
   if(cmd.op!=="checkout") throw new HttpError(400,"Brak operacji.");
   if(!cfg.sales_open||!cfg.merchant||cfg.revision!==cmd.revision)throw new HttpError(409,"Sprzedaż niedostępna lub zmieniono ofertę. Odśwież koszyk.");
   if(new Set(cmd.lines.map(l=>l.id)).size!==cmd.lines.length) throw new HttpError(400,"Powtórzona pozycja.");
@@ -275,7 +367,11 @@ async function cart(s:Db, req:Request, raw:unknown) {
     if(!p||p.price!==l.price||p.stock<l.qty) throw new HttpError(409,"Cena lub dostępność uległa zmianie. Odśwież koszyk.");
     return {...p,qty:l.qty};
   });
-  const ebooks=lines.filter(l=>!l.physical);
+  if(cmd.payment==="blik"&&!cfg.blik)throw new HttpError(409,"BLIK niedostępny.");
+  const online=cmd.payment==="payu"||cmd.payment==="p24"?cmd.payment:null;
+  if(online&&!cfg.gateways[online])throw new HttpError(409,"Operator niedostępny.");
+  if(lines.some(l=>!l.physical)&&!cmd.instant)throw new HttpError(400,"Potwierdź zgodę.");
+  const ebooks=lines.filter(l=>!l.physical&&!examples[l.id]);
   if(ebooks.length){
     if(!cmd.instant)throw new HttpError(400,"Potwierdź zgodę na dostarczenie pliku.");
     const {data:files}=await s.from("library_item_content").select("item_id,file_path").in("item_id",ebooks.map(l=>l.id)).eq("watermark_status","ready");
@@ -297,10 +393,20 @@ async function cart(s:Db, req:Request, raw:unknown) {
   const token=createFreeMaterialToken();
   const {data:o,error:err}=await s.from("tnb_cart_orders").insert({request_id:cmd.request,user_id:u?.id??null,
     email:cmd.email,buyer:cmd.buyer,delivery,total,lines,ip_hash:ip,token_hash:await hashFreeMaterialToken(token),
-    token_until:new Date(Date.now()+604800000).toISOString(),is_test:false,stage:"pending",seller:cfg.merchant,config_version:cfg.revision,
+    token_until:new Date(Date.now()+604800000).toISOString(),payment:cmd.payment,gateway_key:online?cfg.gateways[online]:null,is_test:false,stage:"pending",seller:cfg.merchant,config_version:cfg.revision,
     rules:{terms:cfg.merchant.terms,accepted:true,instant:cmd.instant,at:new Date().toISOString()}}).select(officeFields).single();
   if(err||!o) throw new HttpError(409,"Sprawdź poprzednie potwierdzenie i dostępność produktów. Nie ponowiono zamówienia.");
-  return sendOrder(s,o as unknown as Sale,token,"first");
+  const sale=o as unknown as Sale;
+  let redirect="";
+  if(online){
+   const {p,api}=await account(s,online,cfg.gateways[online]);
+   const start=await api.create(p,{orderId:sale.id,orderNumber:"TNB-"+sale.receipt_no,amount:total,currency:"PLN",email:cmd.email,name:cmd.buyer,description:"TnB • "+sale.receipt_no,customerIp:req.headers.get("x-forwarded-for")?.split(",")[0]?.trim()||"",returnUrl:"https://tatanabacznosci.pl/biblioteka#powrot-z-platnosci",notifyUrl:Deno.env.get("SUPABASE_URL")+"/functions/v1/tnb-library-delivery?gateway="+online+"&order="+sale.id}).catch(()=>null);
+   if(start?.ok&&/^https:\/\/secure\.(payu\.com|przelewy24\.pl)\//i.test(start.redirectUrl)){
+     const {error}=await s.from("tnb_cart_orders").update({gateway_ref:start.providerRef,payment_url:start.redirectUrl}).eq("id",sale.id).select("id").single();
+     if(!error)redirect=start.redirectUrl;
+   }
+  }
+  return {...await sendOrder(s,sale,token,"first"),redirect,payment:cmd.payment};
 }
 
 async function invite(s:Db, email:string) {
@@ -466,6 +572,7 @@ Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
   if (req.method !== "POST") return json({ message: "Niedozwolona metoda." }, 405);
   try {
+    const url=new URL(req.url);if(url.searchParams.has("gateway"))return await confirmOnline(db(),req,url);
     const s = db(), body = await req.json().catch(() => null);
     return json(await handle(s, req, body));
   } catch (error) {

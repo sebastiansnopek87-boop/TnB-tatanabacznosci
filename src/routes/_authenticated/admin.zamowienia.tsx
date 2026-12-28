@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { EVENT_MAP } from "@/lib/notify/registry";
 
-export const Route = createFileRoute("/_authenticated/admin/zamowienia")({ validateSearch: adminRecordSearch, head: () => ({ meta: [{ title: "Sprzedaż i zamówienia — Tata Na Baczności" }, { name: "description", content: "Administracyjny podgląd zamówień materiałów TNB." }, { property: "og:title", content: "Zamówienia — Tata Na Baczności" }, { property: "og:description", content: "Panel administracyjny TNB — szczegóły i historia." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }, { name: "robots", content: "noindex, nofollow" }] }), component: Orders });
+export const Route = createFileRoute("/_authenticated/admin/zamowienia")({ validateSearch: adminRecordSearch, head: () => ({ meta: [{ title: "Archiwum zamówień Biblioteki — Tata Na Baczności" }, { name: "description", content: "Administracyjny podgląd zamówień materiałów TNB." }, { property: "og:title", content: "Zamówienia — Tata Na Baczności" }, { property: "og:description", content: "Panel administracyjny TNB — szczegóły i historia." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }, { name: "robots", content: "noindex, nofollow" }] }), component: Orders });
 
 const STATUS: Record<string, string> = { pending: "Oczekuje na płatność", paid: "Opłacone", failed: "Płatność nieudana", cancelled: "Anulowane", refund_pending: "Zwrot w toku", refunded: "Zwrócone", needs_review: "Wymaga weryfikacji" };
 const PROVIDER: Record<string, string> = { manual: "Przelew tradycyjny", p24: "Przelewy24", tpay: "Tpay", payu: "PayU" };
@@ -24,7 +24,7 @@ function Orders() {
   const { record } = Route.useSearch();
   const list = adminListOrders; const summary = adminSalesSummary;
   const [q, setQ] = useState(""); const [search, setSearch] = useState("");
-  const [status, setStatus] = useState("all"); const [provider, setProvider] = useState("all"); const [from, setFrom] = useState(""); const [to, setTo] = useState(""); const [kind, setKind] = useState("all");
+  const [status, setStatus] = useState("all"); const [provider, setProvider] = useState("all"); const [from, setFrom] = useState(""); const [to, setTo] = useState(""); const kind = "real";
   const [openId, setOpenId] = useState<string | null>(record ?? null);
   useEffect(() => { setOpenId(record ?? null); }, [record]);
   const { data, isLoading, error } = useQuery({ queryKey: ["admin-orders", search, status, provider, from, to, kind], queryFn: () => list({ data: { q: search, status: status as "all", provider: provider as "all", from, to, kind: kind as "all" } }) });
@@ -34,7 +34,7 @@ function Orders() {
     <div className="space-y-6">
       <div>
         <h1 className="font-display text-3xl font-semibold uppercase">Sprzedaż i zamówienia</h1>
-        <p className="mt-1 text-sm text-muted-foreground">Zamówienia materiałów premium. Płatności online potwierdza wyłącznie operator (zweryfikowane powiadomienie). Ręcznie można potwierdzić tylko przelew tradycyjny. <Link to="/admin/platnosci" className="text-gold underline">Konfiguracja operatorów</Link></p>
+        <p className="mt-1 text-sm text-muted-foreground"><a href="/admin/platnosci#ostatnie-zamowienia" className="text-gold underline">Bieżące zamówienia i wysyłka →</a></p>
       </div>
       {s && (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -52,9 +52,7 @@ function Orders() {
         <select value={provider} onChange={(e) => setProvider(e.target.value)} className={field} aria-label="Operator">
           <option value="all">Wszystkie metody</option>{Object.entries(PROVIDER).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </select>
-        <select value={kind} onChange={(e) => setKind(e.target.value)} className={field} aria-label="Rodzaj zamówień">
-          <option value="all">Rzeczywiste i testowe</option><option value="real">Rzeczywiste</option><option value="test">Testowe</option>
-        </select>
+
         <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className={field} aria-label="Od" />
         <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className={field} aria-label="Do" />
         <Button type="submit" variant="outline" className="h-10">Szukaj</Button>
@@ -73,7 +71,7 @@ function Orders() {
           <table className="w-full min-w-[820px] text-sm">
             <thead className="text-left text-xs uppercase tracking-wider text-muted-foreground"><tr className="border-b border-border/60">
               <th className="p-3">Nr</th><th className="p-3">Data</th><th className="p-3">Materiał</th><th className="p-3">E-mail</th><th className="p-3">Kwota</th><th className="p-3">Metoda</th><th className="p-3">Status</th></tr></thead>
-            <tbody>{data.map((r: any) => (
+            <tbody>{data.map((r) => (
               <tr key={r.id} tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter") setOpenId(r.id); }} onClick={() => setOpenId(r.id)} className={`cursor-pointer border-b border-border/40 hover:bg-card ${openId === r.id ? "bg-card" : ""}`}>
                 <td className="whitespace-nowrap p-3 font-mono text-xs">{r.order_number}{r.is_test && <TestBadge />}</td>
                 <td className="p-3">{fmtDate(r.created_at)}</td><td className="p-3">{r.library_items?.title}</td><td className="p-3">{r.buyer_email}</td>

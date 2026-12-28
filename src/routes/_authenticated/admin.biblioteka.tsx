@@ -34,7 +34,7 @@ function AdminLibrary() {
   useEffect(() => { const t = setTimeout(() => setQ(input), 300); return () => clearTimeout(t); }, [input]);
 
   const cats = useQuery({ queryKey: ["library-cats"], queryFn: listCategories });
-  const list = useQuery({ queryKey: ["admin-library", q, status, category, access], queryFn: () => listFn({ data: { q, status, category, access } }) });
+  const list = useQuery({ queryKey: ["admin-library", q, status, category, access], queryFn: () => listFn({ data: { q, status, category, access } }), select: (items) => items.filter(r=>!["test-zakupu-etap-21","test-e24-1-premium","tnb-test-15-minut-razem","tnb-test-po-trudnej-rozmowie"].includes(r.slug)) });
   const setSt = useMutation({
     mutationFn: (v: { id: string; status: Status }) => statusFn({ data: v }),
     onSuccess: (_r, v) => { toast.success(`Status: ${STATUS[v.status]}`); qc.invalidateQueries({ queryKey: ["admin-library"] }); qc.invalidateQueries({ queryKey: ["library"] }); },

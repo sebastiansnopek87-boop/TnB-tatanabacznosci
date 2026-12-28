@@ -1,3 +1,5 @@
+import { catalog } from "@/lib/api/basket";
+import {useAuth} from "@/hooks/use-auth";
 import { ExtraProducts, AddProduct } from "@/components/tnb/Basket";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { zodValidator, fallback } from "@tanstack/zod-adapter";
@@ -37,6 +39,10 @@ const chipOn = "border-gold bg-gold/10 text-gold";
 const chipOff = "border-border/60 text-foreground/70 hover:border-gold/60 hover:text-foreground";
 
 function Library() {
+  const {user}=useAuth();
+  const [returned,showReturn]=useState(()=>location.hash==="#powrot-z-platnosci");
+  useEffect(()=>{if(returned)window.history.replaceState(window.history.state,"",location.pathname+location.search)},[returned]);
+  const shop=useQuery({queryKey:["cart-catalog",user?.id],queryFn:catalog});
   const sp = Route.useSearch();
   const navigate = useNavigate({ from: "/biblioteka/" });
   const access = (sp.dostep in ACCESS_FILTER ? sp.dostep : null) as Access | null;
@@ -58,11 +64,17 @@ function Library() {
 
   return (
     <PageShell>
+      {returned&&<section role="status" className="mx-auto my-6 max-w-2xl space-y-3 rounded-xl border border-gold/40 bg-card p-6">
+        <h1 className="font-display text-3xl text-gold">Powrót z płatności</h1>
+        <p>Potwierdzenie od operatora może zająć chwilę. Sprawdź najnowszą wiadomość od TnB. Po zaksięgowaniu wpłaty otrzymasz e-mail z dostępem do zamówienia.</p>
+        <p>Nie płać ponownie za to samo zamówienie. Jeśli pieniądze zeszły z konta i brakuje potwierdzenia, podaj nam numer zamówienia w wiadomości.</p>
+        <div className="flex flex-wrap gap-4 text-gold underline">{user&&<a href="/moje-tnb#moje-materialy">Moje zamówienia</a>}<a href="/kontakt">Kontakt</a><button onClick={()=>showReturn(false)}>Zamknij</button></div>
+      </section>}
       <PageHeading eyebrow="Wiedza dla ojców" title="Biblioteka TNB" intro={DESC} />
 
       <div className="mx-auto max-w-[1200px] px-5 pt-5 pb-10 lg:px-14 lg:pt-6">
         {!category && !q.trim() && (!access || access === "premium") && (!kind || kind === "pdf") && <ExtraProducts digitalOnly={!!kind} />}
-        <AiRecommender />
+        <a className="mb-5 inline-block text-sm text-gold underline" href="/sklep">Gadżety i dodatki · Sklep TnB →</a><AiRecommender />
         <div className="space-y-5 border border-border/60 bg-surface-deep p-5 sm:p-6">
           <label className="relative block">
             <span className="sr-only">Szukaj materiałów</span>
@@ -122,7 +134,7 @@ function Library() {
             </div>
           ) : (
             <div className="divide-y divide-border/60 border-y border-border/60">
-              {list.data.map((it) => <ItemCard key={it.id} it={it} cat={catName(it.category)} />)}
+              {list.data.filter(it=>!shop.data?.products.some(p=>p.sector==="shop"&&p.id===it.id)).map((it) => <ItemCard key={it.id} it={it} cat={catName(it.category)} />)}
             </div>
           )}
         </div>

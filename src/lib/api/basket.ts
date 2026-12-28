@@ -1,7 +1,8 @@
 import { supabase } from "@/integrations/supabase/client";
 import { isSignedFileUrl, libraryError } from "@/lib/library-files";
 
-export type Product = {
+export type LocationInfo={sector:"library"|"shop";activity:"business"|"paid"};
+export type Product = {sector?:string;extra?:boolean;activity?:string;
   id: string;
   name: string;
   price: number;
@@ -19,15 +20,15 @@ export type Merchant = {
   account: string;
   terms: string;
 };
-export type Goods = { id: string; name: string; price: number; stock: number; enabled: boolean };
-export type Catalog = {
+export type Goods = LocationInfo & { id: string; name: string; price: number; stock: number; enabled: boolean };
+export type Catalog = {options:string[];
   active: boolean;
   seller: Merchant | null;
   products: Product[];
   methods: Delivery[];
   revision: number;
 };
-export type Order = {
+export type Order = {payment:string;payment_url?:string;parcel:{at:string;label:string;carrier?:string;number?:string}[];documents:{at:string;number:string;type:string}[];
   receipt_no: number;
   stage: string;
   seller: Merchant;
@@ -43,7 +44,7 @@ export type Order = {
   delivery?: { method: string; fee: number; street: string; city: string; code: string; point: string } | null;
 };
 export type History = { orders: Order[]; full?: boolean };
-export type Settings = History & {
+export type Settings = History & {blik:string;gateways:string[];placement:Record<string,LocationInfo>;books:{id:string;title:string}[];
   merchant: Merchant | null;
   goods: Goods[];
   sales_open: boolean;
@@ -83,12 +84,13 @@ async function basket<T>(op: string, args: Record<string, unknown> = {}) {
 export const catalog = () => basket<Catalog>("catalog");
 export const settings = (record?: string) => basket<Settings>("manage", record ? { record } : {});
 export const merchant = (data: Record<string, unknown>) => basket<{ revision: number }>("merchant", data);
+export const operation=(op:string,data:Record<string,unknown>)=>basket<{mailed?:boolean}>(op,data);
 export const settle = (data: Record<string, unknown>) => basket<{ mailed: boolean }>("settle", data);
 export const configure = (revision: number, methods: Delivery[]) =>
   basket<{ revision: number }>("configure", { revision, methods });
 export const historyFor = (token: string) => basket<History>(token ? "receipt" : "mine", token ? { token } : {});
 export async function checkout(input: Record<string, unknown>) {
-  const r = await basket<{ ref: string; name: string; account: string; mailed: boolean; total: number }>(
+  const r = await basket<{ payment:string;redirect:string;ref: string; name: string; account: string; mailed: boolean; total: number }>(
     "checkout",
     input,
   );
@@ -98,7 +100,9 @@ export async function checkout(input: Record<string, unknown>) {
   return r;
 }
 export async function openBook(order: string, item: string, token: string) {
-  const r = await basket<{ url: string }>("file", { order, item, token });
+  const r = await basket<{ url: string;text?:string }>("file", { order, item, token });
+  if(r.text){const url=URL.createObjectURL(new Blob([r.text],{type:"text/plain;charset=utf-8"}));const a=document.createElement("a");a.href=url;a.download="TnB.txt";a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);return "";}
   if (!isSignedFileUrl(r.url)) throw new Error("Brak dostępu do pliku.");
   return r.url;
 }
+
