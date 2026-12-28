@@ -122,7 +122,7 @@ export function Inbox({ uid }: { uid: string }) {
             {item.author_name} dodaje komentarz. Otwórz rozmowę
           </Link>
         ))}
-        <details>
+        <details open>
           <summary className="cursor-pointer py-2 text-sm text-gold">Ustawienia komentarzy</summary>
           <fieldset className="space-y-3 border-t border-border pt-3" disabled={change.isPending}>
             <legend className="text-sm font-semibold">Komentarze społeczności</legend>
