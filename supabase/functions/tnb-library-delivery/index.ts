@@ -64,8 +64,8 @@ async function notificationContext(s: Db) {
   ]);
   return { settings, platform: platform?.platform_name || "Tata Na Baczności" };
 }
-async function dispatchFreeMaterial(s: Db, input: { to: string; firstName: string; title: string; summary: string; link: string; id: string; admin?: boolean; hours?: number }) {
-  const key = input.admin ? "library_free_admin" : "library_free_material", event = EVENT_MAP.library_free_material;
+async function dispatchFreeMaterial(s: Db, input: { to: string; firstName: string; title: string; summary: string; link: string; id: string; admin?: boolean; hours?: number; cart?: boolean }) {
+  const key = input.cart ? (input.admin ? "order_admin_new" : "order_created") : input.admin ? "library_free_admin" : "library_free_material", event = EVENT_MAP[input.cart ? key : "library_free_material"];
   if (!event || event.integration !== "integrated") return { status: "failed" as const, reason: "event_not_integrated" };
   const [{ settings, platform }, { data: rule }] = await Promise.all([
     notificationContext(s), s.from("notification_rules").select("enabled").eq("event_key", key).maybeSingle()
@@ -74,7 +74,7 @@ async function dispatchFreeMaterial(s: Db, input: { to: string; firstName: strin
   if (input.admin) input.to = settings?.notification_recipient || "";
   const smtp = smtpConfig();
   const mode = settings?.delivery_mode === "live" && smtp.configured ? "live" : "test";
-  const base = { kind: key, related_id: input.id, template_key: key, idempotency_key: (input.admin ? "library-free-admin-" : "library-free-") + input.id };
+  const base = { kind: key, related_id: input.id, template_key: key, idempotency_key: input.cart ? "cart-"+key+"-"+input.id : (input.admin ? "library-free-admin-" : "library-free-") + input.id };
   const insert = async (row: Record<string, unknown>) => {
     const { data, error } = await s.from("email_notification_log").insert({ ...base, mode, ...row }).select("id").single();
     if (error) { if (error.code === "23505") return null; throw error; }
@@ -91,12 +91,17 @@ async function dispatchFreeMaterial(s: Db, input: { to: string; firstName: strin
   const def = DEFAULT_TEMPLATES.library_free_material;
   if (!def) return { status: "failed" as const, reason: "template_not_found" };
   const { data: custom } = await s.from("email_templates").select("subject,html,text_body").eq("key", key).maybeSingle();
-  const tpl = input.admin ? { subject: "Bezpłatny odbiór · {{tytul_materialu}}", required: ["tytul_materialu"], html: "<h2>Bezpłatny odbiór</h2><p>{{tytul_materialu}}</p><p>Kwota 0 zł. Szczegóły znajdziesz w historii zgłoszeń Biblioteki.</p>", text: "Bezpłatny odbiór · {{tytul_materialu}} · 0 zł. Sprawdź historię zgłoszeń Biblioteki." } : { key, required: def.required, subject: custom?.subject ?? def.subject, html: custom?.html ?? def.html, text: custom?.text_body ?? def.text };
+  const tpl = input.cart ? {
+    subject:"TnB · Zamówienie testowe {{tytul_materialu}}", required:["tytul_materialu","opis_materialu"],
+    html:"<h2>Zamówienie testowe {{tytul_materialu}}</h2><p>{{opis_materialu}}</p><p>Płatność symulowana. Nie pobraliśmy pieniędzy i nie wyślemy przesyłki.</p>"+
+      (input.admin ? "<p>Sprawdź panel sprzedaży.</p>" : '<p><a href="{{link_do_materialu}}">Otwórz zamówienie i pliki próbne</a> · 7 dni</p>'),
+    text:"Zamówienie testowe {{tytul_materialu}}. {{opis_materialu}}. Bez opłat i wysyłki."+(input.admin?"":" Odbierz próbę w ciągu 7 dni {{link_do_materialu}}")
+  } : input.admin ? { subject: "Bezpłatny odbiór · {{tytul_materialu}}", required: ["tytul_materialu"], html: "<h2>Bezpłatny odbiór</h2><p>{{tytul_materialu}}</p><p>Kwota 0 zł. Szczegóły znajdziesz w historii zgłoszeń Biblioteki.</p>", text: "Bezpłatny odbiór · {{tytul_materialu}} · 0 zł. Sprawdź historię zgłoszeń Biblioteki." } : { key, required: def.required, subject: custom?.subject ?? def.subject, html: custom?.html ?? def.html, text: custom?.text_body ?? def.text };
   const vars: Vars = {
     imie: input.firstName, tytul_materialu: input.title, opis_materialu: input.summary || input.title,
     waznosc_linku: (input.hours ?? FREE_MATERIAL_TTL_HOURS.email) + " godziny", link_do_materialu: input.link, nazwa_platformy: platform
   };
-  if (input.admin) { for (const k of Object.keys(vars)) if (k !== "tytul_materialu" && k !== "nazwa_platformy") delete vars[k]; }
+  if (input.admin) { for (const k of Object.keys(vars)) if (k !== "tytul_materialu" && k !== "nazwa_platformy" && !(input.cart && k === "opis_materialu")) delete vars[k]; }
   const rendered = render(tpl, vars, tpl.required);
   if (!rendered.ok) {
     const id = await insert({ status: "failed", reason: "missing_variables:" + rendered.missing.join(","), recipient: input.to, payload: stripSensitive(vars), retryable: true });
@@ -132,6 +137,115 @@ async function member(s: Db, req: Request) {
   return data.user;
 }
 
+const shipOption = z.object({
+  id: z.string().regex(/^[a-z0-9-]{1,48}$/i), name: z.string().trim().min(2).max(65),
+  fee: z.number().int().min(0).max(100000), enabled: z.boolean(), point: z.boolean()
+});
+const cartInput = z.discriminatedUnion("op", [
+  z.object({ op:z.literal("file"), order:z.string().uuid(), item:z.string().uuid() }),
+  z.object({ op: z.literal("catalog") }),
+  z.object({ op: z.literal("manage") }),
+  z.object({ op: z.literal("configure"), revision: z.number().int(), methods: z.array(shipOption).max(30) }),
+  z.object({ op: z.literal("mine") }),
+  z.object({ op: z.literal("receipt"), token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }),
+  z.object({ op: z.literal("checkout"), request: z.string().uuid(), buyer: z.string().trim().min(2).max(100),
+    email: z.string().trim().toLowerCase().email().max(254), accept: z.literal(true),
+    lines: z.array(z.object({id:z.string().min(1).max(80), qty:z.number().int().min(1).max(20), price:z.number().int().positive()})).min(1).max(30),
+    revision: z.number().int(), total: z.number().int().positive(),
+    address: z.object({method:z.string(), street:z.string().trim().min(3).max(130), city:z.string().trim().min(2).max(80),
+      code:z.string().regex(/^\d{2}-\d{3}$/), point:z.string().trim().max(120)}).nullable()
+  })
+]);
+type Goods = {id:string; name:string; price:number; physical:boolean; stock:number; sample:boolean};
+async function cart(s:Db, req:Request, raw:unknown) {
+  const cmd = cartInput.parse(raw);
+  const u = await member(s,req);
+  if (cmd.op === "mine" || cmd.op === "receipt") {
+    let q = s.from("tnb_cart_orders").select("id,lines,total,created_at,mail_status").order("created_at",{ascending:false});
+    if (cmd.op === "mine") {
+      if (!u) throw new HttpError(401,"Zaloguj się.");
+      q=q.eq("user_id",u.id);
+    } else q=q.eq("token_hash",await hashFreeMaterialToken(cmd.token)).gte("created_at",new Date(Date.now()-7*86400000).toISOString());
+    const {data,error}=await q.limit(100);
+    if(error) throw new HttpError(503,"Błąd odczytu zamówień.");
+    return {orders:data,full:cmd.op==="mine" && !!u && !!(await roleCheck(s,u.id,"superadmin")).data && !!(await roleCheck(s,u.id,"admin")).data};
+  }
+  const admin = u && (await roleCheck(s,u.id,"admin")).data && (await roleCheck(s,u.id,"superadmin")).data;
+  if(cmd.op==="file"){
+    if(!u||!admin) throw new HttpError(403,"Tylko egzemplarz testowy.");
+    const {data:order}=await s.from("tnb_cart_orders").select("lines").eq("user_id",u.id).eq("id",cmd.order).eq("is_test",true).maybeSingle();
+    if(!order?.lines?.some((l:Goods)=>!l.physical&&l.id===cmd.item)) throw new HttpError(403,"Brak pozycji.");
+    const {data:file}=await s.from("library_item_content").select("file_path,file_name").eq("item_id",cmd.item).eq("watermark_status","ready").maybeSingle();
+    if(!file?.file_path?.startsWith("files/"+cmd.item+"/")) throw new HttpError(404,"Brak pliku.");
+    const {data:signed}=await s.storage.from(BUCKET).createSignedUrl(file.file_path,300,{download:file.file_name||"TnB.pdf"});
+    if(!signed) throw new HttpError(503,"Plik niedostępny.");
+    return {url:signed.signedUrl};
+  }
+  if (cmd.op==="configure" || cmd.op==="manage") {
+    if(!admin) throw new HttpError(403,"Brak uprawnień.");
+    if(cmd.op==="configure") {
+      if(new Set(cmd.methods.map(m=>m.id)).size!==cmd.methods.length) throw new HttpError(400,"Powtórzona metoda.");
+      const {data,error}=await s.from("tnb_cart_settings").update({methods:cmd.methods,revision:cmd.revision+1})
+        .eq("id",true).eq("revision",cmd.revision).select("revision").maybeSingle();
+      if(error||!data) throw new HttpError(409,"Odśwież ustawienia przed ponownym zapisem.");
+      return data;
+    }
+  }
+  const {data:cfg}=await s.from("tnb_cart_settings").select("methods,revision").eq("id",true).single();
+  if(!cfg) throw new HttpError(503,"Nie można odczytać dostaw.");
+  if(cmd.op==="manage"){
+    const {data,error}=await s.from("tnb_cart_orders").select("id,buyer,email,delivery,lines,total,created_at,mail_status").order("created_at",{ascending:false}).limit(100);
+    if(error) throw new HttpError(503,"Błąd odczytu zamówień.");
+    return {...cfg,orders:data};
+  }
+  const methods=z.array(shipOption).parse(cfg.methods).filter(m=>m.enabled);
+  const {data:trial}=await s.from("tnb_shop_trials").select("state").eq("id",true).single();
+  const products: Goods[]=[];
+  for(const p of trial?.state?.products ?? []) if(p.enabled && p.price>0 && ["Książka","Gadżet"].includes(p.kind))
+    products.push({id:p.id,name:[p.name,p.variant].filter(Boolean).join(" · "),price:p.price,physical:true,stock:p.stock,sample:true});
+  const {data:books,error}=await s.from("library_items").select("id,title,price_amount,status,slug")
+    .eq("access","premium").eq("purchasable",true).gte("price_amount",100);
+  if(error) throw new HttpError(503,"Błąd katalogu.");
+  for(const p of books ?? []) if(p.status==="published" || (admin && p.status==="draft" && p.slug.startsWith("tnb-test-")))
+    products.push({id:p.id,name:p.title,price:p.price_amount,physical:false,stock:1,sample:p.status==="draft"});
+  if(cmd.op==="catalog") return {products,methods,revision:cfg.revision};
+  if(cmd.op!=="checkout") throw new HttpError(400,"Brak operacji.");
+  if(new Set(cmd.lines.map(l=>l.id)).size!==cmd.lines.length) throw new HttpError(400,"Powtórzona pozycja.");
+  const lines=cmd.lines.map(l=>{
+    const p=products.find(x=>x.id===l.id);
+    if(!p||p.price!==l.price||p.stock<l.qty) throw new HttpError(409,"Cena lub dostępność uległa zmianie. Odśwież koszyk.");
+    return {...p,qty:l.qty};
+  });
+  const physical=lines.some(l=>l.physical);
+  const method=methods.find(m=>m.id===cmd.address?.method);
+  if(physical && (!cmd.address || !method || cfg.revision!==cmd.revision || (method.point && !cmd.address.point)))
+    throw new HttpError(409,"Sprawdź adres i aktualną metodę dostawy.");
+  const delivery=physical && method ? {...cmd.address,method:method.name,fee:method.fee} : null;
+  const total=lines.reduce((v,l)=>v+l.price*l.qty,0)+(delivery?.fee??0);
+  if(cmd.total!==total || total>100000000) throw new HttpError(409,"Sprawdź sumę koszyka.");
+  const ip=await hashIp(req.headers.get("cf-connecting-ip") || req.headers.get("x-forwarded-for")?.split(",")[0] || null);
+  const recent=()=>s.from("tnb_cart_orders").select("id",{count:"exact",head:true}).gte("created_at",new Date(Date.now()-3600000).toISOString());
+  for(const check of [recent().eq("email",cmd.email),...(ip?[recent().eq("ip_hash",ip)]:[])]){
+    const r=await check;
+    if(r.error || (r.count??0)>=10) throw new HttpError(429,"Limit prób. Spróbuj później.");
+  }
+  const token=createFreeMaterialToken();
+  const {data:o,error:err}=await s.from("tnb_cart_orders").insert({request_id:cmd.request,user_id:u?.id??null,
+    email:cmd.email,buyer:cmd.buyer,delivery,total,lines,ip_hash:ip,token_hash:await hashFreeMaterialToken(token)}).select("id").single();
+  if(err||!o) throw new HttpError(409,"Sprawdź poprzednie potwierdzenie. Zamówienia nie powtórzono.");
+  const ref="TEST-"+String(o.id).slice(0,8).toUpperCase();
+  const summary=lines.map(l=>l.qty+" × "+l.name).join(", ")+(delivery?" · "+delivery.method:"")+" · "+(total/100).toFixed(2)+" zł";
+  const send=(admin:boolean)=>dispatchFreeMaterial(s,{admin,cart:true,id:o.id,to:cmd.email,firstName:cmd.buyer,
+    title:ref,summary,link:"https://tatanabacznosci.pl/biblioteka#odbior="+token}).catch(()=>({status:"failed"}));
+  const [buyer,office]=await Promise.all([send(false),send(true)]);
+  await s.from("tnb_cart_orders").update({mail_status:buyer.status+" / "+office.status}).eq("id",o.id);
+  return {ref,mailed:buyer.status==="sent",total};
+}
+
+async function invite(s:Db, email:string) {
+  const {error}=await s.auth.admin.inviteUserByEmail(email,{redirectTo:"https://tatanabacznosci.pl/reset-password"});
+  if(error && !["email_exists","user_already_exists"].includes(error.code??"")) console.error("Library invite unavailable",error.status);
+}
 const RequestSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("myFreeMaterials") }),
   z.object({ action: z.literal("myFreeFile"), data: z.object({ id: z.string().uuid() }) }),
@@ -141,6 +255,7 @@ const RequestSchema = z.discriminatedUnion("action", [
     lastName: Name("Podaj nazwisko.", 80),
     email: z.string().trim().toLowerCase().email("Podaj poprawny adres e-mail.").max(254),
     consent: z.literal(true, { errorMap: () => ({ message: "Zaakceptuj informację o przetwarzaniu danych." }) }),
+    createAccount: z.boolean().default(false),
     website: z.string().max(0).optional().default(""),
     elapsedMs: z.number().int().nonnegative()
   }) }),
@@ -154,6 +269,7 @@ const RequestSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("adminEraseLibraryRequest"), data: z.object({ id: z.string().uuid() }) })
 ]);
 async function handle(s: Db, req: Request, raw: unknown) {
+  if(raw && typeof raw==="object" && "action" in raw && raw.action==="basket" && "data" in raw) return cart(s,req,raw.data);
   const input = RequestSchema.parse(raw);
   if (input.action === "myFreeMaterials" || input.action === "myFreeFile") {
     const user = await member(s, req);
@@ -162,7 +278,7 @@ async function handle(s: Db, req: Request, raw: unknown) {
       .neq("status", "cancelled").order("created_at", { ascending: false });
     const mine = await base().eq("user_id", user.id);
     const guest = user.email_confirmed_at && user.email
-      ? await base().is("user_id", null).eq("email", user.email.toLowerCase()).not("downloaded_at", "is", null) : null;
+      ? await base().is("user_id", null).eq("email", user.email.toLowerCase()).or("downloaded_at.not.is.null,account_requested.eq.true") : null;
     if (mine.error || guest?.error) throw new HttpError(500, "Błąd odczytu kolekcji.");
     const ids = [...new Set([...(mine.data ?? []), ...(guest?.data ?? [])].map(r => r.item_id))];
     if (!ids.length && input.action === "myFreeMaterials") return [];
@@ -204,6 +320,10 @@ async function handle(s: Db, req: Request, raw: unknown) {
     const { data: recent } = await (user ? previous.eq("user_id", user.id) : previous.is("user_id", null)).maybeSingle();
     const token = createFreeMaterialToken(), expires = new Date(Date.now() + FREE_MATERIAL_TTL_HOURS[mode] * 3600_000).toISOString();
     if (recent) {
+      if (!user && data.createAccount) {
+        const {data:claimed}=await s.from("library_requests").update({account_requested:true}).eq("id",recent.id).eq("account_requested",false).select("id").maybeSingle();
+        if(claimed) await invite(s,data.email).catch(()=>console.error("Invite unavailable"));
+      }
       if (mode === "email") return { mode };
       const { error } = await s.from("library_requests").update({ browser_token_hash: await hashFreeMaterialToken(token), updated_at: new Date().toISOString() }).eq("id", recent.id);
       if (error) throw new HttpError(500, "Nie udało się odświeżyć linku pobierania.");
@@ -214,7 +334,7 @@ async function handle(s: Db, req: Request, raw: unknown) {
     const { data: row, error } = await s.from("library_requests").insert({
       item_id: item.id, item_title: item.title, mode, status: mode === "email" ? "pending_send" : "download_ready",
       first_name: data.firstName, last_name: data.lastName, email: data.email, consent_text: FREE_CONSENT_TEXT,
-      user_id: user?.id ?? null, browser_token_hash: mode === "form_download" ? await hashFreeMaterialToken(token) : null,
+      account_requested: !user && data.createAccount, user_id: user?.id ?? null, browser_token_hash: mode === "form_download" ? await hashFreeMaterialToken(token) : null,
       privacy_version: PRIVACY_VERSION, consent_at: now, token_hash: await hashFreeMaterialToken(mailToken), token_expires_at: expires, ip_hash: ipHash
     }).select("id").single();
     if (error || !row) throw new HttpError(500, "Nie udało się przyjąć zgłoszenia. Spróbuj ponownie.");
@@ -225,7 +345,7 @@ async function handle(s: Db, req: Request, raw: unknown) {
     };
     const send = (admin: boolean) => dispatchFreeMaterial(s, { ...payload, admin }).catch(() =>
       ({ status: "failed" as const, id: undefined, reason: "dispatch_failed" }));
-    const [result, admin] = await Promise.all([send(false), send(true)]);
+    const [result, admin] = await Promise.all([send(false), send(true), !user && data.createAccount ? invite(s,data.email).catch(()=>console.error("Invite unavailable")) : null]);
     if (admin.status === "failed") console.error("library admin notice failed", row.id);
     const status = result.status === "sent" ? "sent" : result.status === "simulated" ? "simulated" : result.status === "duplicate" ? "pending_send" : "send_failed";
     await s.from("library_requests").update({
