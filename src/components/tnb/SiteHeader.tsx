@@ -46,7 +46,8 @@ export function SiteHeader() {
   const slug=studioSlug("menu");
   const {data:menuPage}=useQuery({queryKey:["studio-layout",slug],queryFn:()=>getPublicPage({data:{slug}}),enabled:open,staleTime:60000,retry:false});
   const custom=menuPage?.slug===slug && !menuPage.system_key ? studioMenu(menuPage.sections).filter(item=>visiblePath(item.to,"menu")) : [];
-  const navigation=custom.length ? custom : NAV.filter(item=>visiblePath(item.to,"menu"));
+  const source=custom.length ? custom : NAV.filter(item=>visiblePath(item.to,"menu"));
+  const navigation=source.some(x=>String(x.to)==="/sklep")?source:[...source,{label:"Sklep TnB",to:"/sklep" as const}];
   const [searchOpen, setSearchOpen] = useState(false);
   const menuRef = useRef<HTMLButtonElement>(null);
   const searchRef = useRef<HTMLButtonElement>(null);
