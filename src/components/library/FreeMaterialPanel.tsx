@@ -15,6 +15,7 @@ export function FreeMaterialPanel({ slug, mode }: { slug: string; mode: Exclude<
   const [done, setDone] = useState<null | { url?: string; issuedAt?: number }>(null);
   // Kept only in memory for a repeated attempt; never rendered or stored.
   const token = useRef<string | null>(null);
+  const [delivery, setDelivery] = useState<{ mailed?: boolean; linked?: boolean }>({});
   const opened = useRef(0);
 
   async function submit(e: React.FormEvent) {
@@ -27,6 +28,7 @@ export function FreeMaterialPanel({ slug, mode }: { slug: string; mode: Exclude<
     try {
       const r = await req({ data: { slug, firstName: f.firstName, lastName: f.lastName, email: f.email, consent: true, website: f.website, elapsedMs: Date.now() - opened.current } });
       if (r.mode === "form_download") {
+        setDelivery({ mailed: !!r.mailed, linked: !!r.linked });
         token.current = r.token;
         await prepare();
       } else setDone({});
@@ -57,6 +59,8 @@ export function FreeMaterialPanel({ slug, mode }: { slug: string; mode: Exclude<
         ? <p className="text-[0.95rem] text-foreground/85">Dziękujemy. Przyjęliśmy zgłoszenie — jeśli adres jest poprawny, wkrótce otrzymasz wiadomość z linkiem do pobrania (ważnym 72 godziny).</p>
         : done.url ? (<>
             <p className="text-[0.95rem] text-foreground/85">Gotowe. Materiał możesz pobrać teraz.</p>
+            <p className="text-sm text-muted-foreground">{delivery.mailed ? "Wysłaliśmy też link na podany adres. Jest ważny przez 24 godziny od zgłoszenia." : "Brak potwierdzenia wysyłki e-maila. Skorzystaj z pobierania poniżej."}</p>
+            {delivery.linked && <a className="block text-sm text-gold underline" href="/moje-tnb#moje-materialy">Zapisano w Moje TnB · Moje materiały</a>}
             <SignedDownloadLink url={done.url} issuedAt={done.issuedAt ?? 0} onRefresh={again} busy={busy} />
           </>) : null}
       {err && <p role="alert" className="text-sm text-destructive">{err}</p>}
@@ -72,7 +76,8 @@ export function FreeMaterialPanel({ slug, mode }: { slug: string; mode: Exclude<
         <label className="block text-sm">Imię<input className={input} value={f.firstName} maxLength={60} autoComplete="given-name" onChange={(e) => setF({ ...f, firstName: e.target.value })} /></label>
         <label className="block text-sm">Nazwisko<input className={input} value={f.lastName} maxLength={80} autoComplete="family-name" onChange={(e) => setF({ ...f, lastName: e.target.value })} /></label>
       </div>
-      <label className="block text-sm">Adres e-mail<input type="email" className={input} value={f.email} maxLength={254} autoComplete="email" onChange={(e) => setF({ ...f, email: e.target.value })} /></label>
+      <p className="text-sm text-muted-foreground">Na podany adres wyślemy link do materiału. Jeśli jesteś zalogowany, materiał trafi też do Twoich materiałów na tym koncie.</p>
+    <label className="block text-sm">Adres e-mail<input type="email" className={input} value={f.email} maxLength={254} autoComplete="email" onChange={(e) => setF({ ...f, email: e.target.value })} /></label>
       <input tabIndex={-1} aria-hidden="true" autoComplete="off" className="hidden" value={f.website} onChange={(e) => setF({ ...f, website: e.target.value })} name="website" />
       <p className="text-xs leading-relaxed text-muted-foreground">Administratorem danych jest TATA NA BACZNOŚCI (kontakt@tatanabacznosci.pl). Dane wykorzystamy wyłącznie do {mode === "email" ? "wysłania" : "udostępnienia"} tego materiału i przechowamy do 12 miesięcy. Szczegóły: <Link to="/polityka-prywatnosci" className="text-gold underline">Polityka prywatności</Link>.</p>
       <label className="flex items-start gap-2 text-sm text-foreground/85"><input type="checkbox" className="mt-1" checked={f.consent} onChange={(e) => setF({ ...f, consent: e.target.checked })} /><span>{FREE_CONSENT_TEXT} *</span></label>
