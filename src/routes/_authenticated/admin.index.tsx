@@ -55,7 +55,7 @@ function Dashboard() {
   ] as const;
 
   return (
-    <div className="space-y-10">
+    <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-6">
         <div>
           <h1 className="font-display text-4xl font-semibold">Pulpit</h1>
@@ -68,17 +68,17 @@ function Dashboard() {
       {!d && !error && <p className="text-sm text-muted-foreground">Ładowanie…</p>}
 
       {d && <>
-        <div className="grid auto-rows-fr gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-5">
+        <div id="statystyki" className="grid auto-rows-fr grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
           {cards.map((c) => {
             const body = <>
               <div className="flex items-start justify-between gap-3"><p className="min-h-10 text-sm font-medium leading-5 text-muted-foreground">{c.label}</p><ArrowUpRight className="size-4 shrink-0 text-admin-copper" aria-hidden /></div>
-              <p className={c.value === "Brak danych" ? "mt-4 text-base text-muted-foreground" : "mt-4 break-words text-3xl font-semibold leading-tight tabular-nums text-foreground"}>{c.value}</p>
+              <p className={c.value === "Brak danych" ? "mt-4 text-base text-muted-foreground" : "mt-2 break-words text-xl md:text-2xl font-semibold leading-tight tabular-nums text-foreground"}>{c.value}</p>
             </>;
-            return <Link key={c.label} to={c.to} className="min-h-36 min-w-0 rounded-md border border-border bg-card p-5 hover:border-admin-copper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{body}</Link>;
+            return <Link key={c.label} to={c.to} className="min-h-28 min-w-0 rounded-xl border border-border bg-card p-3 sm:p-4 hover:border-admin-copper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{body}</Link>;
           })}
         </div>
 
-        <section>
+        <section className="rounded-xl border border-border bg-card p-4">
           <h2 className="flex items-center gap-2 text-lg font-semibold"><CircleAlert className="size-5 text-admin-copper" aria-hidden />Wymaga uwagi</h2>
           {tasks.length === 0
             ? <p className="mt-3 border border-border/60 p-4 text-sm text-muted-foreground">Nic nie czeka na Twoje działanie.</p>
@@ -90,13 +90,13 @@ function Dashboard() {
         </section>
 
         <section>
-          <h2 className="text-lg font-semibold">Szybkie akcje</h2>
+          <h2 className="text-lg font-semibold">Pozostałe działania</h2>
           <div className="mt-3 flex flex-wrap gap-2">
             {quick.map((q) => <Button key={q.label} asChild variant="outline" size="sm" className="min-h-11"><Link to={q.to}>{q.label}<ArrowUpRight aria-hidden /></Link></Button>)}
           </div>
         </section>
 
-        <section>
+        <section id="aktywnosc">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-lg font-semibold">Ostatnia aktywność</h2>
             <Button asChild variant="link" size="sm" className="min-h-11 px-0"><Link to="/admin/dziennik">Pełny dziennik zdarzeń<ArrowRight aria-hidden /></Link></Button>
