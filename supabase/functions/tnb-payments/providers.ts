@@ -16,6 +16,9 @@ export type CreateResult = { ok: true; redirectUrl: string; providerRef: string 
 // Normalized, signature-verified notification.
 export type Notice = { orderId: string | null; providerRef: string; amount: number; currency: string; outcome: "paid" | "failed" | "pending"; eventId: string };
 
+const privateKeys=new WeakMap<ProviderRow,Record<string,string>>();
+export function forCart(p:ProviderRow,keys:Record<string,string>){privateKeys.set(p,keys);return p}
+const keyFor=(p:ProviderRow,name:string)=>privateKeys.get(p)?.[name]??env(name);
 const env = (k: string) => Deno.env.get(k) || "";
 
 // Required data per operator: [field, label, secret env name?]
@@ -60,7 +63,7 @@ async function timed(url: string, init: RequestInit) {
 }
 
 // ---------------- Przelewy24 ----------------
-const p24Auth = (p: ProviderRow) => "Basic " + Buffer.from(`${p.pos_id}:${env("P24_API_KEY")}`).toString("base64");
+const p24Auth = (p: ProviderRow) => "Basic " + Buffer.from(`${p.pos_id}:${keyFor(p,"P24_API_KEY")}`).toString("base64");
 
 
 async function p24Create(p: ProviderRow, i: CreateInput): Promise<CreateResult> {
@@ -68,7 +71,7 @@ async function p24Create(p: ProviderRow, i: CreateInput): Promise<CreateResult> 
   const body = {
     merchantId, posId: Number(p.pos_id), sessionId: i.orderId, amount: i.amount, currency: i.currency,
     description: i.description.slice(0, 1024), email: i.email, client: i.name.slice(0, 40), country: "PL", language: "pl",
-    urlReturn: i.returnUrl, urlStatus: i.notifyUrl, sign: p24RegisterSign(i.orderId, merchantId, i.amount, i.currency, env("P24_CRC")),
+    urlReturn: i.returnUrl, urlStatus: i.notifyUrl, sign: p24RegisterSign(i.orderId, merchantId, i.amount, i.currency, keyFor(p,"P24_CRC")),
   };
   const r = await timed(`${BASE.p24[p.environment]}/api/v1/transaction/register`, { method: "POST", headers: { Authorization: p24Auth(p), "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => null) as { data?: { token?: string }; error?: string } | null;
@@ -80,12 +83,12 @@ async function p24Create(p: ProviderRow, i: CreateInput): Promise<CreateResult> 
 async function p24Notice(p: ProviderRow, raw: string): Promise<Notice | null> {
   let b: Record<string, unknown>;
   try { b = JSON.parse(raw); } catch { return null; }
-  if (!safeEq(String(b["sign"] ?? ""), p24NotifySign(b, env("P24_CRC")))) return null;
+  if (!safeEq(String(b["sign"] ?? ""), p24NotifySign(b, keyFor(p,"P24_CRC")))) return null;
   if (String(b["merchantId"]) !== String(p.merchant_id) || String(b["posId"]) !== String(p.pos_id)) return null;
   const sessionId = String(b["sessionId"]); const orderId = Number(b["orderId"]); const amount = Number(b["amount"]); const currency = String(b["currency"]);
   const vr = await timed(`${BASE.p24[p.environment]}/api/v1/transaction/verify`, {
     method: "PUT", headers: { Authorization: p24Auth(p), "Content-Type": "application/json" },
-    body: JSON.stringify({ merchantId: Number(p.merchant_id), posId: Number(p.pos_id), sessionId, amount, currency, orderId, sign: sha384(JSON.stringify({ sessionId, orderId, amount, currency, crc: env("P24_CRC") })) }),
+    body: JSON.stringify({ merchantId: Number(p.merchant_id), posId: Number(p.pos_id), sessionId, amount, currency, orderId, sign: sha384(JSON.stringify({ sessionId, orderId, amount, currency, crc: keyFor(p,"P24_CRC") })) }),
   });
   const vj = await vr.json().catch(() => null) as { data?: { status?: string } } | null;
   if (!p24VerificationSucceeded(vr.ok, vj?.data?.status)) return null;
@@ -133,7 +136,7 @@ async function tpayTest(p: ProviderRow) {
 
 // ---------------- PayU ----------------
 async function payuToken(p: ProviderRow) {
-  const r = await timed(`${BASE.payu[p.environment]}/pl/standard/user/oauth/authorize`, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ grant_type: "client_credentials", client_id: p.client_id ?? "", client_secret: env("PAYU_CLIENT_SECRET") }) });
+  const r = await timed(`${BASE.payu[p.environment]}/pl/standard/user/oauth/authorize`, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ grant_type: "client_credentials", client_id: p.client_id ?? "", client_secret: keyFor(p,"PAYU_CLIENT_SECRET") }) });
   const j = await r.json().catch(() => null) as { access_token?: string } | null;
   return j?.access_token ?? null;
 }
@@ -151,9 +154,9 @@ async function payuCreate(p: ProviderRow, i: CreateInput): Promise<CreateResult>
   return { ok: true, redirectUrl: j.redirectUri, providerRef: j.orderId };
 }
 
-async function payuNotice(_p: ProviderRow, raw: string, headers: Headers): Promise<Notice | null> {
+async function payuNotice(p: ProviderRow, raw: string, headers: Headers): Promise<Notice | null> {
   const h = headers.get("openpayu-signature") ?? headers.get("x-openpayu-signature") ?? "";
-  if (!payuCheckSignature(raw, h, env("PAYU_SECOND_KEY"))) return null;
+  if (!payuCheckSignature(raw, h, keyFor(p,"PAYU_SECOND_KEY"))) return null;
   let b: { order?: { orderId?: string; extOrderId?: string; totalAmount?: string; currencyCode?: string; status?: string } };
   try { b = JSON.parse(raw); } catch { return null; }
   const o = b.order; if (!o?.orderId) return null;
