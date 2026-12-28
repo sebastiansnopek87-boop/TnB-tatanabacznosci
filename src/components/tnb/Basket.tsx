@@ -503,7 +503,7 @@ function Cart({ close }: { close: () => void }) {
 }
 
 const labels: Record<string, string> = {
-  pending: "Oczekuje na przelew",
+  pending: "Oczekuje na płatność",
   paid: "Opłacono",
   cancelled: "Anulowano",
   refunded: "Zwrócono",
@@ -628,6 +628,7 @@ function Orders({ orders, token = "", office = false }: { orders: Order[]; token
           <b className="text-gold">TNB-{o.receipt_no} · {money(o.total)}</b>
           <p>{new Date(o.created_at).toLocaleString("pl-PL")} · {labels[o.stage]}</p>
           <p>{methodsPL[o.payment]}</p>
+          {o.stage==="pending"&&["payu","p24"].includes(o.payment)&&!o.payment_url&&<p role="alert">Brak linku do płatności. {office?"Sprawdź transakcję u operatora przed anulowaniem.":"Skontaktuj się ze sprzedawcą i podaj numer zamówienia."}</p>}
           {o.documents.map((d,i)=><p key={i}>{d.type} · {d.number}</p>)}
           {!!o.parcel.length&&<ol className="border-l border-gold pl-3">{o.parcel.map((e,i)=><li key={i} className={i===o.parcel.length-1?"text-gold":"text-muted-foreground"}>{e.label} · {new Date(e.at).toLocaleString("pl-PL")}</li>)}</ol>}
           {o.parcel.at(-1)?.number&&<p>Przewoźnik i numer nadania · {o.parcel.at(-1)?.carrier} · <b className="select-all">{o.parcel.at(-1)?.number}</b></p>}
@@ -853,7 +854,7 @@ function SalesSetup({ data }: { data: Settings }) {
       <h3 className="font-display text-xl">Magazyn i dodatkowe pliki</h3>
       <p className="text-sm">Podaj dostępny stan i zaznacz „W ofercie”. Pliki TXT są dostępne bez limitu.</p>
       {goods.map((p) => (
-        <div key={p.id} className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div key={p.id} className="grid items-end gap-3 rounded-xl border border-gold/25 bg-background/40 p-4 sm:grid-cols-2 lg:grid-cols-4">
           <label>
             Nazwa i wariant<input
               className={field}
@@ -874,12 +875,12 @@ function SalesSetup({ data }: { data: Settings }) {
             />
           </label>
           <label>
-            {p.id.endsWith("a104")||p.id.endsWith("a105")?"Plik cyfrowy":"Stan magazynu"}<input
+            {["d34d94c1-3a39-4540-a991-58ca6082a104","d34d94c1-3a39-4540-a991-58ca6082a105"].includes(p.id)?"Plik cyfrowy":"Stan magazynu"}<input
               type="number"
               min={0}
               required
               className={field}
-              disabled={p.id.endsWith("a104")||p.id.endsWith("a105")} defaultValue={p.stock}
+              disabled={["d34d94c1-3a39-4540-a991-58ca6082a104","d34d94c1-3a39-4540-a991-58ca6082a105"].includes(p.id)} defaultValue={p.stock}
               onChange={(e) => change(p.id, { stock: Number(e.target.value) })}
             />
           </label>
@@ -946,6 +947,11 @@ export function DeliveryAdmin() {
               ? "Sprzedaż aktywna"
               : "Sprzedaż zamknięta · bezpłatne materiały pozostają dostępne"}
           </p>
+          <nav aria-label="Obsługa sprzedaży" className="flex flex-wrap gap-2">
+           <a className={outline} href="#ostatnie-zamowienia" onClick={()=>document.getElementById("ostatnie-zamowienia")?.setAttribute("open","")}>Zamówienia i wysyłka</a>
+           <a className={outline} href="#magazyn">Sprzedawca i magazyn</a>
+           <a className={outline} href="#operatorzy">Operatorzy</a><a className={outline} href="#dostawy">Dostawy</a>
+          </nav>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             {Object.entries({
               pending: "Do zapłaty",
