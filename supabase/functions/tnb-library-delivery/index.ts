@@ -192,7 +192,7 @@ async function confirmOnline(s:Db,req:Request,url:URL){
 }
 const steps=["Pakowanie","Oczekuje na nadanie","Odebrano od nadawcy","W drodze","W doręczeniu","Doręczono"];
 const placement=z.object({sector:z.enum(["library","shop"]),activity:z.enum(["business","paid"])});
-const stockInput=z.object({sector:placement.shape.sector.default("library"),activity:placement.shape.activity.default("business"),id:z.string().uuid(),name:z.string().trim().min(2).max(120),price:z.number().int().min(100).max(10000000),stock:z.number().int().min(0).max(100000),enabled:z.boolean()});
+const stockInput=z.object({description:z.string().trim().max(3000).default(""),image:z.string().regex(/^products\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.jpg$/).or(z.literal("")).default(""),sector:placement.shape.sector.default("library"),activity:placement.shape.activity.default("business"),id:z.string().uuid(),name:z.string().trim().min(2).max(120),price:z.number().int().min(100).max(10000000),stock:z.number().int().min(0).max(100000),enabled:z.boolean()});
 function validMerchant(m:z.infer<typeof merchantInput>){
  if(!m.terms||m.name.length<4||m.address.length<8||!EMAIL.test(m.email)||!/^[0-9]{26}$/.test(m.account)||/test|fikcyjn|example\./i.test(JSON.stringify(m)))return false;
  if(m.nip && (!/^\d{10}$/.test(m.nip)||[6,5,7,2,3,4,5,6,7].reduce((a,v,i)=>a+v*Number(m.nip[i]),0)%11!==Number(m.nip[9])))return false;
@@ -215,6 +215,8 @@ async function sendOrder(s:Db,o:Sale,token:string,dispatch:string) {
  return {ref,name:o.seller.name,account:o.seller.account,mailed:buyer.status==="sent",total:o.total};
 }
 const cartInput = z.discriminatedUnion("op", [
+  z.object({op:z.literal("productImage"),id:z.string().uuid(),image:z.string().min(20).max(2100000)}),
+  z.object({op:z.literal("inventory"),goods:z.array(stockInput).max(200),placement:z.record(z.string().uuid(),placement),revision:z.number().int()}),
  z.object({op:z.literal("gateway"),g:processor,revision:z.number().int(),credentials:keys.nullable()}),
  z.object({op:z.literal("document"),id:z.string().uuid(),type:z.enum(["Faktura","Paragon","Korekta"]),number:z.string().trim().min(1).max(90)}),
  z.object({op:z.literal("parcel"),id:z.string().uuid(),index:z.number().int().min(0).max(5),carrier:z.string().trim().max(48),number:z.string().trim().max(80)}),
@@ -234,7 +236,7 @@ const cartInput = z.discriminatedUnion("op", [
       code:z.string().regex(/^\d{2}-\d{3}$/), point:z.string().trim().max(120)}).nullable()
   })
 ]);
-type Goods = {sector?:string;activity?:string;extra?:boolean;id:string; name:string; price:number; physical:boolean; stock:number; sample:boolean};
+type Goods = {description?:string;image?:string;slug?:string;imageUrl?:string;sector?:string;activity?:string;extra?:boolean;id:string; name:string; price:number; physical:boolean; stock:number; sample:boolean};
 async function cart(s:Db, req:Request, raw:unknown) {
   const cmd = cartInput.parse(raw);
   const u = await member(s,req);
@@ -249,6 +251,34 @@ async function cart(s:Db, req:Request, raw:unknown) {
     return {orders:data};
   }
   const admin = u && (await roleCheck(s,u.id,"admin")).data && (await roleCheck(s,u.id,"superadmin")).data;
+  if(cmd.op==="productImage"||cmd.op==="inventory"){
+    if(!u||!admin)throw new HttpError(403,"Brak uprawnień.");
+    if(cmd.op==="productImage"){
+      if(!/^[A-Za-z0-9+/]+=*$/.test(cmd.image)||cmd.image.length%4!==0)throw new HttpError(400,"Błędny format zdjęcia.");
+      const bytes=Uint8Array.from(atob(cmd.image),c=>c.charCodeAt(0));
+      if(bytes[0]!==255||bytes[1]!==216||bytes[2]!==255||bytes.at(-2)!==255||bytes.at(-1)!==217)throw new HttpError(400,"Nieprawidłowy JPEG.");
+      const image="products/"+cmd.id+"/"+crypto.randomUUID()+".jpg";
+      const bucket=s.storage.from(BUCKET);
+      const {error}=await bucket.upload(image,bytes,{contentType:"image/jpeg",upsert:false});
+      if(error)throw new HttpError(503,"Zdjęcie nie zostało zapisane. Spróbuj ponownie.");
+      const {data}=await bucket.createSignedUrl(image,3600);
+      if(!data)throw new HttpError(503,"Nie można pobrać podglądu.");
+      return {image,imageUrl:data.signedUrl};
+    }
+    if(new Set(cmd.goods.map(g=>g.id)).size!==cmd.goods.length||cmd.goods.some(g=>g.image&&!g.image.startsWith("products/"+g.id+"/")))throw new HttpError(400,"Sprawdź identyfikatory i zdjęcia produktów.");
+    const {data,error}=await s.from("tnb_cart_settings").update({goods:cmd.goods,placement:cmd.placement,revision:cmd.revision+1})
+      .eq("id",true).eq("revision",cmd.revision).select("revision").maybeSingle();
+    if(error||!data)throw new HttpError(409,"Zapis nie powiódł się. Sprawdź aktualny stan magazynu przed ponowieniem.");
+    await logEvent(s,{type:"cart_inventory",actor:u.id,objectKind:"payment",objectId:String(u.id),result:"ok"});
+    return data;
+  }
+  async function pictures<T extends {image?:string}>(items:T[]){
+    const paths=items.flatMap(p=>p.image?[p.image]:[]);
+    if(!paths.length)return items;
+    const {data}=await s.storage.from(BUCKET).createSignedUrls(paths,3600);
+    const urls=new Map(data?.map(r=>[r.path,r.signedUrl]));
+    return items.map(p=>p.image?{...p,imageUrl:urls.get(p.image)}:p);
+  }
   if(cmd.op==="gateway"||cmd.op==="parcel"||cmd.op==="document"){
    if(!admin||!u)throw new HttpError(403,"Brak uprawnień.");
    if(cmd.op==="gateway"){
@@ -310,7 +340,7 @@ async function cart(s:Db, req:Request, raw:unknown) {
         await loadSmtpFromVault(()=>s.rpc("tnb_smtp_get_config"));
         if(!smtpConfig().configured||settings?.delivery_mode!=="live"||!EMAIL.test(settings.notification_recipient||"")) throw new HttpError(409,"Skonfiguruj pocztę i adres administratora.");
       }
-      const {data,error}=await s.from("tnb_cart_settings").update({blik:cmd.blik,placement:cmd.placement,merchant:cmd.merchant,goods:cmd.goods,sales_open:cmd.active,revision:cmd.revision+1})
+      const {data,error}=await s.from("tnb_cart_settings").update({blik:cmd.blik,merchant:cmd.merchant,sales_open:cmd.active,revision:cmd.revision+1})
         .eq("id",true).eq("revision",cmd.revision).select("revision").maybeSingle();
       if(error||!data)throw new HttpError(409,"Zmieniono stan produktów. Odśwież dane.");
       return data;
@@ -348,24 +378,24 @@ async function cart(s:Db, req:Request, raw:unknown) {
     const {data:totals,error:problem}=await s.rpc("tnb_transfer_totals");
     if(error||problem)throw new HttpError(503,"Nie można wczytać rozliczeń.");
     const {data:books}=await s.from("library_items").select("id,title").eq("status","published").eq("access","premium").eq("purchasable",true);
-    return {...cfg,gateways:Object.keys(cfg.gateways),books:books??[],orders:data,totals};
+    return {...cfg,goods:await pictures(z.array(stockInput).parse(cfg.goods)),gateways:Object.keys(cfg.gateways),books:books??[],orders:data,totals};
   }
   const methods=z.array(shipOption).parse(cfg.methods).filter(m=>m.enabled);
   const products: Goods[]=[];
   for(const p of z.array(stockInput).parse(cfg.goods)) if(p.enabled)products.push({...p,extra:true,physical:!examples[p.id],sample:false});
-  const {data:books,error}=await s.from("library_items").select("id,title,price_amount,status,slug")
+  const {data:books,error}=await s.from("library_items").select("id,title,price_amount,status,slug,summary,cover_url,updated_at")
     .eq("access","premium").eq("purchasable",true).gte("price_amount",100);
   if(error) throw new HttpError(503,"Błąd katalogu.");
   for(const p of books ?? []) if(p.status==="published" && !p.slug.startsWith("tnb-test-"))
-    products.push({...(cfg.placement?.[p.id]??{sector:"library",activity:"business"}),id:p.id,name:p.title,price:p.price_amount,physical:false,stock:1,sample:p.status==="draft"});
-  if(cmd.op==="catalog") return {products,methods,options:["bank",...(cfg.blik?["blik"]:[]),...Object.keys(cfg.gateways??{})],revision:cfg.revision,active:cfg.sales_open,seller:cfg.sales_open?{...cfg.merchant,account:""}:null};
+    products.push({...(cfg.placement?.[p.id]??{sector:"library",activity:"business"}),id:p.id,name:p.title,slug:p.slug,description:p.summary,imageUrl:p.cover_url?Deno.env.get("SUPABASE_URL")+"/functions/v1/tnb-assets?kind=library&id="+p.id+"&v="+encodeURIComponent(p.updated_at):"",price:p.price_amount,physical:false,stock:1,sample:p.status==="draft"});
+  if(cmd.op==="catalog") return {products:await pictures(products),methods,options:["bank",...(cfg.blik?["blik"]:[]),...Object.keys(cfg.gateways??{})],revision:cfg.revision,active:cfg.sales_open,seller:cfg.sales_open?{...cfg.merchant,account:""}:null};
   if(cmd.op!=="checkout") throw new HttpError(400,"Brak operacji.");
   if(!cfg.sales_open||!cfg.merchant||cfg.revision!==cmd.revision)throw new HttpError(409,"Sprzedaż niedostępna lub zmieniono ofertę. Odśwież koszyk.");
   if(new Set(cmd.lines.map(l=>l.id)).size!==cmd.lines.length) throw new HttpError(400,"Powtórzona pozycja.");
   const lines=cmd.lines.map(l=>{
     const p=products.find(x=>x.id===l.id);
     if(!p||p.price!==l.price||p.stock<l.qty) throw new HttpError(409,"Cena lub dostępność uległa zmianie. Odśwież koszyk.");
-    return {...p,qty:l.qty};
+    const line={...p,qty:l.qty}; delete line.image;delete line.imageUrl;delete line.description;delete line.slug;return line;
   });
   if(cmd.payment==="blik"&&!cfg.blik)throw new HttpError(409,"BLIK niedostępny.");
   const online=cmd.payment==="payu"||cmd.payment==="p24"?cmd.payment:null;
