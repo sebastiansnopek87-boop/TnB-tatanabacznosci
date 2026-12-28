@@ -30,7 +30,17 @@ async function basket<T>(op: string, args: Record<string, unknown> = {}) {
     body: { action: "basket", data: { ...args, op } },
   });
   if (error) throw await libraryError(error);
-  if (!data) throw new Error("Brak odpowiedzi koszyka.");
+  if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("Brak odpowiedzi koszyka.");
+  const row = data as Record<string, unknown>;
+  const malformed = new Error("Niepełne dane koszyka. Spróbuj ponownie.");
+  if (op === "catalog" || op === "manage") {
+    if (!Number.isInteger(row.revision) || !Array.isArray(row.methods) ||
+        !row.methods.every(m => m && typeof m.name === "string" && Number.isInteger(m.fee))) throw malformed;
+  }
+  if (op === "catalog" && (!Array.isArray(row.products) ||
+      !row.products.every(p => p && typeof p.id === "string" && typeof p.name === "string" && Number.isInteger(p.price)))) throw malformed;
+  if (["mine","receipt","manage"].includes(op) && (!Array.isArray(row.orders) ||
+      !row.orders.every(o => o && typeof o.id === "string" && Array.isArray(o.lines) && typeof o.mail_status === "string"))) throw malformed;
   return data;
 }
 export const catalog = () => basket<Catalog>("catalog");
