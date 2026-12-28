@@ -12,7 +12,7 @@ import {
   type Goods,
   historyFor,
   type Line,
-  merchant,
+  merchant, inventory, productImage,
   openBook,
   type Order,
   type Product,
@@ -97,7 +97,10 @@ export function ExtraProducts({ digitalOnly,shop=false }: { digitalOnly: boolean
               {p.physical ? <Package /> : <BookOpen />}
               {p.physical ? "Produkt fizyczny" : p.extra?"Plik TXT":"PDF"}
             </div>
-            <h3 className="font-display text-xl">{p.name}</h3>
+            {p.imageUrl&&<img src={p.imageUrl} alt={p.name} loading="lazy" className="h-56 w-full rounded-lg object-contain"/>}
+            <h3 className="break-words font-display text-xl">{p.name}</h3>
+            {p.description&&<p className="whitespace-pre-line break-words text-sm text-muted-foreground">{p.description}</p>}
+            {p.slug&&<a href={"/biblioteka/"+p.slug} className="block text-gold underline">Zobacz pełny opis</a>}
             <b>{money(p.price)}</b>
             <AddProduct product={p} />
           </article>
@@ -287,7 +290,7 @@ function Cart({ close }: { close: () => void }) {
           <div key={l.id} className={box}>
             <div className="flex items-center justify-between gap-2">
               <span className="grid size-12 shrink-0 place-items-center rounded-lg border border-gold/25 bg-gold/10 text-gold">
-                {l.physical ? <Package /> : <BookOpen />}
+                {l.imageUrl?<img className="size-12 object-contain" src={l.imageUrl} alt=""/>:l.physical ? <Package /> : <BookOpen />}
               </span>
               <strong className="min-w-0 grow break-words">
                 {l.name}
@@ -790,64 +793,58 @@ function Editor({ initial, revision }: { initial: Delivery[]; revision: number }
   );
 }
 
-function SalesSetup({ data }: { data: Settings }) {
-  const qc = useQueryClient();
-  const [places,place]=useState(data.placement);
-  const [goods, set] = useState<Goods[]>(data.goods);
-  const [busy, lock] = useState(false);
-  const [active, toggle] = useState(data.sales_open);
-  const fields = {
-    name: "Imię i nazwisko lub pełna nazwa firmy",
-    address: "Adres sprzedawcy",
-    email: "E-mail do kontaktu",
-    nip: "NIP (jeśli dotyczy)",
-    account: "Rachunek do przelewów w PLN · 26 cyfr",
-    terms: "Wersja lub data regulaminu sprzedaży",
-  };
-  const change = (id: string, v: Partial<Goods>) => set(goods.map((p) => p.id === id ? { ...p, ...v } : p));
-  return (
-    <form
-      className={box}
-      onSubmit={async (e) => {
-        e.preventDefault();
-        if (busy) return;
-        const f = new FormData(e.currentTarget);
-        const seller = Object.fromEntries(Object.keys(fields).map((k) => [k, String(f.get(k) || "").trim()]));
-        if (
-          active && !data.sales_open &&
-          !confirm("Uruchomić sprzedaż przelewem na rachunek " + seller["account"] + "?")
-        ) return;
-        lock(true);
-        try {
-          await merchant({ merchant: seller,blik:String(f.get("blik")||"").replace(/\s/g,""),placement:places, goods, revision: data.revision, active, ack: f.has("ack") });
-          await Promise.all(
-            ["cart-settings", "cart-catalog"].map((key) => qc.invalidateQueries({ queryKey: [key] })),
-          );
-          toast.success(active ? "Zapisano. Sprzedaż jest włączona." : "Zapisano. Sprzedaż pozostaje zamknięta.");
-        } catch (e) {
-          toast.error(e instanceof Error ? e.message : "Błąd zapisu");
-        } finally {
-          lock(false);
-        }
-      }}
-    >
-      <h3 id="magazyn" className="scroll-mt-24 font-display text-xl text-gold">Sprzedawca i przelewy</h3>
-      <div className="grid gap-3 md:grid-cols-2">
-        {(Object.keys(fields) as (keyof typeof fields)[]).map((k) => (
-          <label key={k}>
-            {fields[k]}
-            <input
-              className={field}
-              name={k}
-              type={k === "email" ? "email" : "text"}
-              required={active && k !== "nip"}
-              defaultValue={data.merchant?.[k] ?? ""}
-            />
-          </label>
-        ))}
-      </div>
-      <label className="block">Przelew BLIK na telefon · 9 cyfr, puste pole wyłącza metodę<input name="blik" inputMode="tel" className={field} defaultValue={data.blik}/></label>
-      <p className="text-sm text-muted-foreground">Taki przelew sprawdzisz w banku. BLIK u operatora rozlicza się automatycznie po potwierdzeniu płatności.</p>
+async function photo(file:File){
+  if(!["image/jpeg","image/png","image/webp"].includes(file.type)||file.size>10*1024*1024)throw new Error("Wybierz JPG, PNG lub WebP do 10 MB.");
+  const src=URL.createObjectURL(file);
+  try{
+    const img=new Image();
+    img.src=src;
+    await img.decode();
+    const scale=Math.min(1,1500/Math.max(img.naturalWidth,img.naturalHeight));
+    const canvas=document.createElement("canvas");
+    canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));
+    canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
+    const ctx=canvas.getContext("2d");
+    if(!ctx)throw new Error("Nie udało się przygotować zdjęcia.");
+    ctx.fillStyle="white";
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.drawImage(img,0,0,canvas.width,canvas.height);
+    const image=canvas.toDataURL("image/jpeg",.85).split(",")[1];
+    if(!image||image.length>2100000)throw new Error("Wybierz mniejsze zdjęcie.");
+    return image;
+  }finally{URL.revokeObjectURL(src)}
+}
+function Inventory({data}:{data:Settings}){
+  const qc=useQueryClient();
+  const [busy,lock]=useState(false);
+  const [error,warn]=useState("");
+  const [epoch,reset]=useState(0);
+  const [draft,edit]=useState<Settings|null>(null);
+  const base=draft??data;
+  const {goods,placement:places}=base;
+  const place=(placement:Settings["placement"])=>edit({...base,placement});
+  const set=(items:Goods[])=>edit({...base,goods:items});
+  const change=(id:string,v:Partial<Goods>)=>set(goods.map(p=>p.id===id?{...p,...v}:p));
+  const fail=(e:unknown)=>warn(e instanceof Error?e.message:"Nie udało się zapisać zmian.");
+  useEffect(()=>{
+    if(!draft)return;
+    const pending=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue=true};
+    window.addEventListener("beforeunload",pending);
+    return ()=>window.removeEventListener("beforeunload",pending);
+  },[draft]);
+  return <form id="magazyn" className={box+" scroll-mt-24"} onSubmit={async e=>{
+    e.preventDefault();
+    if(busy||!draft)return;
+    lock(true);warn("");
+    try{
+      await inventory(base.revision,goods,places);
+      await Promise.all(["cart-settings","cart-catalog","library"].map(key=>qc.invalidateQueries({queryKey:[key]})));
+      edit(null);toast.success("Zapisano produkty i ich miejsce w ofercie.");
+    }catch(err){fail(err)}finally{lock(false)}
+  }}>
+    <h2 className="font-display text-2xl text-gold">Produkty i magazyn</h2>
+    <p>Wybierz miejsce publikacji. Ceny i stany zapiszesz niezależnie od ustawień płatności.</p>
+    <fieldset key={epoch} disabled={busy} className="min-w-0 space-y-4">
       <h3 className="font-display text-xl">Pliki z Biblioteki</h3>
       <a className="text-gold underline" href="/admin/biblioteka">Dodaj plik lub zmień cenę e-booka →</a>
       {data.books.map(book=><div key={book.id} className="grid gap-3 md:grid-cols-3"><b>{book.title}</b><Place value={places[book.id]??{sector:"library",activity:"business"}} onChange={v=>place({...places,[book.id]:v})}/></div>)}
@@ -859,7 +856,7 @@ function SalesSetup({ data }: { data: Settings }) {
             Nazwa i wariant<input
               className={field}
               required
-              value={p.name}
+              minLength={2} maxLength={120} pattern={".*\\S.*\\S.*"} value={p.name}
               onChange={(e) => change(p.id, { name: e.target.value })}
             />
           </label>
@@ -867,23 +864,39 @@ function SalesSetup({ data }: { data: Settings }) {
             Cena w zł<input
               className={field}
               type="number"
-              min={1}
+              min={1} max={100000}
               step="0.01"
               required
-              defaultValue={p.price / 100}
+              defaultValue={p.price ? p.price / 100 : ""}
               onChange={(e) => change(p.id, { price: Math.round(Number(e.target.value) * 100) })}
             />
           </label>
           <label>
             {["d34d94c1-3a39-4540-a991-58ca6082a104","d34d94c1-3a39-4540-a991-58ca6082a105"].includes(p.id)?"Plik cyfrowy":"Stan magazynu"}<input
               type="number"
-              min={0}
+              min={0} max={100000}
               required
               className={field}
               disabled={["d34d94c1-3a39-4540-a991-58ca6082a104","d34d94c1-3a39-4540-a991-58ca6082a105"].includes(p.id)} defaultValue={p.stock}
               onChange={(e) => change(p.id, { stock: Number(e.target.value) })}
             />
           </label>
+          <label className="sm:col-span-2">Opis produktu
+            <textarea className={field+" py-2"} rows={4} maxLength={3000} value={p.description??""} onChange={e=>change(p.id,{description:e.target.value})}/>
+          </label>
+          <div className="min-w-0 space-y-2 sm:col-span-2">
+            {p.imageUrl&&<img alt={p.name} src={p.imageUrl} className="h-40 w-full rounded-lg object-contain"/>}
+            <label className="block">Zdjęcie produktu · JPG, PNG lub WebP do 10 MB
+              <input type="file" className="block w-full text-sm" accept="image/jpeg,image/png,image/webp" onChange={async e=>{
+                const file=e.target.files?.[0];e.target.value="";
+                if(!file)return;
+                lock(true);warn("");
+                try{change(p.id,await productImage(p.id,await photo(file)));toast.success("Dodano podgląd. Zapisz produkty, aby użyć zdjęcia.");}
+                catch(err){fail(err)}finally{lock(false)}
+              }}/>
+            </label>
+            {p.image&&<button type="button" className={outline} onClick={()=>change(p.id,{image:"",imageUrl:""})}>Usuń zdjęcie</button>}
+          </div>
           <Place value={p} onChange={v=>change(p.id,v)}/>
           <button type="button" className={outline} onClick={()=>{if(confirm("Usunąć z magazynu po zapisaniu zmian?"))set(goods.filter(x=>x.id!==p.id))}}>Usuń z magazynu</button>
           <label className="py-3">
@@ -903,6 +916,72 @@ function SalesSetup({ data }: { data: Settings }) {
       >
         Dodaj produkt fizyczny
       </button>
+    </fieldset>
+    <div className="sticky bottom-0 flex flex-wrap items-center gap-2 border-t border-border bg-card py-3">
+      {error&&<p role="alert" className="w-full text-destructive">{error}</p>}
+      <button className={gold} type="submit" disabled={busy||!draft}>{busy?"Trwa zapis…":"Zapisz produkty"}</button>
+      {draft&&<button className={outline} type="button" disabled={busy} onClick={()=>{if(confirm("Porzucić zmiany w produktach?")){edit(null);reset(epoch+1);warn("");void qc.invalidateQueries({queryKey:["cart-settings"]})}}}>Porzuć zmiany</button>}
+    </div>
+  </form>
+}
+function SalesSetup({ data }: { data: Settings }) {
+  const qc = useQueryClient();
+
+  const [busy, lock] = useState(false);
+  const [active, toggle] = useState(data.sales_open);
+  const fields = {
+    name: "Imię i nazwisko lub pełna nazwa firmy",
+    address: "Adres sprzedawcy",
+    email: "E-mail do kontaktu",
+    nip: "NIP (jeśli dotyczy)",
+    account: "Rachunek do przelewów w PLN · 26 cyfr",
+    terms: "Wersja lub data regulaminu sprzedaży",
+  };
+
+  return (
+    <form
+      className={box}
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (busy) return;
+        const f = new FormData(e.currentTarget);
+        const seller = Object.fromEntries(Object.keys(fields).map((k) => [k, String(f.get(k) || "").trim()]));
+        if (
+          active && !data.sales_open &&
+          !confirm("Uruchomić sprzedaż przelewem na rachunek " + seller["account"] + "?")
+        ) return;
+        lock(true);
+        try {
+          await merchant({ merchant: seller,blik:String(f.get("blik")||"").replace(/\s/g,""),placement:data.placement, goods:data.goods, revision: data.revision, active, ack: f.has("ack") });
+          await Promise.all(
+            ["cart-settings", "cart-catalog"].map((key) => qc.invalidateQueries({ queryKey: [key] })),
+          );
+          toast.success(active ? "Zapisano. Sprzedaż jest włączona." : "Zapisano. Sprzedaż pozostaje zamknięta.");
+        } catch (e) {
+          toast.error(e instanceof Error ? e.message : "Błąd zapisu");
+        } finally {
+          lock(false);
+        }
+      }}
+    >
+      <h3 id="sprzedawca" className="scroll-mt-24 font-display text-xl text-gold">Sprzedawca i przelewy</h3>
+      <div className="grid gap-3 md:grid-cols-2">
+        {(Object.keys(fields) as (keyof typeof fields)[]).map((k) => (
+          <label key={k}>
+            {fields[k]}
+            <input
+              className={field}
+              name={k}
+              type={k === "email" ? "email" : "text"}
+              required={active && k !== "nip"}
+              defaultValue={data.merchant?.[k] ?? ""}
+            />
+          </label>
+        ))}
+      </div>
+      <label className="block">Przelew BLIK na telefon · 9 cyfr, puste pole wyłącza metodę<input name="blik" inputMode="tel" className={field} defaultValue={data.blik}/></label>
+      <p className="text-sm text-muted-foreground">Taki przelew sprawdzisz w banku. BLIK u operatora rozlicza się automatycznie po potwierdzeniu płatności.</p>
+
       <label className="block">
         <input type="checkbox" checked={active} onChange={(e) => toggle(e.target.checked)} />{" "}
         Przyjmuj zamówienia · przelew i włączone metody
@@ -949,7 +1028,7 @@ export function DeliveryAdmin() {
           </p>
           <nav aria-label="Obsługa sprzedaży" className="flex flex-wrap gap-2">
            <a className={outline} href="#ostatnie-zamowienia" onClick={()=>document.getElementById("ostatnie-zamowienia")?.setAttribute("open","")}>Zamówienia i wysyłka</a>
-           <a className={outline} href="#magazyn">Sprzedawca i magazyn</a>
+           <a className={outline} href="#magazyn">Produkty i magazyn</a> <a className={outline} href="#sprzedawca">Sprzedawca</a>
            <a className={outline} href="#operatorzy">Operatorzy</a><a className={outline} href="#dostawy">Dostawy</a>
           </nav>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -991,7 +1070,8 @@ export function DeliveryAdmin() {
           </details>
           <div className="scroll-mt-28" id="operatorzy"><h3 className="font-display text-2xl">Płatności online</h3><p className="mb-3 text-sm">Wpisz dane produkcyjne. Klucze są przechowywane w sejfie na serwerze. BLIK na telefon ustawisz przy rachunku sprzedawcy.</p>
           <div className="grid gap-4 md:grid-cols-2">{["payu","p24"].map(g=><Operator key={g} g={g} data={data}/>)}</div></div>
-          <SalesSetup key={"s" + data.revision} data={data} />
+          <Inventory data={data}/>
+          <SalesSetup key={JSON.stringify([data.merchant,data.blik,data.sales_open])} data={data} />
           <div className={box} id="dostawy">
             <h3 className="font-display text-xl">Dostawa w Polsce</h3>
             <p>
