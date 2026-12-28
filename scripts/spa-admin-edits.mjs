@@ -109,6 +109,9 @@ try {
         assert.equal(body.data.sections.length,0);
         Object.assign(record,body.data,{id:user.id,status:"draft",draft:null});
         return reply({id:user.id});
+      case "adminContentBin":
+        assert.equal(body.data.kind,"pages");
+        return reply([]);
       case "adminListPages": return reply([record]);
       case "adminGetPage": return reply(record);
       case "adminSaveDraft":
@@ -287,6 +290,7 @@ try {
   console.log("OK: 390px logo crop, transparent border, enclosed white center, PNG save and original reload");
   await page.setViewportSize({width:1280,height:800});
   await page.goto(base+"/admin/strony");
+  await page.locator("summary").filter({hasText:"Kosz (0)"}).first().waitFor();
   await page.getByText("Formularz",{exact:true}).click();
   const title = page.locator("label").filter({hasText:/^Tytuł strony/}).locator("input");
   await title.fill("Nowy szkic");
