@@ -241,7 +241,7 @@ describe("backend role checks (source contract, not a deployed function)", () =>
   const src = (name: string) => readdirSync(`${FUNCTIONS_DIR}/${name}`).filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts")).map((f) => readFileSync(`${FUNCTIONS_DIR}/${name}/${f}`, "utf8")).join("\n");
   const functions = readdirSync(FUNCTIONS_DIR).filter((n) => n.startsWith("tnb-") && existsSync(`${FUNCTIONS_DIR}/${n}/index.ts`)).sort();
   // Functions that expose admin or superadmin operations, and the ones that deliberately do not.
-  const WITH_ROLE_CHECK = ["tnb-admin", "tnb-article-newsletter", "tnb-articles", "tnb-brand", "tnb-consult", "tnb-editor-ai", "tnb-editor-materials", "tnb-library-admin", "tnb-library-delivery", "tnb-media-admin", "tnb-meetings", "tnb-notifications", "tnb-orders", "tnb-pages", "tnb-payments", "tnb-platform", "tnb-podcast", "tnb-templates", "tnb-users", "tnb-voice", "tnb-youtube"];
+  const WITH_ROLE_CHECK = ["tnb-admin", "tnb-article-newsletter", "tnb-articles", "tnb-brand", "tnb-consult", "tnb-editor-ai", "tnb-editor-materials", "tnb-library-admin", "tnb-library-delivery", "tnb-media-admin", "tnb-meetings", "tnb-notifications", "tnb-orders", "tnb-pages", "tnb-payments", "tnb-platform", "tnb-podcast", "tnb-shop-trials", "tnb-templates", "tnb-users", "tnb-voice", "tnb-youtube"];
   const NO_ADMIN_OPERATIONS = ["tnb-alerts", "tnb-assets", "tnb-avatar", "tnb-contact", "tnb-guest-comments", "tnb-health", "tnb-media", "tnb-newsletter", "tnb-recommend"];
   const checksAdmin = (code: string) => /_role: "admin"|row\.role === "admin"|hasRole\(ctx(?:, \w+)?, "admin"\)|roleCheck\([\w.]+, [\w.]+, "admin"\)/.test(code);
   const adminActions = (code: string) => [...new Set([...code.matchAll(/"(admin[A-Z][A-Za-z]+)"/g)].map((m) => m[1]!))];
@@ -251,6 +251,14 @@ describe("backend role checks (source contract, not a deployed function)", () =>
   });
   it.each(WITH_ROLE_CHECK)("%s checks the admin role on the server", (name) => {
     expect(checksAdmin(src(name))).toBe(true);
+  });
+  it("isolates shop trials behind both role checks and never writes live orders", () => {
+    const code = src("tnb-shop-trials");
+    expect(code).toContain('roleCheck(db, user.id, "superadmin")');
+    expect(code).toContain('db.auth.getUser(token)');
+    expect(code).not.toContain("library_orders");
+    expect(code).not.toContain("payment_providers");
+    expect(code).toContain('startsWith("sk_test_")');
   });
   it.each(NO_ADMIN_OPERATIONS)("%s exposes no admin operation", (name) => {
     expect(adminActions(src(name))).toEqual([]);
