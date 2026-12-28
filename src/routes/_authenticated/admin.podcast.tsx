@@ -1,3 +1,4 @@
+import { useContentTrash } from "@/components/admin/useContentTrash";
 import { usePendingEdits } from "@/components/admin/usePendingEdits";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -34,7 +35,9 @@ function AdminPodcast() {
 function List({ onEdit }: { onEdit: (id: string | null) => void }) {
   const listFn = adminListEpisodes; const statusFn = adminSetEpisodeStatus;
   const qc = useQueryClient();
+  const trash=useContentTrash("podcast");
   const list = useQuery({ queryKey: ["admin-podcast"], queryFn: () => listFn() });
+  const visibleRows=trash.ready?list.data?.filter(trash.visible):undefined;
   const setSt = useMutation({
     mutationFn: (v: { id: string; status: EpStatus }) => statusFn({ data: v }),
     onSuccess: (_r, v) => { toast.success(`Status: ${EP_STATUS[v.status]}`); qc.invalidateQueries({ queryKey: ["admin-podcast"] }); qc.invalidateQueries({ queryKey: ["podcast"] }); },
@@ -46,12 +49,13 @@ function List({ onEdit }: { onEdit: (id: string | null) => void }) {
         <h1 className="font-display text-3xl font-semibold uppercase">Głos TNB — odcinki podcastu</h1>
         <Button onClick={() => onEdit(null)}>+ Nowy odcinek</Button>
       </div>
+      {trash.panel}
       <PodcastLayoutPicker />
       <div className="mt-6 space-y-3">
         {list.isLoading ? <p className="text-sm text-muted-foreground">Ładowanie…</p>
           : list.error ? <p className="text-sm text-destructive">{errMsg(list.error)}</p>
-          : !list.data?.length ? <p className="border border-border/60 p-6 text-sm text-muted-foreground">Brak odcinków. Dodaj pierwszy odcinek.</p>
-          : list.data.map((e) => (
+          : !visibleRows?.length ? <p className="border border-border/60 p-6 text-sm text-muted-foreground">Brak odcinków. Dodaj pierwszy odcinek.</p>
+          : visibleRows.map((e) => (
             <div key={e.id} className="flex flex-col gap-3 border border-border/60 p-4 lg:flex-row lg:items-center lg:justify-between">
               <div className="min-w-0">
                 <p className="break-words font-medium text-foreground">{e.episode_number ? `${String(e.episode_number).padStart(2, "0")}. ` : ""}{e.title}</p>
@@ -70,6 +74,7 @@ function List({ onEdit }: { onEdit: (id: string | null) => void }) {
                 {e.status === "published" && <Button size="sm" variant="outline" disabled={setSt.isPending} onClick={() => setSt.mutate({ id: e.id, status: "draft" })}>Wycofaj publikację</Button>}
                 <a href={`/podcast/${e.slug}`} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center border border-border px-3 text-xs hover:border-gold">Podgląd</a>
                 {e.status !== "archived" && <Button size="sm" variant="outline" disabled={setSt.isPending} onClick={() => setSt.mutate({ id: e.id, status: "archived" })}>Archiwizuj</Button>}
+                {trash.button(e.id,e.title)}
               </div>
             </div>
           ))}
