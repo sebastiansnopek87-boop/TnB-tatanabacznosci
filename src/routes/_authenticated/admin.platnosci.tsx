@@ -1,3 +1,4 @@
+import { ShopTrials } from "@/components/admin/ShopTrials";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -16,13 +17,11 @@ function Payments() {
   const { data, isLoading, error } = useQuery({ queryKey: ["admin-payments"], queryFn: listPaymentProviders });
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-3xl font-semibold uppercase">Operatorzy płatności</h1>
-        <p className="mt-1 text-sm text-muted-foreground">Moduł jest przygotowany do podłączenia Przelewy24, Tpay i PayU. Na etapie migracji React SPA można zapisać identyfikatory sprzedawcy i sprawdzić stan wymaganych sekretów. Aktywacja operatorów, testy połączeń i transakcje zostaną odblokowane po wdrożeniu aplikacji na produkcję.</p>
-        <div role="status" className="border border-border bg-muted/30 p-4 text-sm">
-          <strong>Tryb przygotowania — operatorzy nieaktywni.</strong>
-          <p className="mt-1 text-muted-foreground">Nie wykonujemy teraz testów operatorów ani nie uruchamiamy środowiska produkcyjnego. Klucze tajne pozostają wyłącznie w sekretach Supabase Edge Functions.</p>
-        </div>
+      <h1 className="font-display text-3xl font-semibold">Sprzedaż i płatności</h1>
+      {data?.canEdit && <ShopTrials/>}
+      <div id="operatorzy">
+        <h2 className="font-display text-2xl">Operatorzy płatności</h2>
+        <p className="mt-1 text-sm text-muted-foreground">Oddzielna konfiguracja sprzedaży z Biblioteki. Nie używaj tutaj fikcyjnych danych fundacji. Aktywacja płatności pozostaje zablokowana.</p>
       </div>
       {isLoading ? <p className="text-sm text-muted-foreground">Ładowanie…</p> : error ? <p className="text-sm text-destructive">{errMsg(error)}</p> :
         data?.providers.map((provider) => <ProviderCard key={provider.id} p={provider} canEdit={data.canEdit} />)}
@@ -88,7 +87,7 @@ function ProviderCard({ p, canEdit }: { p: Provider; canEdit: boolean }) {
           {!p.status.configured && <p className="text-xs text-destructive">Brakuje: {p.status.missing.join(", ")}.</p>}
           <p className="text-xs">Adres powiadomień (webhook) do wpisania w panelu operatora:<br /><span className="break-all font-mono">{p.webhookUrl}</span></p>
           <p className="text-xs text-muted-foreground">Zwroty: {p.refunds}</p>
-          <p className="text-xs text-muted-foreground">Test połączenia i aktywacja operatora są celowo wyłączone do czasu wdrożenia React SPA na produkcję. Po wdrożeniu będzie można uzupełnić sekrety, wykonać test sandbox i osobno skonfigurować środowisko live.</p>
+          <p className="text-xs text-muted-foreground">Dane próbne są przechowywane oddzielnie. Ta konfiguracja nie jest używana w symulacji.</p>
         </div>
       </div>
     </section>
