@@ -2,7 +2,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { isSignedFileUrl, libraryError } from "@/lib/library-files";
 
 export type LocationInfo={sector:"library"|"shop";activity:"business"|"paid"};
-export type Product = {sector?:string;extra?:boolean;activity?:string;
+export type Product = {description?:string;imageUrl?:string;slug?:string;sector?:string;extra?:boolean;activity?:string;
   id: string;
   name: string;
   price: number;
@@ -20,7 +20,7 @@ export type Merchant = {
   account: string;
   terms: string;
 };
-export type Goods = LocationInfo & { id: string; name: string; price: number; stock: number; enabled: boolean };
+export type Goods = LocationInfo & {description?:string;image?:string;imageUrl?:string; id: string; name: string; price: number; stock: number; enabled: boolean };
 export type Catalog = {options:string[];
   active: boolean;
   seller: Merchant | null;
@@ -106,3 +106,6 @@ export async function openBook(order: string, item: string, token: string) {
   return r.url;
 }
 
+
+export const productImage=(id:string,image:string)=>basket<{image:string;imageUrl:string}>("productImage",{id,image});
+export const inventory=(revision:number,goods:Goods[],placement:Settings["placement"])=>basket<{revision:number}>("inventory",{revision,goods,placement});
