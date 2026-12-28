@@ -1,4 +1,4 @@
-import { LibraryTrials } from "@/components/library/LibraryTrials";
+import { AddProduct } from "@/components/tnb/Basket";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -8,7 +8,7 @@ import { useUid } from "@/lib/community";
 import { KINDS, accessLabel, fmtPrice, coverSrc, fmtDay, getLibraryItem, listCategories } from "@/lib/library";
 import { getLibraryFileUrl, adminLibraryCoverUrl } from "@/lib/api/library";
 import { listMyPurchases } from "@/lib/api/orders";
-import { BuyPanel } from "@/components/library/BuyPanel";
+
 import { FreeMaterialPanel } from "@/components/library/FreeMaterialPanel";
 
 export const Route = createFileRoute("/biblioteka/$slug")({
@@ -70,7 +70,7 @@ function ItemPage() {
           const img = preview && it.status !== "published" ? draftCover.data?.url ?? null : coverSrc(it);
           return (
             <article className="mt-8">
-              {!preview && it.id === "6a8957cd-2933-4a66-af93-2ade1fc20927" && <LibraryTrials itemId={it.id} />}
+
               {preview && (
                 <p className="mb-6 border border-gold/50 bg-surface-deep px-4 py-3 text-xs uppercase tracking-[0.12em] text-gold">
                   Podgląd administratora · {it.status === "published" ? "opublikowany" : it.status === "archived" ? "archiwalny" : "wersja robocza — niewidoczna dla czytelników"}
@@ -111,7 +111,7 @@ function ItemPage() {
                     <p className="mt-3 text-[0.95rem] leading-[1.75] text-foreground/85">Pełna zawartość jest dostępna po zakupie. Konto nie jest wymagane — plik PDF wyślemy na podany adres e-mail po potwierdzeniu płatności.</p>
                     {adminOnly && <p className="mt-3 text-xs text-muted-foreground">Podgląd administratora: masz wgląd do pliku z racji roli, ale klienci widzą poniższą ścieżkę zakupu.</p>}
                     {!preview && it.purchasable && it.price_amount && it.price_amount >= 100 ? (
-                      <BuyPanel slug={it.slug} title={it.title} price={it.price_amount} />
+                      <AddProduct product={{ id:it.id, name:it.title, price:it.price_amount, physical:false, stock:1, sample:false }} />
                     ) : (<>
                       <button type="button" disabled className="mt-6 cursor-not-allowed bg-gold/40 px-6 py-3 text-[0.72rem] uppercase tracking-[0.14em] text-primary-foreground">Kup materiał</button>
                       <p className="mt-2 text-xs text-muted-foreground">{preview ? "Przycisk zakupu będzie aktywny dopiero po publikacji i zatwierdzeniu ceny." : "Sprzedaż tego materiału jeszcze nie ruszyła."}</p>
