@@ -1,3 +1,5 @@
+import { catalog } from "@/lib/api/basket";
+import {useAuth} from "@/hooks/use-auth";
 import { ExtraProducts, AddProduct } from "@/components/tnb/Basket";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { zodValidator, fallback } from "@tanstack/zod-adapter";
@@ -37,6 +39,8 @@ const chipOn = "border-gold bg-gold/10 text-gold";
 const chipOff = "border-border/60 text-foreground/70 hover:border-gold/60 hover:text-foreground";
 
 function Library() {
+  const {user}=useAuth();
+  const shop=useQuery({queryKey:["cart-catalog",user?.id],queryFn:catalog});
   const sp = Route.useSearch();
   const navigate = useNavigate({ from: "/biblioteka/" });
   const access = (sp.dostep in ACCESS_FILTER ? sp.dostep : null) as Access | null;
@@ -62,7 +66,7 @@ function Library() {
 
       <div className="mx-auto max-w-[1200px] px-5 pt-5 pb-10 lg:px-14 lg:pt-6">
         {!category && !q.trim() && (!access || access === "premium") && (!kind || kind === "pdf") && <ExtraProducts digitalOnly={!!kind} />}
-        <AiRecommender />
+        <a className="mb-5 inline-block text-sm text-gold underline" href="/sklep">Gadżety i dodatki · Sklep TnB →</a><AiRecommender />
         <div className="space-y-5 border border-border/60 bg-surface-deep p-5 sm:p-6">
           <label className="relative block">
             <span className="sr-only">Szukaj materiałów</span>
@@ -122,7 +126,7 @@ function Library() {
             </div>
           ) : (
             <div className="divide-y divide-border/60 border-y border-border/60">
-              {list.data.map((it) => <ItemCard key={it.id} it={it} cat={catName(it.category)} />)}
+              {list.data.filter(it=>!shop.data?.products.some(p=>p.sector==="shop"&&p.id===it.id)).map((it) => <ItemCard key={it.id} it={it} cat={catName(it.category)} />)}
             </div>
           )}
         </div>
