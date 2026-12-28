@@ -92,6 +92,7 @@ function AdminLayout() {
 type Task = {to:string; hash:string; label:string; words:string};
 const task = (slug:string,label:string,words="",hash=""):Task =>
   ({to:slug ? "/admin/"+slug : "/admin",label,words,hash});
+const newsletter = { to: "/admin/subskrybenci", label: "Zapisy na otwarcie / Newsletter" };
 const groups = [
   {name:"Pulpit",icon:LayoutDashboard,links:[task("","Przegląd platformy","","pulpit"),task("centrum-kontroli","Centrum kontroli","diagnostyka błędy")]},
   {name:"Strona i wygląd",icon:PanelsTopLeft,links:[
@@ -113,7 +114,7 @@ const groups = [
   {name:"Użytkownicy",icon:Users,links:[task("uzytkownicy","Konta i uprawnienia","role akceptacja profile użytkownik")]},
   {name:"Społeczność",icon:MessagesSquare,links:[task("spolecznosc","Wpisy i moderacja","komentarze zgłoszenia"),task("zgloszenia-glos","Zgłoszenia Głosu TnB")]},
   {name:"Spotkania i wydarzenia",icon:CalendarDays,links:[task("spotkania","Webinary i spotkania na żywo","piknik festyn warsztaty kalendarz wydarzenie"),task("rozmowy","Rozmowy 1:1","rezerwacje dostępność terminy"),task("rozmowy","Wspólny link Zoom","pokój","zoom")]},
-  {name:"Komunikacja",icon:Mail,links:[task("wiadomosci","Wiadomości kontaktowe"),task("subskrybenci","Zapisy na otwarcie i newsletter","premiera subskrybenci"),task("szablony","Szablony wiadomości","email"),task("zdarzenia","Zdarzenia i reguły","automatyzacja"),task("powiadomienia","Historia wysyłek","powiadomienia")]},
+  {name:"Komunikacja",icon:Mail,links:[task("wiadomosci","Wiadomości kontaktowe"),{...newsletter,hash:"",words:"premiera subskrybenci"},task("szablony","Szablony wiadomości","email"),task("zdarzenia","Zdarzenia i reguły","automatyzacja"),task("powiadomienia","Historia wysyłek","powiadomienia")]},
   {name:"Sprzedaż i finanse",icon:CreditCard,links:[task("zamowienia","Zamówienia i sprzedaż"),task("platnosci","Operatorzy płatności")]},
   {name:"Statystyki i raporty",icon:ChartColumn,links:[task("","Wskaźniki platformy","liczby","statystyki"),task("","Ostatnia aktywność","","aktywnosc")]},
   {name:"Ustawienia systemowe",icon:Settings,links:[task("ustawienia","Ustawienia platformy"),task("ustawienia-email","Poczta SMTP","email"),task("bezpieczenstwo","Bezpieczeństwo"),task("dziennik","Dziennik zdarzeń","historia zmian")]}
@@ -218,7 +219,7 @@ function Workspace({account,email,signOut}:{account:string;email:string;signOut:
   }
   function sidebar(small:boolean){
     return <div className="flex min-h-full flex-col gap-3 p-3">
-      <Link to="/" aria-label="Tata na Baczności" className="flex items-center gap-3 px-1 py-2 text-gold">
+      <Link to="/" aria-label="Tata na Baczności" className="flex items-center gap-3 px-1 py-2 text-gold max-lg:pr-9">
         {logo?<img alt="" src={logo} className="size-11 shrink-0 rounded-full object-cover"/>:<span className="font-display text-xl">TnB</span>}
         {!small&&<span className="font-display text-lg leading-tight">Tata na Baczności<span className="block font-sans text-xs text-muted-foreground">Panel administratora</span></span>}
       </Link>
@@ -251,7 +252,7 @@ function Workspace({account,email,signOut}:{account:string;email:string;signOut:
   return <div className="admin-panel min-h-screen bg-background text-foreground lg:flex">
     <aside className={"sticky top-0 hidden h-dvh shrink-0 overflow-y-auto border-r border-border bg-admin-sidebar lg:block "+(prefs.small?"w-20":"w-72")}>{sidebar(prefs.small)}</aside>
     <dialog ref={drawer} aria-label="Nawigacja" className="fixed inset-y-0 left-0 m-0 h-dvh max-h-dvh w-80 max-w-[92vw] overflow-y-auto bg-admin-sidebar text-foreground backdrop:bg-black/70">
-      <button className={control+" float-right m-2"} aria-label="Ukryj menu panelu" onClick={close}><X/></button>{sidebar(false)}
+      <button className={control+" absolute right-0 top-2"} aria-label="Ukryj menu panelu" onClick={close}><X/></button>{sidebar(false)}
     </dialog>
     <main className="min-w-0 flex-1">
       <div className="flex items-center gap-2 border-b border-border px-2 py-2 sm:px-5">
