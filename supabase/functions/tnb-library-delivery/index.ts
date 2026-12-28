@@ -64,8 +64,8 @@ async function notificationContext(s: Db) {
   ]);
   return { settings, platform: platform?.platform_name || "Tata Na Baczności" };
 }
-async function dispatchFreeMaterial(s: Db, input: { to: string; firstName: string; title: string; summary: string; link: string; id: string; admin?: boolean; hours?: number; cart?: boolean }) {
-  const key = input.cart ? (input.admin ? "order_admin_new" : "order_created") : input.admin ? "library_free_admin" : "library_free_material", event = EVENT_MAP[input.cart ? key : "library_free_material"];
+async function dispatchFreeMaterial(s: Db, input: { to: string; firstName: string; title: string; summary: string; link: string; id: string; admin?: boolean; hours?: number; cart?: boolean; operation?:string; dispatch?:string }) {
+  const key = input.cart ? (input.admin ? "order_admin_new" : input.operation==="paid"?"order_paid":"order_created") : input.admin ? "library_free_admin" : "library_free_material", event = EVENT_MAP[input.cart ? key : "library_free_material"];
   if (!event || event.integration !== "integrated") return { status: "failed" as const, reason: "event_not_integrated" };
   const [{ settings, platform }, { data: rule }] = await Promise.all([
     notificationContext(s), s.from("notification_rules").select("enabled").eq("event_key", key).maybeSingle()
@@ -74,7 +74,7 @@ async function dispatchFreeMaterial(s: Db, input: { to: string; firstName: strin
   if (input.admin) input.to = settings?.notification_recipient || "";
   const smtp = smtpConfig();
   const mode = settings?.delivery_mode === "live" && smtp.configured ? "live" : "test";
-  const base = { kind: key, related_id: input.id, template_key: key, idempotency_key: input.cart ? "cart-"+key+"-"+input.id : (input.admin ? "library-free-admin-" : "library-free-") + input.id };
+  const base = { kind: key, related_id: input.id, template_key: key, idempotency_key: input.cart ? "cart-"+key+"-"+input.id+"-"+input.dispatch : (input.admin ? "library-free-admin-" : "library-free-") + input.id };
   const insert = async (row: Record<string, unknown>) => {
     const { data, error } = await s.from("email_notification_log").insert({ ...base, mode, ...row }).select("id").single();
     if (error) { if (error.code === "23505") return null; throw error; }
@@ -92,10 +92,9 @@ async function dispatchFreeMaterial(s: Db, input: { to: string; firstName: strin
   if (!def) return { status: "failed" as const, reason: "template_not_found" };
   const { data: custom } = await s.from("email_templates").select("subject,html,text_body").eq("key", key).maybeSingle();
   const tpl = input.cart ? {
-    subject:"TnB · Zamówienie testowe {{tytul_materialu}}", required:["tytul_materialu","opis_materialu"],
-    html:"<h2>Zamówienie testowe {{tytul_materialu}}</h2><p>{{opis_materialu}}</p><p>Płatność symulowana. Nie pobraliśmy pieniędzy i nie wyślemy przesyłki.</p>"+
-      (input.admin ? "<p>Sprawdź panel sprzedaży.</p>" : '<p><a href="{{link_do_materialu}}">Otwórz zamówienie i pliki próbne</a> · 7 dni</p>'),
-    text:"Zamówienie testowe {{tytul_materialu}}. {{opis_materialu}}. Bez opłat i wysyłki."+(input.admin?"":" Odbierz próbę w ciągu 7 dni {{link_do_materialu}}")
+    subject:"TnB · {{tytul_materialu}}", required:["tytul_materialu","opis_materialu"],
+    html:"<h2>{{tytul_materialu}}</h2><p>{{opis_materialu}}</p>"+(input.admin?'<p>Sprawdź zakładkę Sprzedaż i płatności.</p>':'<p><a href="{{link_do_materialu}}">Otwórz zamówienie</a> · link ważny przez 7 dni</p>'),
+    text:"{{tytul_materialu}}. {{opis_materialu}}"+(input.admin?"":" Otwórz zamówienie w ciągu 7 dni {{link_do_materialu}}")
   } : input.admin ? { subject: "Bezpłatny odbiór · {{tytul_materialu}}", required: ["tytul_materialu"], html: "<h2>Bezpłatny odbiór</h2><p>{{tytul_materialu}}</p><p>Kwota 0 zł. Szczegóły znajdziesz w historii zgłoszeń Biblioteki.</p>", text: "Bezpłatny odbiór · {{tytul_materialu}} · 0 zł. Sprawdź historię zgłoszeń Biblioteki." } : { key, required: def.required, subject: custom?.subject ?? def.subject, html: custom?.html ?? def.html, text: custom?.text_body ?? def.text };
   const vars: Vars = {
     imie: input.firstName, tytul_materialu: input.title, opis_materialu: input.summary || input.title,
@@ -141,14 +140,42 @@ const shipOption = z.object({
   id: z.string().regex(/^[a-z0-9-]{1,48}$/i), name: z.string().trim().min(2).max(65),
   fee: z.number().int().min(0).max(100000), enabled: z.boolean(), point: z.boolean()
 });
+const merchantInput=z.object({
+ name:z.string().trim().max(120), address:z.string().trim().max(180), email:z.string().trim().max(254),
+ account:z.string().transform(s=>s.replace(/\s/g,"").replace(/^PL/i,"")), nip:z.string().trim().max(10),
+ terms:z.string().trim().max(60)
+});
+const stockInput=z.object({id:z.string().uuid(),name:z.string().trim().min(2).max(120),price:z.number().int().min(100).max(10000000),stock:z.number().int().min(0).max(100000),enabled:z.boolean()});
+function validMerchant(m:z.infer<typeof merchantInput>){
+ if(!m.terms||m.name.length<4||m.address.length<8||!EMAIL.test(m.email)||!/^[0-9]{26}$/.test(m.account)||/test|fikcyjn|example\./i.test(JSON.stringify(m)))return false;
+ if(m.nip && (!/^\d{10}$/.test(m.nip)||[6,5,7,2,3,4,5,6,7].reduce((a,v,i)=>a+v*Number(m.nip[i]),0)%11!==Number(m.nip[9])))return false;
+ return BigInt(m.account.slice(2)+"2521"+m.account.slice(0,2))%97n===1n;
+}
+const fields="id,lines,total,created_at,mail_status,stage,receipt_no,paid_on,seller";
+const officeFields=fields+",buyer,email,delivery,bank_ref,rules";
+type Sale={id:string;stage:string;receipt_no:number;buyer:string;email:string;seller:z.infer<typeof merchantInput>;total:number;lines:Array<Goods&{qty:number}>;delivery:{method:string;fee:number}|null};
+async function sendOrder(s:Db,o:Sale,token:string,dispatch:string) {
+ const ref="TNB-"+o.receipt_no;
+ const state:Record<string,string>={pending:"Oczekujemy na przelew",paid:"Wpłata potwierdzona",shipped:"Przesyłka nadana",cancelled:"Zamówienie anulowane",refunded:"Zwrot potwierdzony"};
+ const pay=o.stage==="pending"?" Przelew na rachunek "+o.seller.account+". Tytuł przelewu "+ref+".":"";
+ const title=ref+" · "+state[o.stage];
+ const summary=o.lines.map(l=>l.qty+" × "+l.name).join(", ")+(o.delivery?" · "+o.delivery.method+" "+(o.delivery.fee/100).toFixed(2)+" zł":"")+" · Razem "+(o.total/100).toFixed(2)+" zł. "+o.seller.name+", "+o.seller.address+", "+o.seller.email+"."+pay;
+ const send=(admin:boolean)=>dispatchFreeMaterial(s,{admin,cart:true,id:o.id,to:o.email,firstName:o.buyer,operation:o.stage,dispatch,
+   title,summary,link:"https://tatanabacznosci.pl/biblioteka#odbior="+token}).catch(()=>({status:"failed"}));
+ const [buyer,office]=await Promise.all([send(false),send(true)]);
+ await s.from("tnb_cart_orders").update({mail_status:buyer.status+" / "+office.status}).eq("id",o.id).eq("stage",o.stage);
+ return {ref,name:o.seller.name,account:o.seller.account,mailed:buyer.status==="sent",total:o.total};
+}
 const cartInput = z.discriminatedUnion("op", [
-  z.object({ op:z.literal("file"), order:z.string().uuid(), item:z.string().uuid() }),
+  z.object({op:z.literal("merchant"),merchant:merchantInput,goods:z.array(stockInput).max(200),revision:z.number().int(),active:z.boolean(),ack:z.boolean()}),
+  z.object({op:z.literal("settle"),id:z.string().uuid(),expected:z.string(),action:z.enum(["paid","shipped","refunded","cancelled","resend"]),bank:z.string().trim().max(120),total:z.number().int()}),
+  z.object({ op:z.literal("file"),token:z.string().max(60).optional(), order:z.string().uuid(), item:z.string().uuid() }),
   z.object({ op: z.literal("catalog") }),
-  z.object({ op: z.literal("manage") }),
+  z.object({ op: z.literal("manage"), record:z.string().uuid().optional() }),
   z.object({ op: z.literal("configure"), revision: z.number().int(), methods: z.array(shipOption).max(30) }),
   z.object({ op: z.literal("mine") }),
   z.object({ op: z.literal("receipt"), token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }),
-  z.object({ op: z.literal("checkout"), request: z.string().uuid(), buyer: z.string().trim().min(2).max(100),
+  z.object({ op: z.literal("checkout"), instant:z.boolean(), request: z.string().uuid(), buyer: z.string().trim().min(2).max(100),
     email: z.string().trim().toLowerCase().email().max(254), accept: z.literal(true),
     lines: z.array(z.object({id:z.string().min(1).max(80), qty:z.number().int().min(1).max(20), price:z.number().int().positive()})).min(1).max(30),
     revision: z.number().int(), total: z.number().int().positive(),
@@ -161,25 +188,55 @@ async function cart(s:Db, req:Request, raw:unknown) {
   const cmd = cartInput.parse(raw);
   const u = await member(s,req);
   if (cmd.op === "mine" || cmd.op === "receipt") {
-    let q = s.from("tnb_cart_orders").select("id,lines,total,created_at,mail_status").order("created_at",{ascending:false});
+    let q = s.from("tnb_cart_orders").select(fields).eq("is_test",false).order("created_at",{ascending:false});
     if (cmd.op === "mine") {
       if (!u) throw new HttpError(401,"Zaloguj się.");
       q=q.eq("user_id",u.id);
-    } else q=q.eq("token_hash",await hashFreeMaterialToken(cmd.token)).gte("created_at",new Date(Date.now()-7*86400000).toISOString());
+    } else q=q.eq("token_hash",await hashFreeMaterialToken(cmd.token)).gt("token_until",new Date().toISOString());
     const {data,error}=await q.limit(100);
     if(error) throw new HttpError(503,"Błąd odczytu zamówień.");
-    return {orders:data,full:cmd.op==="mine" && !!u && !!(await roleCheck(s,u.id,"superadmin")).data && !!(await roleCheck(s,u.id,"admin")).data};
+    return {orders:data};
   }
   const admin = u && (await roleCheck(s,u.id,"admin")).data && (await roleCheck(s,u.id,"superadmin")).data;
   if(cmd.op==="file"){
-    if(!u||!admin) throw new HttpError(403,"Tylko egzemplarz testowy.");
-    const {data:order}=await s.from("tnb_cart_orders").select("lines").eq("user_id",u.id).eq("id",cmd.order).eq("is_test",true).maybeSingle();
+    let query=s.from("tnb_cart_orders").select("lines").eq("id",cmd.order).eq("is_test",false).in("stage",["paid","shipped"]);
+    if(cmd.token)query=query.eq("token_hash",await hashFreeMaterialToken(cmd.token)).gt("token_until",new Date().toISOString());
+    else if(u)query=query.eq("user_id",u.id);
+    else throw new HttpError(401,"Zaloguj się lub otwórz link z wiadomości.");
+    const {data:order}=await query.maybeSingle();
     if(!order?.lines?.some((l:Goods)=>!l.physical&&l.id===cmd.item)) throw new HttpError(403,"Brak pozycji.");
     const {data:file}=await s.from("library_item_content").select("file_path,file_name").eq("item_id",cmd.item).eq("watermark_status","ready").maybeSingle();
     if(!file?.file_path?.startsWith("files/"+cmd.item+"/")) throw new HttpError(404,"Brak pliku.");
     const {data:signed}=await s.storage.from(BUCKET).createSignedUrl(file.file_path,300,{download:file.file_name||"TnB.pdf"});
     if(!signed) throw new HttpError(503,"Plik niedostępny.");
     return {url:signed.signedUrl};
+  }
+  if(cmd.op==="merchant"||cmd.op==="settle"){
+    if(!admin||!u)throw new HttpError(403,"Brak uprawnień.");
+    if(cmd.op==="merchant"){
+      if(cmd.active&&(!cmd.ack||!validMerchant(cmd.merchant)))throw new HttpError(400,"Sprawdź dane sprzedawcy, NIP, numer konta i wersję regulaminu.");
+      if(new Set(cmd.goods.map(g=>g.id)).size!==cmd.goods.length)throw new HttpError(400,"Powtórzony produkt.");
+      if(cmd.active){
+        const {settings}=await notificationContext(s);
+        await loadSmtpFromVault(()=>s.rpc("tnb_smtp_get_config"));
+        if(!smtpConfig().configured||settings?.delivery_mode!=="live"||!EMAIL.test(settings.notification_recipient||"")) throw new HttpError(409,"Skonfiguruj pocztę i adres administratora.");
+      }
+      const {data,error}=await s.from("tnb_cart_settings").update({merchant:cmd.merchant,goods:cmd.goods,sales_open:cmd.active,revision:cmd.revision+1})
+        .eq("id",true).eq("revision",cmd.revision).select("revision").maybeSingle();
+      if(error||!data)throw new HttpError(409,"Zmieniono stan produktów. Odśwież dane.");
+      return data;
+    }
+    const transition:Record<string,string[]>={paid:["pending"],cancelled:["pending"],shipped:["paid"],refunded:["paid","shipped"]};
+    if(cmd.action!=="resend"&&!transition[cmd.action]?.includes(cmd.expected))throw new HttpError(409,"Nieprawidłowa zmiana statusu.");
+    if(cmd.action==="paid"&&cmd.bank.length<4)throw new HttpError(400,"Podaj numer operacji z banku.");
+    const token=createFreeMaterialToken();
+    const update={operator_id:u.id,token_hash:await hashFreeMaterialToken(token),token_until:new Date(Date.now()+604800000).toISOString(),mail_status:"pending",
+      ...(cmd.action==="resend"?{}:{stage:cmd.action}),...(cmd.action==="paid"?{paid_on:new Date().toISOString(),bank_ref:cmd.bank}:{})};
+    let order=s.from("tnb_cart_orders").update(update).eq("id",cmd.id).eq("total",cmd.total).eq("is_test",false).eq("stage",cmd.expected);
+    if(cmd.action==="shipped")order=order.not("delivery","is",null);
+    const {data,error}=await order.select(officeFields).maybeSingle();
+    if(error||!data)throw new HttpError(409,"Nie zapisano. Sprawdź status, kwotę i unikalny numer operacji.");
+    return sendOrder(s,data as unknown as Sale,token,crypto.randomUUID());
   }
   if (cmd.op==="configure" || cmd.op==="manage") {
     if(!admin) throw new HttpError(403,"Brak uprawnień.");
@@ -191,31 +248,39 @@ async function cart(s:Db, req:Request, raw:unknown) {
       return data;
     }
   }
-  const {data:cfg}=await s.from("tnb_cart_settings").select("methods,revision").eq("id",true).single();
+  const {data:cfg}=await s.from("tnb_cart_settings").select("methods,revision,merchant,goods,sales_open").eq("id",true).single();
   if(!cfg) throw new HttpError(503,"Nie można odczytać dostaw.");
   if(cmd.op==="manage"){
-    const {data,error}=await s.from("tnb_cart_orders").select("id,buyer,email,delivery,lines,total,created_at,mail_status").order("created_at",{ascending:false}).limit(100);
-    if(error) throw new HttpError(503,"Błąd odczytu zamówień.");
-    return {...cfg,orders:data};
+    let query=s.from("tnb_cart_orders").select(officeFields).eq("is_test",false).order("created_at",{ascending:false});
+    if(cmd.record) query=query.eq("id",cmd.record);
+    const {data,error}=await query.limit(200);
+    const {data:totals,error:problem}=await s.rpc("tnb_transfer_totals");
+    if(error||problem)throw new HttpError(503,"Nie można wczytać rozliczeń.");
+    return {...cfg,orders:data,totals};
   }
   const methods=z.array(shipOption).parse(cfg.methods).filter(m=>m.enabled);
-  const {data:trial}=await s.from("tnb_shop_trials").select("state").eq("id",true).single();
   const products: Goods[]=[];
-  for(const p of trial?.state?.products ?? []) if(p.enabled && p.price>0 && ["Książka","Gadżet"].includes(p.kind))
-    products.push({id:p.id,name:[p.name,p.variant].filter(Boolean).join(" · "),price:p.price,physical:true,stock:p.stock,sample:true});
+  for(const p of z.array(stockInput).parse(cfg.goods)) if(p.enabled)products.push({...p,physical:true,sample:false});
   const {data:books,error}=await s.from("library_items").select("id,title,price_amount,status,slug")
     .eq("access","premium").eq("purchasable",true).gte("price_amount",100);
   if(error) throw new HttpError(503,"Błąd katalogu.");
-  for(const p of books ?? []) if(p.status==="published" || (admin && p.status==="draft" && p.slug.startsWith("tnb-test-")))
+  for(const p of books ?? []) if(p.status==="published" && !p.slug.startsWith("tnb-test-"))
     products.push({id:p.id,name:p.title,price:p.price_amount,physical:false,stock:1,sample:p.status==="draft"});
-  if(cmd.op==="catalog") return {products,methods,revision:cfg.revision};
+  if(cmd.op==="catalog") return {products,methods,revision:cfg.revision,active:cfg.sales_open,seller:cfg.sales_open?{...cfg.merchant,account:""}:null};
   if(cmd.op!=="checkout") throw new HttpError(400,"Brak operacji.");
+  if(!cfg.sales_open||!cfg.merchant||cfg.revision!==cmd.revision)throw new HttpError(409,"Sprzedaż niedostępna lub zmieniono ofertę. Odśwież koszyk.");
   if(new Set(cmd.lines.map(l=>l.id)).size!==cmd.lines.length) throw new HttpError(400,"Powtórzona pozycja.");
   const lines=cmd.lines.map(l=>{
     const p=products.find(x=>x.id===l.id);
     if(!p||p.price!==l.price||p.stock<l.qty) throw new HttpError(409,"Cena lub dostępność uległa zmianie. Odśwież koszyk.");
     return {...p,qty:l.qty};
   });
+  const ebooks=lines.filter(l=>!l.physical);
+  if(ebooks.length){
+    if(!cmd.instant)throw new HttpError(400,"Potwierdź zgodę na dostarczenie pliku.");
+    const {data:files}=await s.from("library_item_content").select("item_id,file_path").in("item_id",ebooks.map(l=>l.id)).eq("watermark_status","ready");
+    if(!ebooks.every(l=>files?.some(f=>f.item_id===l.id&&f.file_path?.startsWith("files/"+l.id+"/"))))throw new HttpError(409,"Plik jest chwilowo niedostępny.");
+  }
   const physical=lines.some(l=>l.physical);
   const method=methods.find(m=>m.id===cmd.address?.method);
   if(physical && (!cmd.address || !method || cfg.revision!==cmd.revision || (method.point && !cmd.address.point)))
@@ -231,15 +296,11 @@ async function cart(s:Db, req:Request, raw:unknown) {
   }
   const token=createFreeMaterialToken();
   const {data:o,error:err}=await s.from("tnb_cart_orders").insert({request_id:cmd.request,user_id:u?.id??null,
-    email:cmd.email,buyer:cmd.buyer,delivery,total,lines,ip_hash:ip,token_hash:await hashFreeMaterialToken(token)}).select("id").single();
-  if(err||!o) throw new HttpError(409,"Sprawdź poprzednie potwierdzenie. Zamówienia nie powtórzono.");
-  const ref="TEST-"+String(o.id).slice(0,8).toUpperCase();
-  const summary=lines.map(l=>l.qty+" × "+l.name).join(", ")+(delivery?" · "+delivery.method:"")+" · "+(total/100).toFixed(2)+" zł";
-  const send=(admin:boolean)=>dispatchFreeMaterial(s,{admin,cart:true,id:o.id,to:cmd.email,firstName:cmd.buyer,
-    title:ref,summary,link:"https://tatanabacznosci.pl/biblioteka#odbior="+token}).catch(()=>({status:"failed"}));
-  const [buyer,office]=await Promise.all([send(false),send(true)]);
-  await s.from("tnb_cart_orders").update({mail_status:buyer.status+" / "+office.status}).eq("id",o.id);
-  return {ref,mailed:buyer.status==="sent",total};
+    email:cmd.email,buyer:cmd.buyer,delivery,total,lines,ip_hash:ip,token_hash:await hashFreeMaterialToken(token),
+    token_until:new Date(Date.now()+604800000).toISOString(),is_test:false,stage:"pending",seller:cfg.merchant,config_version:cfg.revision,
+    rules:{terms:cfg.merchant.terms,accepted:true,instant:cmd.instant,at:new Date().toISOString()}}).select(officeFields).single();
+  if(err||!o) throw new HttpError(409,"Sprawdź poprzednie potwierdzenie i dostępność produktów. Nie ponowiono zamówienia.");
+  return sendOrder(s,o as unknown as Sale,token,"first");
 }
 
 async function invite(s:Db, email:string) {

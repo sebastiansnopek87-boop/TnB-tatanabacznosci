@@ -1,6 +1,6 @@
 import {supabase} from "@/integrations/supabase/client";
 
-export type Notice={id:string;message:string;seen:boolean;created_at:string};
+export type Notice={id:string;source?:string;message:string;seen:boolean;created_at:string};
 export async function alerts<T>(action:string,params:Record<string,unknown>={}){
  const {data,error}=await supabase.functions.invoke<T>("tnb-alerts",{body:{action,...params}});
  if(error||!data)throw new Error("Nie udało się połączyć z centrum powiadomień.");
