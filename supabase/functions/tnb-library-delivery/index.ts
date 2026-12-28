@@ -64,16 +64,17 @@ async function notificationContext(s: Db) {
   ]);
   return { settings, platform: platform?.platform_name || "Tata Na Baczności" };
 }
-async function dispatchFreeMaterial(s: Db, input: { to: string; firstName: string; title: string; summary: string; link: string; id: string }) {
-  const key = "library_free_material", event = EVENT_MAP[key];
+async function dispatchFreeMaterial(s: Db, input: { to: string; firstName: string; title: string; summary: string; link: string; id: string; admin?: boolean; hours?: number }) {
+  const key = input.admin ? "library_free_admin" : "library_free_material", event = EVENT_MAP.library_free_material;
   if (!event || event.integration !== "integrated") return { status: "failed" as const, reason: "event_not_integrated" };
   const [{ settings, platform }, { data: rule }] = await Promise.all([
     notificationContext(s), s.from("notification_rules").select("enabled").eq("event_key", key).maybeSingle()
   ]);
   await loadSmtpFromVault(() => s.rpc("tnb_smtp_get_config"));
+  if (input.admin) input.to = settings?.notification_recipient || "";
   const smtp = smtpConfig();
   const mode = settings?.delivery_mode === "live" && smtp.configured ? "live" : "test";
-  const base = { kind: key, related_id: input.id, template_key: key, idempotency_key: "library-free-" + input.id };
+  const base = { kind: key, related_id: input.id, template_key: key, idempotency_key: (input.admin ? "library-free-admin-" : "library-free-") + input.id };
   const insert = async (row: Record<string, unknown>) => {
     const { data, error } = await s.from("email_notification_log").insert({ ...base, mode, ...row }).select("id").single();
     if (error) { if (error.code === "23505") return null; throw error; }
@@ -87,14 +88,15 @@ async function dispatchFreeMaterial(s: Db, input: { to: string; firstName: strin
     const id = await insert({ status: "skipped", reason: "recipient_not_configured", recipient: null });
     return id ? { status: "skipped" as const, id, reason: "recipient_not_configured" } : { status: "duplicate" as const };
   }
-  const def = DEFAULT_TEMPLATES[key];
+  const def = DEFAULT_TEMPLATES.library_free_material;
   if (!def) return { status: "failed" as const, reason: "template_not_found" };
   const { data: custom } = await s.from("email_templates").select("subject,html,text_body").eq("key", key).maybeSingle();
-  const tpl = { key, required: def.required, subject: custom?.subject ?? def.subject, html: custom?.html ?? def.html, text: custom?.text_body ?? def.text };
+  const tpl = input.admin ? { subject: "Bezpłatny odbiór · {{tytul_materialu}}", required: ["tytul_materialu"], html: "<h2>Bezpłatny odbiór</h2><p>{{tytul_materialu}}</p><p>Kwota 0 zł. Szczegóły znajdziesz w historii zgłoszeń Biblioteki.</p>", text: "Bezpłatny odbiór · {{tytul_materialu}} · 0 zł. Sprawdź historię zgłoszeń Biblioteki." } : { key, required: def.required, subject: custom?.subject ?? def.subject, html: custom?.html ?? def.html, text: custom?.text_body ?? def.text };
   const vars: Vars = {
     imie: input.firstName, tytul_materialu: input.title, opis_materialu: input.summary || input.title,
-    waznosc_linku: FREE_MATERIAL_TTL_HOURS.email + " godziny", link_do_materialu: input.link, nazwa_platformy: platform
+    waznosc_linku: (input.hours ?? FREE_MATERIAL_TTL_HOURS.email) + " godziny", link_do_materialu: input.link, nazwa_platformy: platform
   };
+  if (input.admin) { for (const k of Object.keys(vars)) if (k !== "tytul_materialu" && k !== "nazwa_platformy") delete vars[k]; }
   const rendered = render(tpl, vars, tpl.required);
   if (!rendered.ok) {
     const id = await insert({ status: "failed", reason: "missing_variables:" + rendered.missing.join(","), recipient: input.to, payload: stripSensitive(vars), retryable: true });
@@ -123,7 +125,16 @@ async function dispatchFreeMaterial(s: Db, input: { to: string; firstName: strin
 }
 
 const Name = (message: string, max = 60) => z.string().trim().min(1, message).max(max).regex(/^[\p{L}][\p{L}\s'.-]*$/u, "Pole zawiera niedozwolone znaki.");
+async function member(s: Db, req: Request) {
+  const jwt = req.headers.get("authorization")?.match(/^Bearer (.+)$/i)?.[1];
+  if (!jwt || jwt === Deno.env.get("SUPABASE_ANON_KEY") || jwt.startsWith("sb_publishable_")) return null;
+  const { data } = await s.auth.getUser(jwt);
+  return data.user;
+}
+
 const RequestSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("myFreeMaterials") }),
+  z.object({ action: z.literal("myFreeFile"), data: z.object({ id: z.string().uuid() }) }),
   z.object({ action: z.literal("requestFreeMaterial"), data: z.object({
     slug: z.string().max(120),
     firstName: Name("Podaj imię."),
@@ -144,6 +155,31 @@ const RequestSchema = z.discriminatedUnion("action", [
 ]);
 async function handle(s: Db, req: Request, raw: unknown) {
   const input = RequestSchema.parse(raw);
+  if (input.action === "myFreeMaterials" || input.action === "myFreeFile") {
+    const user = await member(s, req);
+    if (!user) throw new HttpError(401, "Zaloguj się ponownie.");
+    const base = () => s.from("library_requests").select("item_id,created_at")
+      .neq("status", "cancelled").order("created_at", { ascending: false });
+    const mine = await base().eq("user_id", user.id);
+    const guest = user.email_confirmed_at && user.email
+      ? await base().is("user_id", null).eq("email", user.email.toLowerCase()).not("downloaded_at", "is", null) : null;
+    if (mine.error || guest?.error) throw new HttpError(500, "Błąd odczytu kolekcji.");
+    const ids = [...new Set([...(mine.data ?? []), ...(guest?.data ?? [])].map(r => r.item_id))];
+    if (!ids.length && input.action === "myFreeMaterials") return [];
+    if (input.action === "myFreeFile" && !ids.includes(input.data.id)) throw new HttpError(403, "Brak dostępu.");
+    const { data: items, error } = await s.from("library_items").select("id,title")
+      .eq("status", "published").eq("access", "public").in("id", ids);
+    if (error) throw new HttpError(500, "Błąd odczytu materiałów.");
+    if (input.action === "myFreeMaterials") return items ?? [];
+    const id = input.data.id;
+    if (!items?.some(i => i.id === id)) throw new HttpError(404, "Materiał niedostępny.");
+    const { data: file } = await s.from("library_item_content").select("file_path,file_name")
+      .eq("item_id", id).eq("watermark_status", "ready").maybeSingle();
+    if (!file?.file_path) throw new HttpError(404, "Brak pliku.");
+    const { data: signed } = await s.storage.from(BUCKET).createSignedUrl(file.file_path, 300, { download: file.file_name || "TnB.pdf" });
+    if (!signed) throw new HttpError(503, "Plik niedostępny.");
+    return { url: signed.signedUrl };
+  }
   if (input.action === "requestFreeMaterial") {
     const data = input.data;
     const { data: item } = await s.from("library_items").select("id,title,summary,access,status,free_delivery").eq("slug", data.slug).maybeSingle();
@@ -163,37 +199,46 @@ async function handle(s: Db, req: Request, raw: unknown) {
       if ((count ?? 0) >= 10) throw new HttpError(429, "Wysłano zbyt wiele zgłoszeń. Spróbuj ponownie później.");
     }
     const since = new Date(Date.now() - 10 * 60_000).toISOString();
-    const { data: recent } = await s.from("library_requests").select("id").eq("item_id", item.id).eq("email", data.email).eq("mode", mode).gte("created_at", since).limit(1).maybeSingle();
+    const user = await member(s, req);
+    const previous = s.from("library_requests").select("id,notification_status").neq("status", "cancelled").eq("item_id", item.id).eq("email", data.email).eq("mode", mode).gte("created_at", since).limit(1);
+    const { data: recent } = await (user ? previous.eq("user_id", user.id) : previous.is("user_id", null)).maybeSingle();
     const token = createFreeMaterialToken(), expires = new Date(Date.now() + FREE_MATERIAL_TTL_HOURS[mode] * 3600_000).toISOString();
     if (recent) {
       if (mode === "email") return { mode };
-      const { error } = await s.from("library_requests").update({ token_hash: await hashFreeMaterialToken(token), token_expires_at: expires, updated_at: new Date().toISOString() }).eq("id", recent.id);
+      const { error } = await s.from("library_requests").update({ browser_token_hash: await hashFreeMaterialToken(token), updated_at: new Date().toISOString() }).eq("id", recent.id);
       if (error) throw new HttpError(500, "Nie udało się odświeżyć linku pobierania.");
-      return { mode, token };
+      return { mode, token, mailed: recent.notification_status === "sent", linked: !!user };
     }
     const now = new Date().toISOString();
+    const mailToken = mode === "email" ? token : createFreeMaterialToken();
     const { data: row, error } = await s.from("library_requests").insert({
       item_id: item.id, item_title: item.title, mode, status: mode === "email" ? "pending_send" : "download_ready",
       first_name: data.firstName, last_name: data.lastName, email: data.email, consent_text: FREE_CONSENT_TEXT,
-      privacy_version: PRIVACY_VERSION, consent_at: now, token_hash: await hashFreeMaterialToken(token), token_expires_at: expires, ip_hash: ipHash
+      user_id: user?.id ?? null, browser_token_hash: mode === "form_download" ? await hashFreeMaterialToken(token) : null,
+      privacy_version: PRIVACY_VERSION, consent_at: now, token_hash: await hashFreeMaterialToken(mailToken), token_expires_at: expires, ip_hash: ipHash
     }).select("id").single();
     if (error || !row) throw new HttpError(500, "Nie udało się przyjąć zgłoszenia. Spróbuj ponownie.");
-    if (mode === "form_download") return { mode, token };
     const origin = (Deno.env.get("PUBLIC_SITE_URL") || "https://tatanabacznosci.pl").replace(/\/+$/, "");
-    const result = await dispatchFreeMaterial(s, {
+    const payload = {
       id: row.id, to: data.email, firstName: data.firstName, title: item.title, summary: item.summary || item.title,
-      link: origin + "/biblioteka/pobierz?t=" + token
-    });
+      link: origin + "/biblioteka/pobierz?t=" + mailToken, hours: FREE_MATERIAL_TTL_HOURS[mode]
+    };
+    const send = (admin: boolean) => dispatchFreeMaterial(s, { ...payload, admin }).catch(() =>
+      ({ status: "failed" as const, id: undefined, reason: "dispatch_failed" }));
+    const [result, admin] = await Promise.all([send(false), send(true)]);
+    if (admin.status === "failed") console.error("library admin notice failed", row.id);
     const status = result.status === "sent" ? "sent" : result.status === "simulated" ? "simulated" : result.status === "duplicate" ? "pending_send" : "send_failed";
     await s.from("library_requests").update({
-      status, notification_log_id: result.id ?? null, notification_status: result.status + (result.reason ? ":" + result.reason : ""),
+      status: mode === "form_download" ? "download_ready" : status, notification_log_id: result.id ?? null, notification_status: result.status + (result.reason ? ":" + result.reason : ""),
       updated_at: new Date().toISOString()
     }).eq("id", row.id);
+    if (mode === "form_download") return { mode, token, mailed: result.status === "sent", linked: !!user };
     return { mode };
   }
   if (input.action === "redeemFreeMaterial") {
+    const hash = await hashFreeMaterialToken(input.data.token);
     const { data: request } = await s.from("library_requests").select("id,item_id,token_expires_at,download_count,status")
-      .eq("token_hash", await hashFreeMaterialToken(input.data.token)).maybeSingle();
+      .or("token_hash.eq." + hash + ",browser_token_hash.eq." + hash).maybeSingle();
     if (!request || request.status === "cancelled") return { status: "invalid" as const };
     if (isFreeMaterialTokenExpired(request.token_expires_at)) {
       if (request.status !== "downloaded") await s.from("library_requests").update({ status: "expired", updated_at: new Date().toISOString() }).eq("id", request.id);
@@ -228,7 +273,7 @@ async function handle(s: Db, req: Request, raw: unknown) {
   }
   if (input.action === "adminEraseLibraryRequest") {
     const { error } = await s.from("library_requests").update({
-      first_name: null, last_name: null, email: null, ip_hash: null, token_hash: null, status: "cancelled", updated_at: new Date().toISOString()
+      first_name: null, last_name: null, email: null, ip_hash: null, browser_token_hash: null, token_hash: null, status: "cancelled", updated_at: new Date().toISOString()
     }).eq("id", input.data.id);
     await logEvent(s, { type: "library_request_erased", actor: actor.id, objectKind: "library_request", objectId: input.data.id, result: error ? "failed" : "ok" });
     if (error) throw new HttpError(500, "Nie udało się usunąć danych.");
