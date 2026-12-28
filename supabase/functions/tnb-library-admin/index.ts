@@ -109,6 +109,11 @@ const ItemSchema = z.object({
   title: z.string().trim().min(2).max(200),
   slug: z.string().trim().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/).max(120),
   summary: z.string().trim().max(600),
+  subtitle: z.string().trim().max(200).optional(),
+  sales_description: z.string().trim().max(6000).optional(),
+  audience: z.string().trim().max(1500).optional(),
+  reader_value: z.string().trim().max(1500).optional(),
+
   category: z.string().min(2).max(40),
   kind: z.enum(["article", "guide", "pdf", "video", "audio", "link"]),
   access: z.enum(["public", "members", "premium"]),
@@ -197,23 +202,28 @@ async function handle(s: Db, req: Request, raw: unknown) {
     const price = d.price ? Math.round(Number(d.price.replace(",", ".")) * 100) : null;
     if (d.access === "premium" && d.purchasable && !price) throw new HttpError(400, "Podaj cenę, aby materiał premium był dostępny do zakupu.");
     if (price !== null && price < 100) throw new HttpError(400, "Cena musi wynosić co najmniej 1 zł.");
-    const meta = { title: d.title, slug: d.slug, summary: d.summary, category: d.category, kind: d.kind, access: d.access, status: d.status, author_name: d.author_name,
+    const meta = { subtitle: d.subtitle, sales_description: d.sales_description, audience: d.audience, reader_value: d.reader_value, title: d.title, slug: d.slug, summary: d.summary, category: d.category, kind: d.kind, access: d.access, status: d.status, author_name: d.author_name,
       price_amount: d.access === "premium" ? price : null, purchasable: d.access === "premium" && d.purchasable,
       payment_product_id: d.payment_product_id || null, delivery_method: d.delivery_method, free_delivery: d.free_delivery };
-    const saved = d.id
-      ? await s.from("library_items").update(meta).eq("id", d.id).select("id").single()
-      : await s.from("library_items").insert(meta).select("id").single();
-    if (saved.error) {
-      if (saved.error.code === "23505") throw new HttpError(409, "Materiał o takim adresie (slug) już istnieje.");
-      throw new HttpError(500, "Nie udało się zapisać materiału.");
-    }
-    const id = saved.data.id as string;
-    const { data: previous } = await s.from("library_item_content").select("body").eq("item_id", id).maybeSingle();
-    const now = new Date().toISOString(), bodyChanged = (previous?.body ?? "") !== d.body;
-    const { error } = await s.from("library_item_content").upsert({ item_id: id, body: d.body, external_url: d.external_url || null, updated_at: now, ...(bodyChanged ? { body_updated_at: now } : {}) });
-    await logEvent(s, { type: d.id ? "library_edit" : "library_create", actor: actor.id, objectKind: "library", objectId: id, result: error ? "failed" : "ok", detail: d.title });
-    if (error) throw new HttpError(500, "Zapisano dane materiału, ale nie udało się zapisać treści.");
+    const {data:id,error}=await s.rpc("tnb_save_library_product",{p_id:d.id,p_meta:meta,p_body:d.body,p_url:d.external_url});
+    if(error?.code==="23505") throw new HttpError(409,"Zmień adres materiału. Ten jest już zajęty.");
+    if(error?.message==="pdf_required") throw new HttpError(409,"Zapisz szkic, wgraj PDF i poczekaj na zakończenie przetwarzania.");
+    if(error||!id) throw new HttpError(500,"Zapis się nie powiódł. Sprawdź kategorię i cenę.");
+    await logEvent(s,{type:d.id?"library_edit":"library_create",actor:actor.id,objectKind:"library",objectId:id,detail:d.title});
     return { id };
+  }
+  if ((input.action==="adminSetLibraryStatus" && input.data.status==="published") ||
+      (input.action==="adminRemoveLibraryFile" && input.data.target==="file") ||
+      (input.action==="adminFinalizeLibraryUpload" && input.data.target==="file")) {
+    const id=input.data.id;
+    const {data:book}=await s.from("library_items").select("status,purchasable").eq("id",id).single();
+    if(!book) throw new HttpError(404,"Brak materiału.");
+    if(book.purchasable){
+      if(input.action==="adminSetLibraryStatus"){
+        const {data:file}=await s.from("library_item_content").select("file_path").eq("item_id",id).eq("watermark_status","ready").maybeSingle();
+        if(!file?.file_path?.startsWith("files/"+id+"/"))throw new HttpError(409,"Przed publikacją wgraj gotowy PDF.");
+      }else if(book.status==="published")throw new HttpError(409,"Przed zmianą pliku sprzedażowego cofnij materiał do szkicu.");
+    }
   }
   if (input.action === "adminSetLibraryStatus") {
     const { error } = await s.from("library_items").update({ status: input.data.status }).eq("id", input.data.id);
