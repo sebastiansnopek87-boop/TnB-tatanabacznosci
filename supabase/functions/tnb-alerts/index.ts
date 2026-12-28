@@ -81,9 +81,11 @@ Deno.serve(async req=>{
   const uid=(await s.auth.getUser(token)).data.user?.id;
   if(!uid)return json({},401);
   if(a.action==="list"){
-    const {data:items}=await s.from("tnb_alerts").select("id,message,seen,created_at").eq("user_id",uid).order("seen").order("created_at",{ascending:false}).limit(40).throwOnError();
+    const {data:items}=await s.from("tnb_alerts").select("id,message,seen,created_at,event_key").eq("user_id",uid).order("seen").order("created_at",{ascending:false}).limit(40).throwOnError();
     const {count}=await s.from("tnb_alerts").select("id",{count:"exact",head:true}).eq("user_id",uid).eq("seen",false).throwOnError();
-    return json({items,unread:count});
+    return json({items:items.map(({event_key,...item})=>({
+       ...item,source:/^(library|sale):/.test(event_key)?event_key.split(":").slice(0,3).join(":"):event_key.startsWith("call")?"call":event_key.startsWith("event")?"event":"other"
+    })),unread:count});
   }
   if(a.action==="read"){
     const q=s.from("tnb_alerts").update({seen:true}).eq("user_id",uid).eq("seen",false);
