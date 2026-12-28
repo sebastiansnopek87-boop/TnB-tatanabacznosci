@@ -128,7 +128,10 @@ const ItemSchema = z.object({
   external_url: z.string().trim().max(2000).refine((v) => v === "" || /^https:\/\/\S+$/.test(v))
 });
 const RequestSchema = z.discriminatedUnion("action", [
+  z.object({action:z.literal("adminContentBin"),data:z.object({kind:z.enum(["pages","podcast","meetings"]),id:Id.optional(),restore:z.boolean().default(false)})}),
+  z.object({action:z.literal("adminLibraryTrash"),data:z.object({id:Id,restore:z.boolean()})}),
   z.object({ action: z.literal("adminListLibrary"), data: z.object({
+    trash:z.boolean().default(false),
     q: z.string().trim().max(100).default(""), status: z.enum(["all", "draft", "published", "archived"]).default("all"),
     category: z.string().max(40).nullable().default(null), access: z.enum(["public", "members", "premium"]).nullable().default(null)
   }) }),
@@ -180,8 +183,36 @@ async function handle(s: Db, req: Request, raw: unknown) {
   }
 
   const actor = await requireAdmin(s, req);
+  if(input.action==="adminContentBin"){
+    const {id,restore,kind}=input.data;
+    const table={pages:"site_pages",podcast:"podcast_episodes",meetings:"meetings"}[kind];
+    if(!id){
+      const {data,error}=await s.from(table).select("id,title,deleted_at").not("deleted_at","is",null).order("deleted_at",{ascending:false});
+      if(error)throw new HttpError(503,"Nie można wczytać kosza.");
+      return data??[];
+    }
+    const query=s.from(table).update(restore?{status:"draft",deleted_at:null}:{status:"archived",deleted_at:new Date().toISOString()}).eq("id",id);
+    const {data,error}=await (restore?query.not("deleted_at","is",null):query.is("deleted_at",null)).select("id").maybeSingle();
+    if(error?.message==="active_participants")throw new HttpError(409,"Są aktywne zgłoszenia. Najpierw odwołaj spotkanie i poinformuj uczestników.");
+    if(error?.message==="system_page")throw new HttpError(409,"Nie można usunąć strony systemowej.");
+    if(error||!data)throw new HttpError(409,"Nie udało się przenieść pozycji. Odśwież listę.");
+    await logEvent(s,{type:restore?"content_restore":"content_trash",actor:actor.id,objectKind:kind,objectId:id});
+    return {ok:true};
+  }
+  if(input.action==="adminLibraryTrash"){
+    const {id,restore}=input.data;
+    const change=s.from("library_items").update(restore
+      ? {status:"draft",deleted_at:null}
+      : {status:"archived",deleted_at:new Date().toISOString()}).eq("id",id);
+    const {data,error}=await (restore?change.not("deleted_at","is",null):change.is("deleted_at",null)).select("id").maybeSingle();
+    if(error)throw new HttpError(500,"Nie udało się zmienić zawartości kosza.");
+    if(!data)throw new HttpError(409,"Materiał został już przeniesiony. Odśwież listę.");
+    await logEvent(s,{type:restore?"library_restore":"library_trash",actor:actor.id,objectKind:"library",objectId:id});
+    return {ok:true};
+  }
   if (input.action === "adminListLibrary") {
-    let query = s.from("library_items").select("id,slug,title,summary,category,kind,status,access,cover_url,author_name,published_at,created_at,updated_at,price_amount").order("updated_at", { ascending: false }).limit(500);
+    let query = s.from("library_items").select("deleted_at,id,slug,title,summary,category,kind,status,access,cover_url,author_name,published_at,created_at,updated_at,price_amount").order("updated_at", { ascending: false }).limit(500);
+    query=input.data.trash?query.not("deleted_at","is",null):query.is("deleted_at",null);
     if (input.data.status !== "all") query = query.eq("status", input.data.status);
     if (input.data.category) query = query.eq("category", input.data.category);
     if (input.data.access) query = query.eq("access", input.data.access);
@@ -193,7 +224,7 @@ async function handle(s: Db, req: Request, raw: unknown) {
   }
   if (input.action === "adminGetLibraryItem") {
     const { data: item, error } = await s.from("library_items").select("*").eq("id", input.data.id).maybeSingle();
-    if (error || !item) throw new HttpError(404, "Nie znaleziono materiału.");
+    if (error || !item || item.deleted_at) throw new HttpError(404, "Nie znaleziono materiału w aktywnej Bibliotece.");
     const { data: content } = await s.from("library_item_content").select("*").eq("item_id", input.data.id).maybeSingle();
     return { item, content: content ?? { body: "", file_path: null, file_name: null, external_url: null } };
   }
@@ -207,6 +238,7 @@ async function handle(s: Db, req: Request, raw: unknown) {
       payment_product_id: d.payment_product_id || null, delivery_method: d.delivery_method, free_delivery: d.free_delivery };
     const {data:id,error}=await s.rpc("tnb_save_library_product",{p_id:d.id,p_meta:meta,p_body:d.body,p_url:d.external_url});
     if(error?.code==="23505") throw new HttpError(409,"Zmień adres materiału. Ten jest już zajęty.");
+    if(error?.message==="library_item_trashed")throw new HttpError(409,"Materiał jest w koszu. Przywróć go przed edycją.");
     if(error?.message==="pdf_required") throw new HttpError(409,"Zapisz szkic, wgraj PDF i poczekaj na zakończenie przetwarzania.");
     if(error||!id) throw new HttpError(500,"Zapis się nie powiódł. Sprawdź kategorię i cenę.");
     await logEvent(s,{type:d.id?"library_edit":"library_create",actor:actor.id,objectKind:"library",objectId:id,detail:d.title});

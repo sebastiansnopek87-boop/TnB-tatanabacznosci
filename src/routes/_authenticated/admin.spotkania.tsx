@@ -1,3 +1,4 @@
+import { useContentTrash } from "@/components/admin/useContentTrash";
 import {adminHub,retryTask,setBuffer} from "@/lib/api/meetings";
 import {EVENT_MAP} from "@/lib/notify/registry";
 import { usePendingEdits } from "@/components/admin/usePendingEdits";
@@ -33,7 +34,9 @@ function AdminMeetings() {
 
 function List({ onEdit, onRegs }: { onEdit: (id: string | null) => void; onRegs: (id: string, t: string, c: number | null) => void }) {
   const qc = useQueryClient();
+  const trash=useContentTrash("meetings");
   const list = useQuery({ queryKey: ["admin-meetings"], queryFn: () => adminListMeetings() });
+  const visibleRows=trash.ready?list.data?.filter(trash.visible):undefined;
   const copy=useMutation({mutationFn:async(id:string)=>{
     const m=await adminGetMeeting({data:{id}});
     return adminSaveMeeting({data:{...m,id:null,slug:m.slug.slice(0,104)+"-"+crypto.randomUUID().slice(0,8),title:("Kopia · "+m.title).slice(0,200),
@@ -56,12 +59,13 @@ function List({ onEdit, onRegs }: { onEdit: (id: string | null) => void; onRegs:
         <h1 className="font-display text-3xl font-semibold uppercase">Centrum spotkań</h1>
         <Button onClick={() => onEdit(null)}>+ Nowe spotkanie</Button>
       </div>
-      <Hub events={list.data??[]}/>
+      {trash.panel}
+      <Hub events={visibleRows??[]}/>
       <div className="mt-6 space-y-3">
         {list.isLoading ? <p className="text-sm text-muted-foreground">Ładowanie…</p>
           : list.error ? <p className="text-sm text-destructive">{errMsg(list.error)}</p>
-          : !list.data?.length ? <p className="border border-border/60 p-6 text-sm text-muted-foreground">Brak spotkań. Dodaj pierwsze spotkanie.</p>
-          : list.data.map((m) => {
+          : !visibleRows?.length ? <p className="border border-border/60 p-6 text-sm text-muted-foreground">Brak spotkań. Dodaj pierwsze spotkanie.</p>
+          : visibleRows.map((m) => {
             const occupied = m.pending + m.approved;
             return (
               <div key={m.id} className="flex flex-col gap-3 border border-border/60 p-4 lg:flex-row lg:items-center lg:justify-between">
@@ -84,6 +88,7 @@ function List({ onEdit, onRegs }: { onEdit: (id: string | null) => void; onRegs:
                   {m.status !== "published" && <Button size="sm" disabled={setSt.isPending} onClick={() => setSt.mutate({ id: m.id, status: "published" })}>Opublikuj</Button>}
                   {m.status === "published" && <Button size="sm" variant="outline" disabled={setSt.isPending} onClick={() => setSt.mutate({ id: m.id, status: "draft" })}>Wycofaj publikację</Button>}
                   {m.status !== "archived" && <Button size="sm" variant="outline" disabled={setSt.isPending} onClick={() => setSt.mutate({ id: m.id, status: "archived" })}>Archiwizuj</Button>}
+                {trash.button(m.id,m.title)}
                   {!m.cancelled_at && <Button size="sm" variant="destructive" disabled={cancel.isPending} onClick={() => {
                     const reason = window.prompt("Powód odwołania (zobaczą go uczestnicy):"); if (reason) cancel.mutate({ id: m.id, reason });
                   }}>Odwołaj</Button>}

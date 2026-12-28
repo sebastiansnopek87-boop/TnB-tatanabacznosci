@@ -1,3 +1,4 @@
+import { useContentTrash } from "@/components/admin/useContentTrash";
 import { usePendingEdits } from "@/components/admin/usePendingEdits";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -27,7 +28,9 @@ const EMPTY: Draft = { id: null, slug: "", system_key: null, title: "", intro: "
 
 function PagesAdmin() {
   const listFn = adminListPages;
+  const trash=useContentTrash("pages");
   const list = useQuery({ queryKey: ["admin-pages"], queryFn: () => listFn() });
+  const visibleRows=trash.ready?list.data?.filter(trash.visible):undefined;
   const [editing, setEditing] = useState<string | "new" | null>(null);
   const [newLegal, setNewLegal] = useState<string | null>(null);
   const [visual, setVisual] = useState<string | null>(null);
@@ -50,29 +53,31 @@ function PagesAdmin() {
         <h1 className="font-display text-3xl font-semibold uppercase">Strony</h1>
         <Button onClick={() => { setNewLegal(null); setEditing("new"); }}><Plus className="mr-1 h-4 w-4" />Nowa podstrona</Button>
       </div>
-      {list.data && <StudioStart pages={list.data} open={setVisual}/>}
+      {trash.panel}
+      {visibleRows && <StudioStart pages={visibleRows} open={setVisual}/>}
       <p className="mt-2 text-sm text-muted-foreground">Kliknij „Edytuj wizualnie”, a następnie wybierz element na stronie. W panelu „Wygląd sekcji” ustawisz kolory, krój pisma i zaokrąglenia. Zapisany szkic zobaczą odwiedzający dopiero po publikacji.</p>
       {list.isLoading && <p className="mt-6 text-sm text-muted-foreground">Wczytywanie…</p>}
       {list.error && <p className="mt-6 text-sm text-destructive">{errMsg(list.error)}</p>}
       <div className="mt-6 divide-y divide-border/60 border border-border/60">
-        {(list.data ?? []).map((p) => (
+        {(visibleRows ?? []).map((p) => (
           <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 p-4">
             <span><span className="font-medium">{p.title}</span> <span className="text-xs text-muted-foreground">{pagePath(p)}</span></span>
             <span className="flex flex-wrap items-center gap-2">
               <span className="text-xs uppercase tracking-wide text-gold">{PAGE_STATUS[p.status]}{p.draft_updated_at ? " · szkic w edytorze" : ""}</span>
               <Button size="sm" onClick={() => setVisual(p.id)}>Edytuj wizualnie</Button>
               {p.system_key !== "home" && <Button size="sm" variant="outline" onClick={() => setEditing(p.id)}>Formularz</Button>}
+              {!p.system_key && trash.button(p.id,p.title)}
             </span>
           </div>
         ))}
-        {list.data?.length === 0 && <p className="p-4 text-sm text-muted-foreground">Brak stron.</p>}
-        {list.data && !list.data.some((p) => p.system_key === "home") && (
+        {visibleRows?.length === 0 && <p className="p-4 text-sm text-muted-foreground">Brak stron.</p>}
+        {visibleRows && !visibleRows.some((p) => p.system_key === "home") && (
           <div className="flex flex-wrap items-center justify-between gap-2 p-4">
             <span><span className="font-medium">Strona główna</span> <span className="text-xs text-muted-foreground">/ · wyświetlana z wbudowanej treści</span></span>
             <Button size="sm" disabled={creatingHome} onClick={createHome}>Utwórz szkic z obecnej strony</Button>
           </div>
         )}
-        {list.data && LEGAL_KEYS.filter((key) => !list.data.some((p) => p.system_key === key)).map((key) => (
+        {visibleRows && LEGAL_KEYS.filter((key) => !visibleRows.some((p) => p.system_key === key)).map((key) => (
           <div key={key} className="flex flex-wrap items-center justify-between gap-2 p-4">
             <span>{SYSTEM_PAGES[key]?.label} <span className="text-xs text-muted-foreground">/{key} · brak dokumentu</span></span>
             <Button size="sm" variant="outline" onClick={() => { setNewLegal(key); setEditing("new"); }}>Utwórz szkic</Button>

@@ -1,3 +1,4 @@
+import { useLibraryTrash } from "@/components/admin/useLibraryTrash";
 import { usePendingEdits } from "@/components/admin/usePendingEdits";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -30,11 +31,16 @@ function AdminLibrary() {
   const [category, setCategory] = useState<string | null>(null);
   const [access, setAccess] = useState<Access | null>(null);
   const [editing, setEditing] = useState<string | "new" | null>(null);
-  const [tab, setTab] = useState<"items" | "history">(()=>location.hash.startsWith("#odbior-")?"history":"items");
+  const [tab, setTab] = useState<"items" | "history" | "trash">(()=>location.hash.startsWith("#odbior-")?"history":"items");
   useEffect(() => { const t = setTimeout(() => setQ(input), 300); return () => clearTimeout(t); }, [input]);
 
   const cats = useQuery({ queryKey: ["library-cats"], queryFn: listCategories });
-  const list = useQuery({ queryKey: ["admin-library", q, status, category, access], queryFn: () => listFn({ data: { q, status, category, access } }), select: (items) => items.filter(r=>!["test-zakupu-etap-21","test-e24-1-premium","tnb-test-15-minut-razem","tnb-test-po-trudnej-rozmowie"].includes(r.slug)) });
+  const trash=useLibraryTrash();
+  const bin=tab==="trash";
+  function switchTab(next:"items"|"trash"|"history"){
+    setInput("");setQ("");setStatus("all");setCategory(null);setAccess(null);setTab(next);
+  }
+  const list = useQuery({queryKey:["admin-library",q,status,category,access,bin],queryFn:()=>listFn({data:{q,status,category,access,trash:bin}})});
   const setSt = useMutation({
     mutationFn: (v: { id: string; status: Status }) => statusFn({ data: v }),
     onSuccess: (_r, v) => { toast.success(`Status: ${STATUS[v.status]}`); qc.invalidateQueries({ queryKey: ["admin-library"] }); ["library","library-item","cart-settings","cart-catalog","library-preview-cover"].forEach(key=>qc.invalidateQueries({queryKey:[key]})); },
@@ -44,8 +50,9 @@ function AdminLibrary() {
 
   const tabs = (
     <div className="mb-6 flex flex-wrap gap-2">
-      <Button size="sm" variant={tab === "items" ? "default" : "outline"} onClick={() => setTab("items")}>Materiały</Button>
-      <Button size="sm" variant={tab === "history" ? "default" : "outline"} onClick={() => setTab("history")}>Historia udostępnień</Button>
+      <Button size="sm" variant={tab === "items" ? "default" : "outline"} onClick={() => switchTab("items")}>Materiały</Button>
+      <Button size="sm" variant={tab === "history" ? "default" : "outline"} onClick={() => switchTab("history")}>Historia udostępnień</Button>
+      <Button size="sm" variant={bin?"default":"outline"} onClick={()=>switchTab("trash")}>Kosz</Button>
     </div>
   );
   if (!editing && tab === "history") return <div className="max-w-5xl">{tabs}<History items={list.data ?? []} /></div>;
@@ -55,15 +62,15 @@ function AdminLibrary() {
     <div className="max-w-5xl">
       {tabs}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-display text-3xl font-semibold uppercase">Biblioteka</h1>
-        <a className="text-sm text-gold underline" href="/admin/platnosci#magazyn">Produkty fizyczne i magazyn</a><Button onClick={() => setEditing("new")}>+ Nowy materiał</Button>
+        <h1 className="font-display text-3xl font-semibold uppercase">{bin?"Kosz Biblioteki":"Biblioteka"}</h1>
+        {bin?<p className="text-sm text-muted-foreground">Przywrócone materiały wracają jako szkice. O publikacji decydujesz osobno.</p>:<><a className="text-sm text-gold underline" href="/admin/platnosci#magazyn">Produkty fizyczne i magazyn</a><Button onClick={() => setEditing("new")}>+ Nowy materiał</Button></>}
       </div>
       <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Input placeholder="Szukaj po tytule, opisie, adresie…" value={input} onChange={(e) => setInput(e.target.value)} maxLength={100} />
-        <Select value={status} onValueChange={(v) => setStatus(v as never)}>
+        {!bin && <Select value={status} onValueChange={(v) => setStatus(v as never)}>
           <SelectTrigger><SelectValue /></SelectTrigger>
           <SelectContent><SelectItem value="all">Wszystkie statusy</SelectItem>{(Object.keys(STATUS) as Status[]).map((s) => <SelectItem key={s} value={s}>{STATUS[s]}</SelectItem>)}</SelectContent>
-        </Select>
+        </Select>}
         <Select value={category ?? "all"} onValueChange={(v) => setCategory(v === "all" ? null : v)}>
           <SelectTrigger><SelectValue /></SelectTrigger>
           <SelectContent><SelectItem value="all">Wszystkie kategorie</SelectItem>{cats.data?.map((c) => <SelectItem key={c.slug} value={c.slug}>{c.name}</SelectItem>)}</SelectContent>
@@ -77,22 +84,25 @@ function AdminLibrary() {
       <div className="mt-6 space-y-3">
         {list.isLoading ? <p className="text-sm text-muted-foreground">Ładowanie…</p>
           : list.error ? <p className="text-sm text-destructive">{errMsg(list.error)} <button className="underline" onClick={()=>list.refetch()}>Spróbuj ponownie</button></p>
-          : !list.data?.length ? <p className="border border-border/60 p-6 text-sm text-muted-foreground">Brak materiałów{q || status !== "all" || category || access ? " dla wybranych filtrów" : ". Dodaj pierwszy materiał"}.</p>
+          : !list.data?.length ? <p className="border border-border/60 p-6 text-sm text-muted-foreground">{bin?"Kosz jest pusty.":<>Brak materiałów{q || status !== "all" || category || access ? " dla wybranych filtrów" : ". Dodaj pierwszy materiał"}.</>}</p>
           : list.data.map((r) => (
             <div key={r.id} className="flex flex-col gap-3 border border-border/60 p-4 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0">
                 <p className="break-words font-medium text-foreground">{r.title}</p>
                 <p className="mt-1 text-xs text-muted-foreground">/{r.slug} · {catName(r.category)} · {KINDS[r.kind as Kind]} · zmieniono {fmtDate(r.updated_at)}</p>
                 <div className="mt-2 flex flex-wrap gap-2">
-                  <Badge variant={r.status === "published" ? "default" : "outline"}>{STATUS[r.status as Status]}</Badge>
+                  <Badge variant={r.status === "published" ? "default" : "outline"}>{bin?"Usunięto "+fmtDate(r.deleted_at??r.updated_at):STATUS[r.status as Status]}</Badge>
                   <Badge variant="outline">{accessLabel({ access: r.access as Access, price_amount: r.price_amount })}</Badge>
                 </div>
               </div>
               <div className="flex flex-wrap gap-2">
+                {bin?<Button disabled={trash.busy} onClick={()=>trash.move(r.id,r.title,true)}>Przywróć jako szkic</Button>:<>
                 <Button size="sm" variant="outline" onClick={() => setEditing(r.id)}>Edytuj</Button>
                 {r.status !== "published" && <Button size="sm" disabled={setSt.isPending} onClick={() => setSt.mutate({ id: r.id, status: "published" })}>Opublikuj</Button>}
                 {r.status === "published" && <Button size="sm" variant="outline" disabled={setSt.isPending} onClick={() => setSt.mutate({ id: r.id, status: "draft" })}>Cofnij do szkicu</Button>}
                 {r.status !== "archived" && <Button size="sm" variant="outline" disabled={setSt.isPending} onClick={() => setSt.mutate({ id: r.id, status: "archived" })}>Archiwizuj</Button>}
+                <Button size="sm" variant="outline" className="min-h-11 text-red-400" disabled={trash.busy||setSt.isPending} onClick={()=>trash.move(r.id,r.title)}>Usuń</Button>
+                </>}
               </div>
             </div>
           ))}
@@ -176,7 +186,8 @@ function Editor({ id, cats, onClose, onSaved }: { id: string | null; cats: { slu
     try { const r = await urlFn({ data: { id: f.id, which, download } }); window.open(r.url, "_blank", "noopener"); } catch (e) { toast.error(errMsg(e)); }
   }
 
-  const working = save.isPending || !!uploading;
+  const trash=useLibraryTrash(onClose);
+  const working = trash.busy || save.isPending || !!uploading;
   usePendingEdits(dirty || working, "Materiał");
   if (id && cur.isLoading) return <p className="text-sm text-muted-foreground">Ładowanie materiału…</p>;
   if (id && cur.error && !cur.data) return <p className="text-sm text-destructive">{errMsg(cur.error)}</p>;
@@ -288,6 +299,7 @@ function Editor({ id, cats, onClose, onSaved }: { id: string | null; cats: { slu
           {f.status !== "published" && <Button disabled={save.isPending||!!uploading} onClick={() => save.mutate("published")}>Zapisz i opublikuj</Button>}
           {f.status === "published" && <Button variant="outline" disabled={save.isPending||!!uploading} onClick={() => save.mutate("draft")}>Cofnij do szkicu</Button>}
           {f.id && f.status !== "archived" && <Button variant="outline" disabled={save.isPending||!!uploading} onClick={() => save.mutate("archived")}>Archiwizuj</Button>}
+          {f.id && <Button variant="outline" className="min-h-11 text-red-400" disabled={working} onClick={()=>trash.move(f.id!,f.title)}>Usuń materiał</Button>}
         </div>
       </div>
       {dirty && <p className="sticky bottom-0 border-t border-gold/40 bg-background py-2 text-sm text-gold" role="status">Niezapisane zmiany formularza</p>}

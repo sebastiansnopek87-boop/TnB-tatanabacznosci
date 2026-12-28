@@ -4,6 +4,7 @@ import { INVALID_ANSWER, LibraryApiError, isRecord, isSignedFileUrl, libraryErro
 type Input = { data: Record<string, unknown> };
 
 type LibraryListItem = {
+  deleted_at?: string | null;
   id: string;
   slug: string;
   title: string;
@@ -76,3 +77,5 @@ export const adminRemoveLibraryFile = ({ data }: Input) => invokeLibrary("adminR
 export const getLibraryFileUrl = ({ data }: Input) => invokeLibrary("getLibraryFileUrl", data).then(fileUrl);
 export const adminLibraryCoverUrl = ({ data }: Input) => invokeLibrary("adminLibraryCoverUrl", data)
   .then((r) => expect<{ url: string | null }>(isRecord(r) && (r.url === null || isSignedFileUrl(r.url)), r));
+
+export const moveLibraryItem = (id:string,restore:boolean) => invokeLibrary("adminLibraryTrash",{id,restore}).then(confirmed);

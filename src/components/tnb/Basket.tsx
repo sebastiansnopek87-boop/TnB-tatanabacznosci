@@ -1,3 +1,4 @@
+import { useLibraryTrash } from "@/components/admin/useLibraryTrash";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -819,10 +820,20 @@ function Inventory({data}:{data:Settings}){
   const [busy,lock]=useState(false);
   const [error,warn]=useState("");
   const [epoch,reset]=useState(0);
+  const trash=useLibraryTrash();
   const [draft,edit]=useState<Settings|null>(null);
   const base=draft??data;
   const {goods,placement:places}=base;
   const place=(placement:Settings["placement"])=>edit({...base,placement});
+  const removed=useRef(new Map<string,Goods>());
+  function undo(item:Goods){
+    const order=data.goods.map(p=>p.id);
+    const index=goods.findIndex(p=>!order.includes(p.id)||order.indexOf(p.id)>order.indexOf(item.id));
+    const next=[...goods];
+    next.splice(index<0?next.length:index,0,removed.current.get(item.id)??item);
+    removed.current.delete(item.id);
+    set(next);
+  }
   const set=(items:Goods[])=>edit({...base,goods:items});
   const change=(id:string,v:Partial<Goods>)=>set(goods.map(p=>p.id===id?{...p,...v}:p));
   const fail=(e:unknown)=>warn(e instanceof Error?e.message:"Nie udało się zapisać zmian.");
@@ -839,15 +850,15 @@ function Inventory({data}:{data:Settings}){
     try{
       await inventory(base.revision,goods,places);
       await Promise.all(["cart-settings","cart-catalog","library"].map(key=>qc.invalidateQueries({queryKey:[key]})));
-      edit(null);toast.success("Zapisano produkty i ich miejsce w ofercie.");
+      removed.current.clear();edit(null);toast.success("Zapisano produkty i ich miejsce w ofercie.");
     }catch(err){fail(err)}finally{lock(false)}
   }}>
     <h2 className="font-display text-2xl text-gold">Produkty i magazyn</h2>
     <p>Wybierz miejsce publikacji. Ceny i stany zapiszesz niezależnie od ustawień płatności.</p>
-    <fieldset key={epoch} disabled={busy} className="min-w-0 space-y-4">
+    <fieldset key={epoch} disabled={busy||trash.busy} className="min-w-0 space-y-4">
       <h3 className="font-display text-xl">Pliki z Biblioteki</h3>
       <a className="text-gold underline" href="/admin/biblioteka">Dodaj plik lub zmień cenę e-booka →</a>
-      {data.books.map(book=><div key={book.id} className="grid gap-3 md:grid-cols-3"><b>{book.title}</b><Place value={places[book.id]??{sector:"library",activity:"business"}} onChange={v=>place({...places,[book.id]:v})}/></div>)}
+      {data.books.map(book=><div key={book.id} className="grid gap-3 md:grid-cols-3"><div><b className="block break-words">{book.title}</b><button type="button" className="min-h-11 text-red-400 underline disabled:opacity-50" disabled={trash.busy} onClick={()=>trash.move(book.id,book.title)}>Usuń materiał</button></div><Place value={places[book.id]??{sector:"library",activity:"business"}} onChange={v=>place({...places,[book.id]:v})}/></div>)}
       <h3 className="font-display text-xl">Magazyn i dodatkowe pliki</h3>
       <p className="text-sm">Podaj dostępny stan i zaznacz „W ofercie”. Pliki TXT są dostępne bez limitu.</p>
       {goods.map((p) => (
@@ -898,7 +909,7 @@ function Inventory({data}:{data:Settings}){
             {p.image&&<button type="button" className={outline} onClick={()=>change(p.id,{image:"",imageUrl:""})}>Usuń zdjęcie</button>}
           </div>
           <Place value={p} onChange={v=>change(p.id,v)}/>
-          <button type="button" className={outline} onClick={()=>{if(confirm("Usunąć z magazynu po zapisaniu zmian?"))set(goods.filter(x=>x.id!==p.id))}}>Usuń z magazynu</button>
+          <button type="button" className={outline} onClick={()=>{if(confirm("Usunąć „"+(p.name||"Nowy produkt")+"”? Zatwierdź zmianę przyciskiem „Zapisz produkty”.")){removed.current.set(p.id,p);set(goods.filter(x=>x.id!==p.id));warn("")}}}>Usuń produkt</button>
           <label className="py-3">
             <input
               type="checkbox"
@@ -918,9 +929,10 @@ function Inventory({data}:{data:Settings}){
       </button>
     </fieldset>
     <div className="sticky bottom-0 flex flex-wrap items-center gap-2 border-t border-border bg-card py-3">
+      {data.goods.filter(g=>!goods.some(item=>item.id===g.id)).map(g=><div key={g.id} className="w-full break-words text-sm">Do usunięcia po zapisie · {g.name} <button type="button" className="min-h-11 text-gold underline" disabled={busy} onClick={()=>undo(g)}>Cofnij usunięcie</button></div>)}
       {error&&<p role="alert" className="w-full text-destructive">{error}</p>}
       <button className={gold} type="submit" disabled={busy||!draft}>{busy?"Trwa zapis…":"Zapisz produkty"}</button>
-      {draft&&<button className={outline} type="button" disabled={busy} onClick={()=>{if(confirm("Porzucić zmiany w produktach?")){edit(null);reset(epoch+1);warn("");void qc.invalidateQueries({queryKey:["cart-settings"]})}}}>Porzuć zmiany</button>}
+      {draft&&<button className={outline} type="button" disabled={busy} onClick={()=>{if(confirm("Porzucić zmiany w produktach?")){removed.current.clear();edit(null);reset(epoch+1);warn("");void qc.invalidateQueries({queryKey:["cart-settings"]})}}}>Porzuć zmiany</button>}
     </div>
   </form>
 }
