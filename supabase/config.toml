@@ -111,3 +111,6 @@ content_path = "./supabase/templates/email_change.html"
 
 [functions.tnb-alerts]
 verify_jwt = false
+
+[functions.tnb-shop-trials]
+verify_jwt = true
