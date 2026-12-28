@@ -128,6 +128,7 @@ const ItemSchema = z.object({
   external_url: z.string().trim().max(2000).refine((v) => v === "" || /^https:\/\/\S+$/.test(v))
 });
 const RequestSchema = z.discriminatedUnion("action", [
+  z.object({action:z.literal("adminContentBin"),data:z.object({kind:z.enum(["pages","podcast","meetings"]),id:Id.optional(),restore:z.boolean().default(false)})}),
   z.object({action:z.literal("adminLibraryTrash"),data:z.object({id:Id,restore:z.boolean()})}),
   z.object({ action: z.literal("adminListLibrary"), data: z.object({
     trash:z.boolean().default(false),
@@ -182,6 +183,22 @@ async function handle(s: Db, req: Request, raw: unknown) {
   }
 
   const actor = await requireAdmin(s, req);
+  if(input.action==="adminContentBin"){
+    const {id,restore,kind}=input.data;
+    const table={pages:"site_pages",podcast:"podcast_episodes",meetings:"meetings"}[kind];
+    if(!id){
+      const {data,error}=await s.from(table).select("id,title,deleted_at").not("deleted_at","is",null).order("deleted_at",{ascending:false});
+      if(error)throw new HttpError(503,"Nie można wczytać kosza.");
+      return data??[];
+    }
+    const query=s.from(table).update(restore?{status:"draft",deleted_at:null}:{status:"archived",deleted_at:new Date().toISOString()}).eq("id",id);
+    const {data,error}=await (restore?query.not("deleted_at","is",null):query.is("deleted_at",null)).select("id").maybeSingle();
+    if(error?.message==="active_participants")throw new HttpError(409,"Są aktywne zgłoszenia. Najpierw odwołaj spotkanie i poinformuj uczestników.");
+    if(error?.message==="system_page")throw new HttpError(409,"Nie można usunąć strony systemowej.");
+    if(error||!data)throw new HttpError(409,"Nie udało się przenieść pozycji. Odśwież listę.");
+    await logEvent(s,{type:restore?"content_restore":"content_trash",actor:actor.id,objectKind:kind,objectId:id});
+    return {ok:true};
+  }
   if(input.action==="adminLibraryTrash"){
     const {id,restore}=input.data;
     const change=s.from("library_items").update(restore
