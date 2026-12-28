@@ -1,5 +1,6 @@
+import { adminLibraryCoverUrl } from "@/lib/api/library";
 import { type FormEvent, useEffect, useState } from "react";
-import { type Order, type Product, type Seller, trial, type Trials } from "@/lib/api/trials";
+import { type Order, type Product, type Seller, trial, trialBookUrl, type Trials } from "@/lib/api/trials";
 import { ChartColumn, ClipboardList, Landmark, Package, ShoppingBag, Wallet } from "lucide-react";
 
 const money = (n: number) => (n / 100).toLocaleString("pl-PL", { style: "currency", currency: "PLN" });
@@ -83,12 +84,31 @@ function receipt(o: Order) {
     o.number + ".txt",
   );
 }
-export function ShopTrials() {
+const books: Record<string, string> = {
+  "6a8957cd-2933-4a66-af93-2ade1fc20927": "O życiu na własnych zasadach i presji cudzych oczekiwań.",
+  "3eaee90b-377c-45e3-9044-cfd78e134334": "Siedem pomysłów na kwadrans z dzieckiem. Bez zakupów i bez ekranów.",
+  "51df57e7-e799-4682-ab60-3bcf74d72ec0": "Karty pracy dla ojca. Jak wrócić do rozmowy, przeprosić i ustalić kolejny krok."
+};
+
+function BookCover({ id }: { id: string }) {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    adminLibraryCoverUrl({ data: { id } }).then(r => {
+      if (alive) setUrl(r.url);
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, [id]);
+  return url ? <img alt="" src={url} className="mx-auto h-44 max-w-full object-contain" />
+    : <span className="text-xs tracking-widest text-gold">TnB · PDF</span>;
+}
+
+export function ShopTrials({ library = false, itemId }: { library?: boolean; itemId?: string } = {}) {
   const [data, set] = useState<Trials>(),
     [busy, lock] = useState(false),
     [error, fail] = useState(""),
     [message, tell] = useState("");
-  const [page, go] = useState(0),
+  const [page, go] = useState(library ? 1 : 0),
     [draft, setDraft] = useState(false),
     [edit, setEdit] = useState<Product | null>(null);
   const [cart, fill] = useState<Record<string, number>>({}),
@@ -110,6 +130,7 @@ export function ShopTrials() {
   }, []);
   function tab(i: number) {
     go(i);
+    if (library) document.getElementById("proby")?.scrollIntoView({ block: "start" });
     fail("");
     tell("");
     search("");
@@ -191,9 +212,9 @@ export function ShopTrials() {
     });
   }
   return (
-    <section id="proby" className="space-y-4 rounded-2xl border border-gold/40 p-3 sm:p-5">
+    <section id="proby" className="scroll-mt-32 mb-6 space-y-4 rounded-2xl border border-gold/40 p-3 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-display text-2xl">Sprzedaż fundacji</h2>
+        <h2 className="font-display text-2xl">{library ? "E-booki do kupienia" : "Sprzedaż fundacji"}</h2>
         <strong className="rounded-full bg-admin-hover px-3 py-2 text-xs text-gold">TYLKO TESTY · PLN</strong>
       </div>
       <p className="text-sm text-muted-foreground">
@@ -201,8 +222,8 @@ export function ShopTrials() {
         ofercie.
       </p>
       <fieldset disabled={busy} className="min-w-0 space-y-4">
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 2xl:grid-cols-6">
-          {icons.map((Icon, i) => (
+        <div className={library ? "flex flex-wrap gap-2" : "grid grid-cols-2 gap-2 sm:grid-cols-3 2xl:grid-cols-6"}>
+          {icons.map((Icon, i) => library && (i < 1 || i > 3) ? null : (
             <button
               type="button"
               className={page === i ? primary : btn}
@@ -211,7 +232,7 @@ export function ShopTrials() {
               onClick={() => tab(i)}
             >
               <Icon aria-hidden className="size-4 shrink-0" />
-              {titles[i]}
+              {library && i === 1 ? "E-booki" : titles[i]}
               {i === 2 && chosen.length ? " (" + chosen.length + ")" : ""}
             </button>
           ))}
@@ -260,7 +281,25 @@ export function ShopTrials() {
             <button className={btn} onClick={() => tab(1)}>Przejdź do produktów →</button>
           </div>
         )}
-        {page === 1 && (
+        {library && page === 1 && (
+          <div className={itemId ? "" : "grid gap-4 md:grid-cols-3"}>
+            {products.filter(p => p.enabled && books[p.id] && (!itemId || itemId === p.id)).map(p => (
+              <article key={p.id} className={box + " flex flex-col"}>
+                <BookCover id={p.id} />
+                <h3 className="font-display text-xl">{p.name}</h3>
+                <p className="grow text-sm text-muted-foreground">{books[p.id]}</p>
+                <b className="text-gold">{money(p.price)} · PDF</b>
+                <button className={primary} onClick={() => {
+                  fill({ ...cart, [p.id]: 1 });
+                  tab(2);
+                }}>{cart[p.id] ? "Zobacz koszyk" : "Kup testowo"}</button>
+              </article>
+            ))}
+            {!products.some(p => p.enabled && books[p.id] && (!itemId || itemId === p.id)) &&
+              <p>Włącz produkt w panelu testów sprzedaży.</p>}
+          </div>
+        )}
+        {!library && page === 1 && (
           <>
             <button className={primary} onClick={() => setEdit(blank)}>+ Dodaj produkt</button>
             {edit && (
@@ -561,7 +600,13 @@ export function ShopTrials() {
                     )}
                     {o.paid && (
                       <>
-                        {o.digital && (
+                        {o.lines.filter(l => l.kind === "PDF" && books[l.id]).map(l => (
+                          <button key={l.id} className={primary} onClick={() => {
+                            void trialBookUrl(o.id, l.id).then(url => window.location.assign(url))
+                              .catch(err => fail(err.message));
+                          }}>Pobierz PDF · {l.name}</button>
+                        ))}
+                        {o.digital && o.lines.some(l => l.kind === "Pakiet" || (l.kind === "PDF" && !books[l.id])) && (
                           <button
                             className={primary}
                             onClick={() => void pdf(o).catch(() => fail("Nie można pobrać PDF."))}
