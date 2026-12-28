@@ -30,7 +30,7 @@ function AdminLibrary() {
   const [category, setCategory] = useState<string | null>(null);
   const [access, setAccess] = useState<Access | null>(null);
   const [editing, setEditing] = useState<string | "new" | null>(null);
-  const [tab, setTab] = useState<"items" | "history">("items");
+  const [tab, setTab] = useState<"items" | "history">(()=>location.hash.startsWith("#odbior-")?"history":"items");
   useEffect(() => { const t = setTimeout(() => setQ(input), 300); return () => clearTimeout(t); }, [input]);
 
   const cats = useQuery({ queryKey: ["library-cats"], queryFn: listCategories });
@@ -295,7 +295,7 @@ function History({ items }: { items: { id: string; title: string }[] }) {
   const [emailIn, setEmailIn] = useState(""); const [email, setEmail] = useState("");
   const [mode, setMode] = useState<FreeDelivery | null>(null);
   const [st, setSt] = useState<string | null>(null);
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(()=>location.hash.startsWith("#odbior-")?location.hash.slice(8):null);
   useEffect(() => { const t = setTimeout(() => setEmail(emailIn), 300); return () => clearTimeout(t); }, [emailIn]);
   const q = useQuery({ queryKey: ["admin-lib-req", itemId, email, mode, st], queryFn: () => adminListLibraryRequests({ data: { itemId, email, mode, status: st } }) });
   const erase = async (id: string) => {
@@ -320,7 +320,7 @@ function History({ items }: { items: { id: string; title: string }[] }) {
           : q.error ? <p className="text-sm text-destructive">{errMsg(q.error)}</p>
           : !q.data?.length ? <p className="border border-border/60 p-6 text-sm text-muted-foreground">Brak zdarzeń.</p>
           : q.data.map((r) => (
-            <div key={r.id} className="border border-border/60 p-4">
+            <div key={r.id} id={"odbior-"+r.id} ref={el=>{if(el && open===r.id && location.hash==="#odbior-"+r.id)el.scrollIntoView({block:"center"});}} className="border border-border/60 p-4">
               <button className="flex w-full flex-col gap-1 text-left sm:flex-row sm:items-center sm:justify-between" onClick={() => setOpen(open === r.id ? null : r.id)}>
                 <span className="min-w-0 break-words"><span className="font-medium">{r.item_title}</span><span className="block text-xs text-muted-foreground">{fmtDate(r.created_at)} · {FREE_DELIVERY[r.mode as FreeDelivery]} · {r.email ?? (r.user_id ? "zalogowany użytkownik" : "anonimowo")}</span></span>
                 <Badge variant={r.status === "send_failed" ? "destructive" : "outline"}>{REQ_STATUS[r.status] ?? r.status}</Badge>
