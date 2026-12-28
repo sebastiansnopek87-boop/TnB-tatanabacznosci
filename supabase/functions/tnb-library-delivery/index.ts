@@ -181,12 +181,13 @@ async function confirmOnline(s:Db,req:Request,url:URL){
  const {api,p}=await account(s,g,o.gateway_key);
  const n=await api.notice(p,raw,req.headers);
  if(!n||n.orderId!==id||n.providerRef!==o.gateway_ref||n.currency!=="PLN"||n.amount!==o.total)return json({},400);
- if(n.outcome!=="paid"||o.gateway_event===n.eventId)return api.ack();
+ if(n.outcome==="pending"||o.gateway_event===n.eventId)return api.ack();
+ const paid=n.outcome==="paid";
  const token=createFreeMaterialToken();
- const {data}=await s.from("tnb_cart_orders").update({stage:"paid",operator_id:null,bank_ref:n.eventId,gateway_event:n.eventId,paid_on:new Date().toISOString(),token_hash:await hashFreeMaterialToken(token),token_until:new Date(Date.now()+604800000).toISOString(),mail_status:"pending",payment_url:null})
+ const {data}=await s.from("tnb_cart_orders").update({stage:paid?"paid":"cancelled",operator_id:null,bank_ref:paid?n.eventId:null,gateway_event:n.eventId,paid_on:paid?new Date().toISOString():null,token_hash:await hashFreeMaterialToken(token),token_until:new Date(Date.now()+604800000).toISOString(),mail_status:"pending",payment_url:null})
  .eq("id",id).eq("stage","pending").eq("gateway_ref",n.providerRef).select(officeFields).maybeSingle();
  if(!data)return json({},503);
- await sendOrder(s,data as unknown as Sale,token,"paid");
+ await sendOrder(s,data as unknown as Sale,token,paid?"paid":"cancelled");
  return api.ack();
 }
 const steps=["Pakowanie","Oczekuje na nadanie","Odebrano od nadawcy","W drodze","W doręczeniu","Doręczono"];
@@ -202,7 +203,7 @@ const officeFields=fields+",buyer,email,delivery,bank_ref,rules";
 type Sale={payment:string;parcel:{label:string;carrier?:string;number?:string}[];id:string;stage:string;receipt_no:number;buyer:string;email:string;seller:z.infer<typeof merchantInput>;total:number;lines:Array<Goods&{qty:number}>;delivery:{method:string;fee:number}|null};
 async function sendOrder(s:Db,o:Sale,token:string,dispatch:string) {
  const ref="TNB-"+o.receipt_no;
- const state:Record<string,string>={pending:"Oczekujemy na przelew",paid:"Wpłata potwierdzona",shipped:"Przesyłka nadana",cancelled:"Zamówienie anulowane",refunded:"Zwrot potwierdzony"};
+ const state:Record<string,string>={pending:["payu","p24"].includes(o.payment)?"Oczekujemy na płatność online":"Oczekujemy na przelew",paid:"Wpłata potwierdzona",shipped:"Przesyłka nadana",cancelled:"Zamówienie anulowane",refunded:"Zwrot potwierdzony"};
  const last=o.parcel?.at(-1);
  const pay=o.stage!=="pending"?"":o.payment==="blik"?" Przelew BLIK na telefon "+o.seller.account+". Tytuł "+ref:o.payment!=="bank"?" Płatność online przez "+o.payment+".":o.stage==="pending"?" Przelew na rachunek "+o.seller.account+". Tytuł przelewu "+ref+".":"";
  const title=ref+" · "+(last&&o.stage!=="refunded"?last.label:state[o.stage])+(last?.number?" · "+last.carrier+" "+last.number:"");
@@ -399,7 +400,7 @@ async function cart(s:Db, req:Request, raw:unknown) {
   let redirect="";
   if(online){
    const {p,api}=await account(s,online,cfg.gateways[online]);
-   const start=await api.create(p,{orderId:sale.id,orderNumber:"TNB-"+sale.receipt_no,amount:total,currency:"PLN",email:cmd.email,name:cmd.buyer,description:"TnB • "+sale.receipt_no,customerIp:req.headers.get("x-forwarded-for")?.split(",")[0]?.trim()||"",returnUrl:"https://tatanabacznosci.pl/biblioteka#odbior="+token,notifyUrl:Deno.env.get("SUPABASE_URL")+"/functions/v1/tnb-library-delivery?gateway="+online+"&order="+sale.id}).catch(()=>null);
+   const start=await api.create(p,{orderId:sale.id,orderNumber:"TNB-"+sale.receipt_no,amount:total,currency:"PLN",email:cmd.email,name:cmd.buyer,description:"TnB • "+sale.receipt_no,customerIp:req.headers.get("x-forwarded-for")?.split(",")[0]?.trim()||"",returnUrl:"https://tatanabacznosci.pl/biblioteka#powrot-z-platnosci",notifyUrl:Deno.env.get("SUPABASE_URL")+"/functions/v1/tnb-library-delivery?gateway="+online+"&order="+sale.id}).catch(()=>null);
    if(start?.ok&&/^https:\/\/secure\.(payu\.com|przelewy24\.pl)\//i.test(start.redirectUrl)){
      const {error}=await s.from("tnb_cart_orders").update({gateway_ref:start.providerRef,payment_url:start.redirectUrl}).eq("id",sale.id).select("id").single();
      if(!error)redirect=start.redirectUrl;
