@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 
 export function useContentTrash(kind:ContentKind){
   const qc=useQueryClient();
-  const bin=useQuery({queryKey:["admin-bin",kind],queryFn:()=>contentBin(kind),gcTime:0});
+  const bin=useQuery({queryKey:["admin-bin",kind],queryFn:()=>contentBin(kind),retry:1,gcTime:0});
   const move=useMutation({
     mutationFn:({id,restore}:{id:string;restore:boolean})=>contentBin(kind,id,restore),
     onSuccess:async(_,v)=>{
@@ -25,5 +25,5 @@ export function useContentTrash(kind:ContentKind){
       <span className="break-words">{row.title} · {new Date(row.deleted_at).toLocaleDateString("pl-PL")}</span>{button(row.id,row.title,true)}
     </div>)}
   </details>;
-  return {button,panel,ready:!!bin.data,visible:(row:{id:string})=>!!bin.data&&!bin.data.some(r=>r.id===row.id)};
+  return {button,panel,ready:!!bin.data||bin.isError,visible:(row:{id:string;status?:string})=>bin.data?!bin.data.some(r=>r.id===row.id):row.status!=="archived"};
 }
