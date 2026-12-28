@@ -20,7 +20,7 @@ type LibraryListItem = {
   price_amount: number | null;
 };
 type LibraryItemDetails = {
-  item: LibraryListItem & {
+  item: LibraryListItem & {subtitle?:string;sales_description?:string;audience?:string;reader_value?:string;
     purchasable: boolean;
     payment_product_id: string | null;
     delivery_method: string;
