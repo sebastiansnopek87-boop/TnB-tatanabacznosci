@@ -1,3 +1,6 @@
+import { useAuth } from "@/hooks/use-auth";
+import { SignedDownloadLink } from "@/components/library/SignedDownloadLink";
+import { listMyFreeMaterials, myFreeFile } from "@/lib/api/library-delivery";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -6,21 +9,45 @@ import { Button } from "@/components/ui/button";
 import { listMyPurchases } from "@/lib/api/orders";
 import { listMySaved, setSaved } from "@/lib/article-interactions";
 import { articleImageUrl, fmtArticleDate, articleCategoriesQuery } from "@/lib/articles";
+
+function FreeFile({ id }: { id: string }) {
+  const [file, setFile] = useState<{ url: string; issuedAt: number }>();
+  const [busy, setBusy] = useState(false);
+  async function prepare() {
+    setBusy(true);
+    try { setFile(await myFreeFile(id)); }
+    catch { toast.error("Nie udało się przygotować pliku. Spróbuj ponownie."); }
+    finally { setBusy(false); }
+  }
+  return file ? <SignedDownloadLink {...file} busy={busy} onRefresh={prepare} /> :
+    <Button size="sm" variant="outline" disabled={busy} onClick={prepare}>{busy ? "Przygotowuję…" : "Przygotuj PDF"}</Button>;
+}
+
 export function MyPurchases() {
-  const q = useQuery({ queryKey: ["my-purchases"], queryFn: listMyPurchases });
-  if (q.isLoading) return <p className="text-sm text-muted-foreground">Ładowanie…</p>;
-  if (q.error) return <p className="text-sm text-destructive">Nie udało się wczytać materiałów.</p>;
-  if (!q.data?.length) return <div className="space-y-3"><p className="text-sm leading-relaxed text-muted-foreground">Twoja kolekcja czeka na pierwszy materiał.</p><Button asChild variant="outline" size="sm"><Link to="/biblioteka">Odkryj Bibliotekę</Link></Button></div>;
-  return (
+  const { user } = useAuth();
+  const uid = user?.id;
+  const q = useQuery({ queryKey: ["my-purchases", uid], queryFn: listMyPurchases, enabled: !!uid });
+  const free = useQuery({ queryKey: ["my-free", uid], queryFn: listMyFreeMaterials, enabled: !!uid, refetchOnMount: "always" });
+  if (!uid) return null;
+  if (!q.data?.length && !free.data?.length && !q.error && !free.error && !q.isLoading && !free.isLoading)
+    return <Button asChild variant="outline" size="sm"><Link to="/biblioteka">Odkryj Bibliotekę</Link></Button>;
+  return <div className="space-y-3">
+    {(free.isLoading || q.isLoading) && <p role="status">Wczytuję materiały…</p>}
+    {q.error && <p role="alert">Nie udało się wczytać zakupów.</p>}
+    {free.error && <p role="alert">Nie udało się wczytać bezpłatnych materiałów.</p>}
     <ul className="space-y-3">
-      {q.data.map((p) => (
+      {free.data?.map(p => <li key={uid + p.id} className="flex flex-wrap items-center justify-between gap-3 border-b border-border/50 pb-3">
+        <span className="min-w-0 break-words text-sm"><small className="block text-gold">Bezpłatny materiał</small>{p.title}</span>
+        <FreeFile id={p.id} />
+      </li>)}
+      {q.data?.map((p) => (
         <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-border/50 pb-3 last:border-0">
           <span className="min-w-0 break-words text-sm text-foreground">{p.title}</span>
           <Link to="/biblioteka/$slug" params={{ slug: p.slug }} className="text-[0.7rem] uppercase tracking-[0.14em] text-gold">Otwórz</Link>
         </li>
       ))}
-    </ul>
-  );
+    </ul></div>;
+
 }
 
 export function MyArticles({ uid }: { uid: string }) {

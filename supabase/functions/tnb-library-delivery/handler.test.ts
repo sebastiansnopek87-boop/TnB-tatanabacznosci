@@ -60,6 +60,8 @@ const withinHours = (iso: unknown, hours: number) => Math.abs(Date.parse(String(
 
 Deno.test("request (form download): returns a fresh token and stores only its SHA-256 with a 24-hour lifetime", async () => {
   backend({
+    "GET email_settings": () => ({ body: [{ delivery_mode: "test", notification_recipient: "admin@example.test" }] }),
+    "POST email_notification_log": () => ({ status: 201, body: [{ id: crypto.randomUUID() }] }),
     "GET library_items": () => ({ body: [ITEM] }), "GET library_item_content": () => ({ body: [FILE] }),
     "HEAD library_requests": () => ({ headers: { "content-range": "*/0" } }),
     "POST library_requests": () => ({ status: 201, body: [{ id: REQUEST.id }] }),
@@ -71,13 +73,18 @@ Deno.test("request (form download): returns a fresh token and stores only its SH
   assertMatch(token, /^[A-Za-z0-9_-]{43}$/);
   const [insert] = calls("library_requests", "POST");
   assert(insert?.body);
-  assertEquals(insert.body.token_hash, await hashFreeMaterialToken(token));
+  assertEquals(insert.body.browser_token_hash, await hashFreeMaterialToken(token));
+  assertNotEquals(insert.body.browser_token_hash, insert.body.token_hash);
   assertMatch(String(insert.body.token_hash), /^[0-9a-f]{64}$/);
   assert(!JSON.stringify(insert.body).includes(token), "the raw token must not be stored");
   assert(withinHours(insert.body.token_expires_at, FREE_MATERIAL_TTL_HOURS.form_download));
   assertEquals(insert.body.status, "download_ready");
   assertEquals(insert.body.ip_hash, await hashFreeMaterialToken("tnb:203.0.113.7"));
-  assertEquals(calls("email_notification_log").length, 0);
+  const logs = calls("email_notification_log","POST");
+  assertEquals(logs.length, 2);
+  assertEquals(logs.find(c => c.body?.kind === "library_free_material")?.body?.recipient, FORM.email);
+  assertEquals(logs.find(c => c.body?.kind === "library_free_admin")?.body?.recipient, "admin@example.test");
+  assert(!JSON.stringify(logs).includes(token));
 });
 
 Deno.test("request (e-mail): never returns the token, uses the 72-hour lifetime and only simulates delivery without SMTP", async () => {
@@ -94,7 +101,7 @@ Deno.test("request (e-mail): never returns the token, uses the 72-hour lifetime 
   const [insert] = calls("library_requests", "POST");
   assert(insert?.body && withinHours(insert.body.token_expires_at, FREE_MATERIAL_TTL_HOURS.email));
   assertEquals(insert.body.status, "pending_send");
-  const [log] = calls("email_notification_log", "POST");
+  const log = calls("email_notification_log", "POST").find(c => c.body?.kind === "library_free_material");
   assert(log?.body);
   assertEquals(log.body.mode, "test");
   assertEquals(log.body.related_id, REQUEST.id);
@@ -146,8 +153,9 @@ Deno.test("redeem: looks the request up by the token's SHA-256 and returns a 5-m
   assertEquals(res.body.title, ITEM.title);
   assertMatch(String(res.body.url), /^https:\/\/backend\.invalid\/storage\/v1\/object\/sign\/library-files\/files\/item\/final-tnb\.pdf\?token=signed/);
   const lookup = calls("library_requests", "GET")[0]!;
-  assertEquals(lookup.query.get("token_hash"), "eq." + await hashFreeMaterialToken(TOKEN));
-  assertNotEquals(lookup.query.get("token_hash"), "eq." + TOKEN);
+  const hash = await hashFreeMaterialToken(TOKEN);
+  assertEquals(lookup.query.get("or"), "(token_hash.eq." + hash + ",browser_token_hash.eq." + hash + ")");
+  assert(!lookup.query.toString().includes(TOKEN));
   assertEquals(calls("library_items", "GET")[0]!.query.get("id"), "eq." + REQUEST.item_id);
   assert(!(calls("library_item_content", "GET")[0]!.query.get("select") ?? "").includes("original_path"));
   const sign = state.calls.find((c) => c.table.startsWith("storage:object/sign/"))!;
@@ -237,4 +245,12 @@ Deno.test("redeem: the same valid token can prepare another short-lived signed U
   assertEquals(calls("library_requests", "PATCH").length, 1);
   assertEquals(downloadCount, 2);
   assertEquals(signedUrlCount, 2);
+});
+
+Deno.test("collection requires a session and scopes lookups to the authenticated user", async () => {
+  backend({ "auth:user": () => ({ body: { id: REQUEST.id } }) });
+  assertEquals((await call("myFreeMaterials", {})).status, 401);
+  assertEquals((await call("myFreeFile", { id: ITEM.id }, { authorization: "Bearer mock" })).status, 403);
+  assertEquals(calls("library_requests","GET")[0]?.query.get("user_id"), "eq." + REQUEST.id);
+  assertEquals(calls("library_item_content").length, 0);
 });

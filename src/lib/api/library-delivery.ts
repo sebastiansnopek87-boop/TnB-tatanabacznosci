@@ -12,7 +12,7 @@ type FreeMaterialInput = {
 };
 
 type FreeMaterialRequestResult =
-  | { mode: "form_download"; token: string }
+  | { mode: "form_download"; token: string; mailed?: boolean; linked?: boolean }
   | { mode: "email" };
 
 type RedeemFreeMaterialResult =
@@ -49,7 +49,7 @@ type AdminListInput = {
 };
 
 async function invokeLibraryDelivery(
-  action: "requestFreeMaterial" | "redeemFreeMaterial" | "adminListLibraryRequests" | "adminEraseLibraryRequest",
+  action: "myFreeMaterials" | "myFreeFile" | "requestFreeMaterial" | "redeemFreeMaterial" | "adminListLibraryRequests" | "adminEraseLibraryRequest",
   data: Record<string, unknown>,
 ): Promise<unknown> {
   const { data: result, error } = await supabase.functions.invoke<unknown>("tnb-library-delivery", {
@@ -62,10 +62,10 @@ async function invokeLibraryDelivery(
 
 export function requestFreeMaterial({ data }: { data: FreeMaterialInput }): Promise<FreeMaterialRequestResult> {
   return invokeLibraryDelivery("requestFreeMaterial", data).then((result) => {
-    const r = (result ?? {}) as { mode?: unknown; token?: unknown };
+    const r = (result ?? {}) as { mode?: unknown; token?: unknown; mailed?: unknown; linked?: unknown };
     // The panel thanks the visitor only for one of the two answers the backend can give.
     if (r.mode === "email") return { mode: "email" };
-    if (r.mode === "form_download" && typeof r.token === "string" && r.token) return { mode: "form_download", token: r.token };
+    if (r.mode === "form_download" && typeof r.token === "string" && r.token) return { mode: "form_download", token: r.token, ...(typeof r.mailed === "boolean" ? { mailed: r.mailed, linked: r.linked === true } : {}) };
     throw new LibraryApiError(INVALID_ANSWER);
   });
 }
@@ -114,4 +114,17 @@ export function adminEraseLibraryRequest({ data }: { data: { id: string } }): Pr
     if (!isRecord(r) || r.ok !== true) throw new LibraryApiError(INVALID_ANSWER);
     return { ok: true };
   });
+}
+
+export async function listMyFreeMaterials() {
+  const r = await invokeLibraryDelivery("myFreeMaterials", {});
+  if (!Array.isArray(r) || !r.every(x => isRecord(x) && typeof x.id === "string" && typeof x.title === "string"))
+    throw new LibraryApiError(INVALID_ANSWER);
+  return r as { id: string; title: string }[];
+}
+export async function myFreeFile(id: string) {
+  const issuedAt = Date.now();
+  const r = await invokeLibraryDelivery("myFreeFile", { id });
+  if (!isRecord(r) || !isSignedFileUrl(r.url)) throw new LibraryApiError(INVALID_ANSWER);
+  return { url: r.url, issuedAt };
 }
