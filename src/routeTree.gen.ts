@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as KontaktRouteImport } from './routes/kontakt'
+import { Route as SklepRouteImport } from './routes/sklep'
 import { Route as MaterialyPremiumRouteImport } from './routes/materialy-premium'
 import { Route as MojaHistoriaRouteImport } from './routes/moja-historia'
 import { Route as OTnbRouteImport } from './routes/o-tnb'
@@ -87,6 +88,11 @@ const AuthRoute = AuthRouteImport.update({
 const KontaktRoute = KontaktRouteImport.update({
   id: '/kontakt',
   path: '/kontakt',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SklepRoute = SklepRouteImport.update({
+  id: '/sklep',
+  path: '/sklep',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MaterialyPremiumRoute = MaterialyPremiumRouteImport.update({
@@ -403,6 +409,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
   '/kontakt': typeof KontaktRoute
+  '/sklep': typeof SklepRoute
   '/materialy-premium': typeof MaterialyPremiumRoute
   '/moja-historia': typeof MojaHistoriaRoute
   '/o-tnb': typeof OTnbRoute
@@ -464,6 +471,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
   '/kontakt': typeof KontaktRoute
+  '/sklep': typeof SklepRoute
   '/materialy-premium': typeof MaterialyPremiumRoute
   '/moja-historia': typeof MojaHistoriaRoute
   '/o-tnb': typeof OTnbRoute
@@ -526,6 +534,7 @@ export interface FileRoutesById {
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/auth': typeof AuthRoute
   '/kontakt': typeof KontaktRoute
+  '/sklep': typeof SklepRoute
   '/materialy-premium': typeof MaterialyPremiumRoute
   '/moja-historia': typeof MojaHistoriaRoute
   '/o-tnb': typeof OTnbRoute
@@ -589,6 +598,7 @@ export interface FileRouteTypes {
     | '/'
     | '/auth'
     | '/kontakt'
+    | '/sklep'
     | '/materialy-premium'
     | '/moja-historia'
     | '/o-tnb'
@@ -650,6 +660,7 @@ export interface FileRouteTypes {
     | '/'
     | '/auth'
     | '/kontakt'
+    | '/sklep'
     | '/materialy-premium'
     | '/moja-historia'
     | '/o-tnb'
@@ -711,6 +722,7 @@ export interface FileRouteTypes {
     | '/_authenticated'
     | '/auth'
     | '/kontakt'
+    | '/sklep'
     | '/materialy-premium'
     | '/moja-historia'
     | '/o-tnb'
@@ -774,6 +786,7 @@ export interface RootRouteChildren {
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AuthRoute: typeof AuthRoute
   KontaktRoute: typeof KontaktRoute
+  SklepRoute: typeof SklepRoute
   MaterialyPremiumRoute: typeof MaterialyPremiumRoute
   MojaHistoriaRoute: typeof MojaHistoriaRoute
   OTnbRoute: typeof OTnbRoute
@@ -831,6 +844,13 @@ declare module '@tanstack/react-router' {
       path: '/kontakt'
       fullPath: '/kontakt'
       preLoaderRoute: typeof KontaktRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sklep': {
+      id: '/sklep'
+      path: '/sklep'
+      fullPath: '/sklep'
+      preLoaderRoute: typeof SklepRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/materialy-premium': {
@@ -1311,6 +1331,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AuthRoute: AuthRoute,
   KontaktRoute: KontaktRoute,
+  SklepRoute: SklepRoute,
   MaterialyPremiumRoute: MaterialyPremiumRoute,
   MojaHistoriaRoute: MojaHistoriaRoute,
   OTnbRoute: OTnbRoute,
