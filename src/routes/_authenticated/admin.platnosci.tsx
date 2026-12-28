@@ -1,3 +1,4 @@
+import { DeliveryAdmin } from "@/components/tnb/Basket";
 import { ShopTrials } from "@/components/admin/ShopTrials";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -18,7 +19,7 @@ function Payments() {
   return (
     <div className="space-y-6">
       <h1 className="font-display text-3xl font-semibold">Sprzedaż i płatności</h1>
-      {data?.canEdit && <ShopTrials/>}
+      {data?.canEdit && <><DeliveryAdmin/><details><summary className="cursor-pointer py-3 text-gold">Laboratorium płatności i katalog produktów testowych</summary><ShopTrials/></details></>}
       <div id="operatorzy">
         <h2 className="font-display text-2xl">Operatorzy płatności</h2>
         <p className="mt-1 text-sm text-muted-foreground">Oddzielna konfiguracja sprzedaży z Biblioteki. Nie używaj tutaj fikcyjnych danych fundacji. Aktywacja płatności pozostaje zablokowana.</p>

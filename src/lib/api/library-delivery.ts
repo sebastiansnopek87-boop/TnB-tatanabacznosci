@@ -3,6 +3,7 @@ import { INVALID_ANSWER, LibraryApiError, isFreeMaterialToken, isRecord, isSigne
 
 type FreeMaterialInput = {
   slug: string;
+  createAccount?: boolean;
   firstName: string;
   lastName: string;
   email: string;

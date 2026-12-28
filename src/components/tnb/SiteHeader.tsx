@@ -1,3 +1,4 @@
+import { BasketButton } from "@/components/tnb/Basket";
 import { usePlatformSettings } from "@/hooks/use-platform-settings";
 import {muteDevice} from "@/lib/api/alerts";
 import { Inbox } from "@/components/community/Inbox";
@@ -110,7 +111,7 @@ export function SiteHeader() {
             alt="Tata Na Baczności"
             className={`${imgCls} max-h-[74px] max-w-[56px] sm:max-h-none sm:max-w-none lg:!mb-0`}
           />
-          <span className="block min-w-0">
+          <span className="hidden min-[440px]:block min-w-0">
             <span data-tnb-brand-name className="text-copper block min-w-0 break-words font-display text-[0.78rem] font-bold uppercase leading-tight min-[360px]:text-sm sm:text-[1.45rem]">
               {brand?.site_name || "Tata Na Baczności"}
             </span>
@@ -119,6 +120,7 @@ export function SiteHeader() {
         </Link>
 
         <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-3 lg:gap-5">
+          <BasketButton />
           <Button ref={searchRef} variant="ghost" size="icon" type="button"
             aria-label="Szukaj"
             aria-expanded={searchOpen} aria-controls="tnb-header-search" title="Szukaj"
