@@ -15,6 +15,6 @@ export function LibraryTrials({ itemId }: { itemId?: string }) {
   });
   if (status !== "signed-in" || !user || !data?.isAdmin || data.userId !== user.id) return null;
   return <Suspense fallback={<p role="status">Wczytuję produkty…</p>}>
-    <Trials key={user.id} library itemId={itemId} />
+    <Trials key={user.id} library {...(itemId ? { itemId } : {})} />
   </Suspense>;
 }
