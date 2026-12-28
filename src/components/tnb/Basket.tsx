@@ -346,7 +346,7 @@ function Cart({ close }: { close: () => void }) {
             required
             minLength={2}
             maxLength={100}
-            defaultValue={[auth.user?.user_metadata?.first_name, auth.user?.user_metadata?.last_name].filter(
+            defaultValue={[auth.user?.user_metadata?.["first_name"], auth.user?.user_metadata?.["last_name"]].filter(
               Boolean,
             ).join(" ")}
           />
