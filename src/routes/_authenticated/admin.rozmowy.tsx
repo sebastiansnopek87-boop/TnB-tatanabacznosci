@@ -228,7 +228,7 @@ function RoomSettings(){
    toast.success("Zapisano wspólny link. Powiadomienia po zmianie adresu są wysyłane automatycznie.");
  },onError:e=>toast.error(errMsg(e))});
  const current=q.data?.defaultLink??"";
- return <details className="my-4 rounded-lg border border-gold/40 p-4">
+ return <details id="zoom" className="my-4 rounded-lg border border-gold/40 p-4">
   <summary className="cursor-pointer text-gold">Wspólny link Zoom · rozmowy i wydarzenia online</summary>
   <p className="my-3 text-sm">Zmiana obejmie także trwające i przyszłe rezerwacje. Uczestnicy otrzymają informację w Moje TnB oraz e-mailem, jeśli podali adres. W Zoomie włącz poczekalnię i wpuszczaj tylko osoby z danego terminu.</p>
   {q.isError?<Button onClick={()=>q.refetch()}>Spróbuj ponownie</Button>:<fieldset disabled={!q.data||save.isPending} className="min-w-0 space-y-3">
