@@ -40,6 +40,8 @@ const chipOff = "border-border/60 text-foreground/70 hover:border-gold/60 hover:
 
 function Library() {
   const {user}=useAuth();
+  const [returned,showReturn]=useState(()=>location.hash==="#powrot-z-platnosci");
+  useEffect(()=>{if(returned)window.history.replaceState(window.history.state,"",location.pathname+location.search)},[returned]);
   const shop=useQuery({queryKey:["cart-catalog",user?.id],queryFn:catalog});
   const sp = Route.useSearch();
   const navigate = useNavigate({ from: "/biblioteka/" });
@@ -62,6 +64,12 @@ function Library() {
 
   return (
     <PageShell>
+      {returned&&<section role="status" className="mx-auto my-6 max-w-2xl space-y-3 rounded-xl border border-gold/40 bg-card p-6">
+        <h1 className="font-display text-3xl text-gold">Powrót z płatności</h1>
+        <p>Potwierdzenie od operatora może zająć chwilę. Sprawdź najnowszą wiadomość od TnB. Po zaksięgowaniu wpłaty otrzymasz e-mail z dostępem do zamówienia.</p>
+        <p>Nie płać ponownie za to samo zamówienie. Jeśli pieniądze zeszły z konta i brakuje potwierdzenia, podaj nam numer zamówienia w wiadomości.</p>
+        <div className="flex flex-wrap gap-4 text-gold underline">{user&&<a href="/moje-tnb#moje-materialy">Moje zamówienia</a>}<a href="/kontakt">Kontakt</a><button onClick={()=>showReturn(false)}>Zamknij</button></div>
+      </section>}
       <PageHeading eyebrow="Wiedza dla ojców" title="Biblioteka TNB" intro={DESC} />
 
       <div className="mx-auto max-w-[1200px] px-5 pt-5 pb-10 lg:px-14 lg:pt-6">
