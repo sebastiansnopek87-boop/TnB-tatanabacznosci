@@ -1,3 +1,4 @@
+import { BasketHistory } from "@/components/tnb/Basket";
 import { useAuth } from "@/hooks/use-auth";
 import { SignedDownloadLink } from "@/components/library/SignedDownloadLink";
 import { listMyFreeMaterials, myFreeFile } from "@/lib/api/library-delivery";
@@ -23,7 +24,8 @@ function FreeFile({ id }: { id: string }) {
     <Button size="sm" variant="outline" disabled={busy} onClick={prepare}>{busy ? "Przygotowuję…" : "Przygotuj PDF"}</Button>;
 }
 
-export function MyPurchases() {
+export function MyPurchases() { return <><BasketHistory/><LibraryCollection/></>; }
+function LibraryCollection() {
   const { user } = useAuth();
   const uid = user?.id;
   const q = useQuery({ queryKey: ["my-purchases", uid], queryFn: listMyPurchases, enabled: !!uid });
