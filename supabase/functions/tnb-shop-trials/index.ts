@@ -27,6 +27,21 @@ Deno.serve(async (req) => {
     const { data: row, error } = await db.from("tnb_shop_trials").select("revision,state").eq("id", true).single();
     if (!row || error) throw new Error();
     const state: State = row.revision === 0 ? initial() : row.state;
+    if (input?.op === "book") {
+      const order = state.orders.find((o) => o.id === input.orderId && o.is_test && o.paid);
+      const line = order?.lines.find((l) => l.id === input.itemId && l.kind === "PDF");
+      const allowed = ["6a8957cd-2933-4a66-af93-2ade1fc20927","3eaee90b-377c-45e3-9044-cfd78e134334","51df57e7-e799-4682-ab60-3bcf74d72ec0"];
+      if (!line || !allowed.includes(line.id)) return reply({}, 403);
+      const { data: file } = await db.from("library_item_content")
+        .select("file_path,file_name,watermark_status").eq("item_id", line.id).single();
+      if (file?.watermark_status !== "ready" || !file.file_path?.startsWith("files/" + line.id + "/")) {
+        return reply({}, 404);
+      }
+      const { data: signed } = await db.storage.from("library-files")
+        .createSignedUrl(file.file_path, 300, { download: file.file_name || "TnB.pdf" });
+      if (!signed?.signedUrl) return reply({}, 404);
+      return reply({ url: signed.signedUrl });
+    }
     if (input?.op === "read") return reply({ state, revision: row.revision, ready });
     const parsed = command.safeParse(input);
     if (!parsed.success) throw new Invalid("Sprawdź formularz, kwoty i format danych.");

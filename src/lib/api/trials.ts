@@ -1,3 +1,4 @@
+import { isSignedFileUrl } from "@/lib/library-files";
 import { supabase } from "@/integrations/supabase/client";
 export type Product = {
   id: string;
@@ -50,4 +51,12 @@ export async function trial(body: Record<string, unknown>): Promise<Trials> {
     throw new Error(info?.message || "Nie udało się połączyć z modułem testowym. Sprawdź sesję i odśwież panel.");
   }
   return data;
+}
+
+export async function trialBookUrl(orderId: string, itemId: string) {
+  const { data, error } = await supabase.functions.invoke<{ url: string }>("tnb-shop-trials", {
+    body: { op: "book", orderId, itemId },
+  });
+  if (error || !isSignedFileUrl(data?.url)) throw new Error("Nie udało się pobrać pliku. Odśwież zamówienia.");
+  return data.url;
 }

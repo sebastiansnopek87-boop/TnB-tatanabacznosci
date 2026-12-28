@@ -1,3 +1,4 @@
+import { LibraryTrials } from "@/components/library/LibraryTrials";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { zodValidator, fallback } from "@tanstack/zod-adapter";
 import { z } from "zod";
@@ -60,6 +61,7 @@ function Library() {
       <PageHeading eyebrow="Wiedza dla ojców" title="Biblioteka TNB" intro={DESC} />
 
       <div className="mx-auto max-w-[1200px] px-5 pt-5 pb-10 lg:px-14 lg:pt-6">
+        {!category && !q.trim() && (!access || access === "premium") && (!kind || kind === "pdf") && <LibraryTrials />}
         <AiRecommender />
         <div className="space-y-5 border border-border/60 bg-surface-deep p-5 sm:p-6">
           <label className="relative block">

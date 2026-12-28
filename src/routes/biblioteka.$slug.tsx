@@ -1,3 +1,4 @@
+import { LibraryTrials } from "@/components/library/LibraryTrials";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -69,6 +70,7 @@ function ItemPage() {
           const img = preview && it.status !== "published" ? draftCover.data?.url ?? null : coverSrc(it);
           return (
             <article className="mt-8">
+              {!preview && it.id === "6a8957cd-2933-4a66-af93-2ade1fc20927" && <LibraryTrials itemId={it.id} />}
               {preview && (
                 <p className="mb-6 border border-gold/50 bg-surface-deep px-4 py-3 text-xs uppercase tracking-[0.12em] text-gold">
                   Podgląd administratora · {it.status === "published" ? "opublikowany" : it.status === "archived" ? "archiwalny" : "wersja robocza — niewidoczna dla czytelników"}
