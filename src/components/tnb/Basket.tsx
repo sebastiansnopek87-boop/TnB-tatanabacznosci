@@ -9,12 +9,16 @@ import {
   checkout,
   configure,
   type Delivery,
+  type Goods,
   historyFor,
   type Line,
+  merchant,
   openBook,
   type Order,
   type Product,
+  type Settings,
   settings,
+  settle,
 } from "@/lib/api/basket";
 
 const gold =
@@ -25,7 +29,7 @@ const field =
   "mt-1 min-h-11 w-full min-w-0 rounded-lg border border-border bg-background px-3 text-base text-foreground";
 const box = "min-w-0 space-y-3 rounded-xl border border-border bg-card p-4";
 const money = (n: number) => (n / 100).toLocaleString("pl-PL", { style: "currency", currency: "PLN" });
-const key = "tnb-basket-v1";
+const key = "tnb-cart-live-v1";
 function read(): Line[] {
   try {
     const rows = JSON.parse(localStorage.getItem(key) || "[]");
@@ -78,13 +82,13 @@ export function AddProduct({ product: p }: { product: Product }) {
 export function ExtraProducts({ digitalOnly }: { digitalOnly: boolean }) {
   const { user } = useAuth();
   const q = useQuery({ queryKey: ["cart-catalog", user?.id], queryFn: catalog });
-  const rows = q.data?.products.filter((p) => p.sample && (!digitalOnly || !p.physical));
+  const rows = q.data?.products.filter((p) => p.physical && !digitalOnly);
   if (!rows?.length) return null;
   return (
     <section className="mb-8 space-y-4">
-      <h2 className="font-display text-2xl">Produkty do testów</h2>
+      <h2 className="font-display text-2xl">Książki i akcesoria</h2>
       <p className="text-sm text-muted-foreground">
-        Zakupy próbne bez opłat i wysyłki paczek. Użyj przykładowego adresu dostawy.
+        Wybierz dostawę w koszyku.
       </p>
       <div className="grid gap-3 sm:grid-cols-2">
         {rows.map((p) => (
@@ -181,7 +185,7 @@ function Drawer({ close, token }: { close: () => void; token: string }) {
       ref={dialog}
       onCancel={close}
       aria-label="Koszyk TnB"
-      className="fixed inset-0 m-0 ml-auto h-dvh max-h-dvh w-full max-w-[550px] overflow-y-auto overscroll-contain border-l border-gold/30 bg-background text-foreground backdrop:bg-black/70"
+      className="fixed inset-0 m-0 ml-auto h-dvh max-h-dvh w-full max-w-[1060px] overflow-y-auto overscroll-contain border-l border-gold/30 bg-background text-foreground backdrop:bg-black/70"
     >
       <div className="sticky top-0 z-10 flex items-center justify-between border-b border-border bg-background px-5 py-3">
         <h2 className="font-display text-2xl">{token ? "Twoje zamówienie" : "Twój koszyk"}</h2>
@@ -212,16 +216,19 @@ function Cart({ close }: { close: () => void }) {
     const p = current(l);
     return !p || p.price !== l.price || p.physical !== l.physical || p.stock < l.qty;
   });
+  const seller = q.data?.seller;
+  const digital = rows.some((l) => !l.physical);
   if (result) {
     return (
       <div className={box} role="status">
-        <h3 className="font-display text-xl text-gold">Próba zakończona</h3>
+        <h3 className="font-display text-xl text-gold">Zamówienie przyjęte</h3>
         <b>{result.ref} · {money(result.total)}</b>
-        <p>Nie pobraliśmy pieniędzy. Paczka nie zostanie wysłana.</p>
+        <p>W tytule przelewu wpisz {result.ref}. Po potwierdzeniu wpłaty otrzymasz e-mail.</p>
+        <p className="break-all">{result.name} · {result.account}</p>
         <p>
           {result.mailed
             ? "Wysłaliśmy potwierdzenie e-mailem. Link działa przez 7 dni."
-            : "Brak potwierdzenia wysyłki e-maila. Zapisz numer próby."}
+            : "Brak potwierdzenia wysyłki e-maila. Zapisz numer zamówienia."}
         </p>
         {auth.user && <a href="/moje-tnb#moje-materialy" className={gold}>Moje materiały</a>}
         <button className={outline} onClick={close}>Zamknij</button>
@@ -241,10 +248,10 @@ function Cart({ close }: { close: () => void }) {
   }
   return (
     <form
-      className="space-y-5"
+      className="grid items-start gap-5 lg:grid-cols-[1.2fr_1fr]"
       onSubmit={async (e) => {
         e.preventDefault();
-        if (busy || !q.data || stale || physical && !shipping) return;
+        if (busy || !q.data?.active || stale || physical && !shipping) return;
         const fd = new FormData(e.currentTarget), val = (k: string) => String(fd.get(k) || "").trim();
         lock(true);
         fail("");
@@ -256,6 +263,7 @@ function Cart({ close }: { close: () => void }) {
             buyer: val("buyer"),
             email: val("email"),
             accept: fd.has("accept"),
+            instant: fd.has("instant"),
             revision: q.data.revision,
             total,
             address: physical
@@ -266,22 +274,25 @@ function Cart({ close }: { close: () => void }) {
           if (items === rows) update([]);
           void cache.invalidateQueries({ queryKey: ["basket-history"] });
         } catch (err) {
-          fail(err instanceof Error ? err.message : "Nie udało się potwierdzić próby.");
+          fail(err instanceof Error ? err.message : "Nie udało się potwierdzić zamówienia.");
           void q.refetch();
         } finally {
           lock(false);
         }
       }}
     >
-      <p className="text-sm text-gold">
-        Tryb testowy · Bez opłaty i nadania paczki. Zamiast płatnych treści otrzymasz próbny PDF. Potwierdzenie
-        trafi na podany e-mail.
-      </p>
       <fieldset disabled={busy} className="min-w-0 space-y-4">
+        <h3 className="font-display text-xl text-gold">Wybrane produkty</h3>
         {rows.map((l) => (
           <div key={l.id} className={box}>
             <div className="flex items-center justify-between gap-2">
-              <strong className="break-words">{l.name}</strong>
+              <span className="grid size-12 shrink-0 place-items-center rounded-lg border border-gold/25 bg-gold/10 text-gold">
+                {l.physical ? <Package /> : <BookOpen />}
+              </span>
+              <strong className="min-w-0 grow break-words">
+                {l.name}
+                <small className="block font-normal text-muted-foreground">{money(l.price)} / szt.</small>
+              </strong>
               <button
                 className="grid size-10 shrink-0 place-items-center"
                 type="button"
@@ -338,6 +349,7 @@ function Cart({ close }: { close: () => void }) {
             Zaktualizuj ceny i usuń niedostępne pozycje
           </button>
         )}
+        <h3 className="border-t border-border pt-4 font-display text-xl text-gold">Dane do zamówienia</h3>
         <label className="block">
           Imię i nazwisko<input
             autoComplete="name"
@@ -346,9 +358,10 @@ function Cart({ close }: { close: () => void }) {
             required
             minLength={2}
             maxLength={100}
-            defaultValue={[auth.user?.user_metadata?.["first_name"], auth.user?.user_metadata?.["last_name"]].filter(
-              Boolean,
-            ).join(" ")}
+            defaultValue={[auth.user?.user_metadata?.["first_name"], auth.user?.user_metadata?.["last_name"]]
+              .filter(
+                Boolean,
+              ).join(" ")}
           />
         </label>
         <label className="block">
@@ -365,7 +378,7 @@ function Cart({ close }: { close: () => void }) {
         {physical && (
           <div className={box}>
             <h3 className="font-display text-xl">Dostawa w Polsce</h3>
-            <p className="text-sm text-gold">Do próby wpisz fikcyjny adres.</p>
+
             {methods.map((m) => (
               <label key={m.id} className="flex items-center gap-2 py-2">
                 <input
@@ -410,72 +423,171 @@ function Cart({ close }: { close: () => void }) {
             </label>
           </div>
         )}
-        <div className={box}>
-          <p>Produkty · {money(sum)}</p>
-          {physical && <p>Dostawa · {shipping ? money(shipping.fee) : "wybierz metodę"}</p>}
-          <p className="font-display text-2xl text-gold">Razem {money(total)}</p>
+      </fieldset>
+      <fieldset
+        disabled={busy}
+        className="min-w-0 space-y-4 rounded-2xl border border-gold/40 bg-card p-4 sm:p-6 lg:sticky lg:top-24"
+      >
+        <h3 className="font-display text-2xl">Podsumowanie</h3>
+        {rows.map((l) => (
+          <div key={l.id} className="flex justify-between gap-3 text-sm">
+            <span className="min-w-0 break-words">{l.qty} × {l.name}</span>
+            <b className="shrink-0">{money(l.price * l.qty)}</b>
+          </div>
+        ))}
+        {physical && (
+          <p className="flex justify-between gap-2 text-sm">
+            Dostawa <span>{shipping ? money(shipping.fee) : "wybierz metodę"}</span>
+          </p>
+        )}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-y border-gold/30 py-4">
+          <span>Do zapłaty</span>
+          <strong className="font-display text-3xl text-gold">{money(total)}</strong>
         </div>
-        <label className="flex items-start gap-3 text-sm">
-          <input className="mt-1" required type="checkbox" name="accept" />Zamawiam próbę bez opłat i proszę o
-          przesłanie potwierdzenia na mój e-mail.
-        </label>
+        {q.data?.active && seller
+          ? (
+            <>
+              <p className="text-sm">
+                <b>Przelew tradycyjny</b>
+                <br />Dane do przelewu otrzymasz po złożeniu zamówienia.{" "}
+                {digital && "Link do pliku wyślemy po potwierdzeniu wpłaty."}
+              </p>
+              <details className="text-sm">
+                <summary className="cursor-pointer text-gold">Sprzedawca i kontakt</summary>
+                <p className="break-words pt-2">
+                  {seller.name} · {seller.address} · {seller.email} {seller.nip && " · NIP " + seller.nip}
+                </p>
+              </details>
+              <label className="flex items-start gap-3 text-sm">
+                <input required type="checkbox" className="mt-1" name="accept" />
+                <span>
+                  Akceptuję{" "}
+                  <a className="text-gold underline" href="/regulamin" target="_blank" rel="noreferrer">
+                    regulamin
+                  </a>{" "}
+                  ({seller.terms}).
+                </span>
+              </label>
+              {digital && (
+                <label className="flex items-start gap-3 text-sm">
+                  <input type="checkbox" className="mt-1" required name="instant" />Proszę o dostarczenie treści
+                  cyfrowej zaraz po potwierdzeniu płatności, przed upływem terminu odstąpienia. Przyjmuję do
+                  wiadomości utratę prawa odstąpienia po spełnieniu świadczenia.
+                </label>
+              )}
+              <a className="block text-xs underline" href="/polityka-prywatnosci" target="_blank" rel="noreferrer">
+                Jak chronimy Twoje dane
+              </a>
+            </>
+          )
+          : (
+            <p role="status" className="text-sm text-gold">
+              {q.isLoading
+                ? "Sprawdzam dostępność…"
+                : "Sprzedaż jest obecnie zamknięta. Produkty pozostaną w koszyku."}
+            </p>
+          )}
         {error && <p role="alert" className="text-red-400">{error}</p>}
-        <button
-          disabled={busy || q.isFetching || !!q.error || stale || (physical && !shipping) ||
-            auth.status === "loading"}
-          className={gold + " w-full"}
-        >
-          {busy ? "Zapisywanie…" : "Złóż zamówienie testowe"}
-        </button>
+        {q.data?.active && (
+          <button
+            disabled={busy || q.isFetching || !!q.error || stale || (physical && !shipping) ||
+              auth.status === "loading"}
+            className={gold + " w-full"}
+          >
+            {busy ? "Zapisywanie…" : "Zamawiam z obowiązkiem zapłaty"}
+          </button>
+        )}
       </fieldset>
     </form>
   );
 }
 
-async function download(o: Order, l: Line, full: boolean) {
-  try {
-    if (full) {
-      window.location.assign(await openBook(o.id, l.id));
-      return;
+const labels: Record<string, string> = {
+  pending: "Oczekuje na przelew",
+  paid: "Opłacono",
+  cancelled: "Anulowano",
+  refunded: "Zwrócono",
+  shipped: "Nadano",
+};
+function ManageOrder({ o }: { o: Order }) {
+  const cache = useQueryClient();
+  const [busy, lock] = useState(false);
+  async function act(action: string) {
+    const bank = action === "paid"
+      ? prompt("Po sprawdzeniu wpływu " + money(o.total) + " wpisz unikalny numer operacji z banku.")
+      : "";
+    if (bank === null || busy) return;
+    if (
+      !confirm(
+        (action === "paid"
+          ? "Potwierdzasz zaksięgowanie wpłaty i wydanie materiałów?"
+          : action === "refunded"
+          ? "Potwierdzasz wykonany już zwrot w banku? Ta czynność odbierze dostęp do PDF."
+          : action === "resend"
+          ? "Wysłać nowy link i unieważnić poprzedni?"
+          : action === "cancelled"
+          ? "Anulować zamówienie?"
+          : "Potwierdzić nadanie przesyłki?") + " TNB-" + o.receipt_no,
+      )
+    ) return;
+    lock(true);
+    try {
+      const r = await settle({ id: o.id, expected: o.stage, action, total: o.total, bank });
+      if (r.mailed) toast.success("Zapisano i wysłano wiadomość.");
+      else toast.error("Zapisano. Sprawdź status poczty.");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Błąd zapisu");
+    } finally {
+      lock(false);
+      void cache.invalidateQueries({ queryKey: ["cart-settings"] });
+      void cache.invalidateQueries({ queryKey: ["basket-history"] });
     }
-    const { PDFDocument, rgb } = await import("pdf-lib");
-    const doc = await PDFDocument.create(), page = doc.addPage();
-    page.drawText("TnB   /   TEST PDF", { x: 48, y: 735, size: 26, color: rgb(.6, .4, .1) });
-    page.drawText(l.name.normalize("NFD").replace(/ł/g, "l").replace(/[^ -~]/g, "").slice(0, 55), {
-      x: 48,
-      y: 675,
-      size: 16,
-    });
-    page.drawText("TEST-" + o.id.slice(0, 8).toUpperCase() + "   /   Plik testowy. Bez pobrania oplaty.", {
-      x: 48,
-      y: 630,
-      size: 12,
-    });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([new Uint8Array(await doc.save())], { type: "application/pdf" }));
-    a.download = "TnB-test.pdf";
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  }
+  return (
+    <fieldset disabled={busy} className="flex flex-wrap gap-2">
+      {o.stage === "pending" && (
+        <>
+          <button className={gold} onClick={() => void act("paid")}>Potwierdź wpływ</button>
+          <button className={outline} onClick={() => void act("cancelled")}>Anuluj</button>
+        </>
+      )}
+      {o.stage === "paid" && o.delivery && (
+        <button className={gold} onClick={() => void act("shipped")}>Oznacz jako nadane</button>
+      )}
+      {["paid", "shipped"].includes(o.stage) && (
+        <button className={outline} onClick={() => void act("refunded")}>Zarejestruj zwrot</button>
+      )}
+      <button className={outline} onClick={() => void act("resend")}>Wyślij ponownie</button>
+    </fieldset>
+  );
+}
+async function download(o: Order, l: Line, token: string) {
+  try {
+    window.location.assign(await openBook(o.id, l.id, token));
   } catch {
-    toast.error("Nie udało się pobrać PDF.");
+    toast.error("Nie można pobrać pliku. Sprawdź aktualność linku.");
   }
 }
-function Orders({ orders, full = false, office = false }: { orders: Order[]; full?: boolean; office?: boolean }) {
+function Orders({ orders, token = "", office = false }: { orders: Order[]; token?: string; office?: boolean }) {
   return (
     <div className="space-y-3">
       {orders.map((o) => (
         <article key={o.id} className={box + " break-words text-sm"}>
-          <b className="text-gold">TEST-{o.id.slice(0, 8).toUpperCase()} · {money(o.total)}</b>
-          <p>{new Date(o.created_at).toLocaleString("pl-PL")} · Symulacja bez opłat</p>
+          <b className="text-gold">TNB-{o.receipt_no} · {money(o.total)}</b>
+          <p>{new Date(o.created_at).toLocaleString("pl-PL")} · {labels[o.stage]}</p>
+          {o.stage === "pending" && (
+            <p className="break-all">Przelew · {o.seller.name} · {o.seller.account} · Tytuł TNB-{o.receipt_no}</p>
+          )}
+          {office && o.bank_ref && <p>Operacja bankowa · {o.bank_ref}</p>}
           {o.lines.map((l) => (
             <div key={l.id} className="flex flex-wrap items-center justify-between gap-2">
               <span>{l.qty} × {l.name}</span>
-              {!office && !l.physical && (
+              {!office && !l.physical && ["paid", "shipped"].includes(o.stage) && (
                 <button
                   className={outline}
-                  onClick={() => void download(o, l, full)}
+                  onClick={() => void download(o, l, token)}
                 >
-                  {full ? "Pobierz PDF" : "Pobierz próbny PDF"}
+                  Pobierz PDF
                 </button>
               )}
             </div>
@@ -483,6 +595,7 @@ function Orders({ orders, full = false, office = false }: { orders: Order[]; ful
           {office && (
             <>
               <p>{o.buyer} · {o.email}</p>
+              <ManageOrder o={o} />
               {o.delivery && (
                 <p>
                   {o.delivery.method} · {money(o.delivery.fee)} · {o.delivery.point} {o.delivery.street},{" "}
@@ -524,7 +637,7 @@ export function BasketHistory({ token = "" }: { token?: string }) {
   }
   return (
     <div className="mb-5">
-      <Orders orders={q.data.orders} full={!!q.data.full} />
+      <Orders orders={q.data.orders} token={token} />
     </div>
   );
 }
@@ -617,28 +730,200 @@ function Editor({ initial, revision }: { initial: Delivery[]; revision: number }
     </form>
   );
 }
+
+function SalesSetup({ data }: { data: Settings }) {
+  const qc = useQueryClient();
+  const [goods, set] = useState<Goods[]>(data.goods);
+  const [busy, lock] = useState(false);
+  const [active, toggle] = useState(data.sales_open);
+  const fields = {
+    name: "Imię i nazwisko sprzedawcy",
+    address: "Adres sprzedawcy",
+    email: "E-mail do kontaktu",
+    nip: "NIP (jeśli dotyczy)",
+    account: "Rachunek do przelewów w PLN · 26 cyfr",
+    terms: "Wersja lub data regulaminu sprzedaży",
+  };
+  const change = (id: string, v: Partial<Goods>) => set(goods.map((p) => p.id === id ? { ...p, ...v } : p));
+  return (
+    <form
+      className={box}
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (busy) return;
+        const f = new FormData(e.currentTarget);
+        const seller = Object.fromEntries(Object.keys(fields).map((k) => [k, String(f.get(k) || "").trim()]));
+        if (
+          active && !data.sales_open &&
+          !confirm("Uruchomić sprzedaż przelewem na rachunek " + seller["account"] + "?")
+        ) return;
+        lock(true);
+        try {
+          await merchant({ merchant: seller, goods, revision: data.revision, active, ack: f.has("ack") });
+          await Promise.all(
+            ["cart-settings", "cart-catalog"].map((key) => qc.invalidateQueries({ queryKey: [key] })),
+          );
+          toast.success(active ? "Zapisano. Sprzedaż jest włączona." : "Zapisano. Sprzedaż pozostaje zamknięta.");
+        } catch (e) {
+          toast.error(e instanceof Error ? e.message : "Błąd zapisu");
+        } finally {
+          lock(false);
+        }
+      }}
+    >
+      <h3 className="font-display text-xl text-gold">Sprzedawca i przelewy</h3>
+      <div className="grid gap-3 md:grid-cols-2">
+        {(Object.keys(fields) as (keyof typeof fields)[]).map((k) => (
+          <label key={k}>
+            {fields[k]}
+            <input
+              className={field}
+              name={k}
+              type={k === "email" ? "email" : "text"}
+              required={active && k !== "nip"}
+              defaultValue={data.merchant?.[k] ?? ""}
+            />
+          </label>
+        ))}
+      </div>
+      <h3 className="font-display text-xl">Produkty fizyczne</h3>
+      {goods.map((p) => (
+        <div key={p.id} className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <label>
+            Nazwa i wariant<input
+              className={field}
+              required
+              value={p.name}
+              onChange={(e) => change(p.id, { name: e.target.value })}
+            />
+          </label>
+          <label>
+            Cena w zł<input
+              className={field}
+              type="number"
+              min={1}
+              step="0.01"
+              required
+              defaultValue={p.price / 100}
+              onChange={(e) => change(p.id, { price: Math.round(Number(e.target.value) * 100) })}
+            />
+          </label>
+          <label>
+            Stan magazynu<input
+              type="number"
+              min={0}
+              required
+              className={field}
+              defaultValue={p.stock}
+              onChange={(e) => change(p.id, { stock: Number(e.target.value) })}
+            />
+          </label>
+          <label className="py-3">
+            <input
+              type="checkbox"
+              checked={p.enabled}
+              onChange={(e) => change(p.id, { enabled: e.target.checked })}
+            />{" "}
+            W ofercie
+          </label>
+        </div>
+      ))}
+      <button
+        type="button"
+        className={outline}
+        onClick={() => set([...goods, { id: crypto.randomUUID(), enabled: false, price: 0, stock: 0, name: "" }])}
+      >
+        Dodaj produkt
+      </button>
+      <label className="block">
+        <input type="checkbox" checked={active} onChange={(e) => toggle(e.target.checked)} />{" "}
+        Przyjmuj zamówienia z przelewem tradycyjnym
+      </label>
+      {active && (
+        <label className="block">
+          <input type="checkbox" required name="ack" />{" "}
+          Potwierdzam poprawność rachunku, danych sprzedawcy, cen, metod dostawy i opublikowanych warunków
+          sprzedaży.
+        </label>
+      )}
+      <button className={gold} disabled={busy}>
+        {active ? "Zapisz i włącz sprzedaż" : "Zapisz przy zamkniętej sprzedaży"}
+      </button>
+    </form>
+  );
+}
 export function DeliveryAdmin() {
   const { user } = useAuth();
-  const q = useQuery({ queryKey: ["cart-settings", user?.id], queryFn: settings, retry: false, gcTime: 0 });
+  const [record, focus] = useState(() => location.hash.match(/^#sprzedaz-([0-9a-f-]{36})$/)?.[1]);
+  const q = useQuery({
+    queryKey: ["cart-settings", user?.id, record],
+    queryFn: () => settings(record),
+    retry: false,
+    gcTime: 0,
+  });
+  const data = q.data;
+  useEffect(() => {
+    if (data && location.hash.startsWith("#sprzedaz")) {
+      document.getElementById(record ? "sprzedaz-" + record : "sprzedaz")?.scrollIntoView();
+    }
+  }, [record, data]);
   return (
-    <section className={box} id="dostawy">
-      <h2 className="font-display text-2xl">Koszyk i dostawa</h2>
-      <p>
-        Opłata za całe zamówienie. Wpisz 0 dla darmowej dostawy. Wyłączenie wszystkich metod blokuje zamawianie
-        produktów fizycznych.
-      </p>
-      {q.error && <button className={outline} onClick={() => void q.refetch()}>Ponów odczyt dostaw</button>}
+    <section id="sprzedaz" className="scroll-mt-28 space-y-5">
+      <h2 className="font-display text-2xl">Sprzedaż i rozliczenia</h2>
+      {q.error && <button className={outline} onClick={() => void q.refetch()}>Ponów odczyt</button>}
       {q.isLoading && <p>Wczytuję…</p>}
-      {q.data && (
+      {data && (
         <>
-          <Editor key={q.data.revision} revision={q.data.revision} initial={q.data.methods} />
-          <details className="space-y-4">
-            <summary className="cursor-pointer text-gold">
-              Ostatnie zamówienia testowe ({q.data.orders.length})
+          <p className="text-gold">
+            {data.sales_open
+              ? "Sprzedaż aktywna · przelew tradycyjny"
+              : "Sprzedaż zamknięta · bezpłatne materiały pozostają dostępne"}
+          </p>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            {Object.entries({
+              pending: "Do zapłaty",
+              paid: "Wpływy",
+              returns: "Zwroty",
+              balance: "Wpływy po zwrotach",
+            }).map(([k, label]) => (
+              <div key={k} className={box}>
+                {label}
+                <b className="block">{money(data.totals[k as keyof Settings["totals"]])}</b>
+              </div>
+            ))}
+          </div>
+          <details
+            open={!!record}
+            className={box + " scroll-mt-28"}
+            id={record ? "sprzedaz-" + record : "ostatnie-zamowienia"}
+          >
+            <summary className="cursor-pointer font-semibold text-gold">
+              {record ? "Szczegóły zamówienia" : "Ostatnie zamówienia (" + data.orders.length + ")"}
             </summary>
             <button className={outline} onClick={() => void q.refetch()}>Odśwież</button>
-            <Orders orders={q.data.orders} office />
+            {record && (
+              <button
+                className={outline}
+                onClick={() => {
+                  window.history.replaceState(window.history.state, "", "#sprzedaz");
+                  focus(undefined);
+                }}
+              >
+                Wszystkie ostatnie
+              </button>
+            )}
+            {!data.orders.length && <p>Brak zamówień.</p>}
+            <Orders orders={data.orders} office />
           </details>
+          <SalesSetup key={"s" + data.revision} data={data} />
+          <div className={box} id="dostawy">
+            <h3 className="font-display text-xl">Dostawa w Polsce</h3>
+            <p>
+              Opłata za całe zamówienie. Wpisz 0 dla darmowej dostawy. Wyłączenie wszystkich metod blokuje
+              zamawianie produktów fizycznych.
+            </p>
+            <Editor key={data.revision} revision={data.revision} initial={data.methods} />
+          </div>
         </>
       )}
     </section>
