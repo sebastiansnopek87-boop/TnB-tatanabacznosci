@@ -3,7 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { adminGetLibraryItem, adminListLibrary, adminRemoveLibraryFile, adminSaveLibraryItem, adminSetLibraryStatus, adminCreateLibraryUpload, adminFinalizeLibraryUpload, adminRetryWatermark, adminLibraryFileUrl } from "@/lib/api/library";
+import { adminLibraryCoverUrl, adminGetLibraryItem, adminListLibrary, adminRemoveLibraryFile, adminSaveLibraryItem, adminSetLibraryStatus, adminCreateLibraryUpload, adminFinalizeLibraryUpload, adminRetryWatermark, adminLibraryFileUrl } from "@/lib/api/library";
 import { adminListLibraryRequests, adminEraseLibraryRequest } from "@/lib/api/library-delivery";
 import { FREE_DELIVERY, type FreeDelivery } from "@/lib/library";
 import { supabase } from "@/integrations/supabase/client";
@@ -18,8 +18,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 
 export const Route = createFileRoute("/_authenticated/admin/biblioteka")({ component: AdminLibrary });
 
-type Form = { id: string | null; title: string; slug: string; summary: string; category: string; kind: Kind; access: Access; status: Status; author_name: string; body: string; external_url: string; price: string; purchasable: boolean; payment_product_id: string; delivery_method: Delivery; free_delivery: FreeDelivery };
-const EMPTY: Form = { id: null, title: "", slug: "", summary: "", category: "", kind: "article", access: "members", status: "draft", author_name: "Redakcja TNB", body: "", external_url: "", price: "", purchasable: false, payment_product_id: "", delivery_method: "email_link", free_delivery: "direct" };
+type Form = {subtitle:string;sales_description:string;audience:string;reader_value:string; id: string | null; title: string; slug: string; summary: string; category: string; kind: Kind; access: Access; status: Status; author_name: string; body: string; external_url: string; price: string; purchasable: boolean; payment_product_id: string; delivery_method: Delivery; free_delivery: FreeDelivery };
+const EMPTY: Form = {subtitle:"",sales_description:"",audience:"",reader_value:"", id: null, title: "", slug: "", summary: "", category: "", kind: "article", access: "members", status: "draft", author_name: "Redakcja TNB", body: "", external_url: "", price: "", purchasable: false, payment_product_id: "", delivery_method: "email_link", free_delivery: "direct" };
 
 function AdminLibrary() {
   const listFn = adminListLibrary;
@@ -37,7 +37,7 @@ function AdminLibrary() {
   const list = useQuery({ queryKey: ["admin-library", q, status, category, access], queryFn: () => listFn({ data: { q, status, category, access } }), select: (items) => items.filter(r=>!["test-zakupu-etap-21","test-e24-1-premium","tnb-test-15-minut-razem","tnb-test-po-trudnej-rozmowie"].includes(r.slug)) });
   const setSt = useMutation({
     mutationFn: (v: { id: string; status: Status }) => statusFn({ data: v }),
-    onSuccess: (_r, v) => { toast.success(`Status: ${STATUS[v.status]}`); qc.invalidateQueries({ queryKey: ["admin-library"] }); qc.invalidateQueries({ queryKey: ["library"] }); },
+    onSuccess: (_r, v) => { toast.success(`Status: ${STATUS[v.status]}`); qc.invalidateQueries({ queryKey: ["admin-library"] }); ["library","library-item","cart-settings","cart-catalog","library-preview-cover"].forEach(key=>qc.invalidateQueries({queryKey:[key]})); },
     onError: (e) => toast.error(errMsg(e)),
   });
   const catName = (s: string) => cats.data?.find((c) => c.slug === s)?.name ?? s;
@@ -56,7 +56,7 @@ function AdminLibrary() {
       {tabs}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-display text-3xl font-semibold uppercase">Biblioteka</h1>
-        <Button onClick={() => setEditing("new")}>+ Nowy materiał</Button>
+        <a className="text-sm text-gold underline" href="/admin/platnosci#magazyn">Produkty fizyczne i magazyn</a><Button onClick={() => setEditing("new")}>+ Nowy materiał</Button>
       </div>
       <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Input placeholder="Szukaj po tytule, opisie, adresie…" value={input} onChange={(e) => setInput(e.target.value)} maxLength={100} />
@@ -76,7 +76,7 @@ function AdminLibrary() {
 
       <div className="mt-6 space-y-3">
         {list.isLoading ? <p className="text-sm text-muted-foreground">Ładowanie…</p>
-          : list.error ? <p className="text-sm text-destructive">{errMsg(list.error)}</p>
+          : list.error ? <p className="text-sm text-destructive">{errMsg(list.error)} <button className="underline" onClick={()=>list.refetch()}>Spróbuj ponownie</button></p>
           : !list.data?.length ? <p className="border border-border/60 p-6 text-sm text-muted-foreground">Brak materiałów{q || status !== "all" || category || access ? " dla wybranych filtrów" : ". Dodaj pierwszy materiał"}.</p>
           : list.data.map((r) => (
             <div key={r.id} className="flex flex-col gap-3 border border-border/60 p-4 sm:flex-row sm:items-center sm:justify-between">
@@ -116,22 +116,28 @@ function Editor({ id, cats, onClose, onSaved }: { id: string | null; cats: { slu
   const [err, setErr] = useState<string | null>(null);
   const [uploading, setUploading] = useState<"cover" | "file" | null>(null);
   const cur = useQuery({ queryKey: ["admin-library-item", id], queryFn: () => getFn({ data: { id: id! } }), enabled: !!id });
+  const cover=useQuery({queryKey:["library-preview-cover",id,cur.data?.item.cover_url],queryFn:()=>adminLibraryCoverUrl({data:{id}}),enabled:!!id&&!!cur.data?.item.cover_url,staleTime:60000});
 
   useEffect(() => {
     if (dirty) return;
     if (!cur.data) return;
     const { item: i, content: c } = cur.data;
-    setF({ id: i.id, title: i.title, slug: i.slug, summary: i.summary, category: i.category, kind: i.kind as Kind, access: i.access as Access, status: i.status as Status, author_name: i.author_name, body: c.body ?? "", external_url: c.external_url ?? "", price: i.price_amount != null ? String(i.price_amount / 100).replace(".", ",") : "", purchasable: !!i.purchasable, payment_product_id: i.payment_product_id ?? "", delivery_method: (i.delivery_method ?? "email_link") as Delivery, free_delivery: (i.free_delivery ?? "direct") as FreeDelivery });
+    setF({ id: i.id,subtitle:i.subtitle??"",sales_description:i.sales_description??"",audience:i.audience??"",reader_value:i.reader_value??"", title: i.title, slug: i.slug, summary: i.summary, category: i.category, kind: i.kind as Kind, access: i.access as Access, status: i.status as Status, author_name: i.author_name, body: c.body ?? "", external_url: c.external_url ?? "", price: i.price_amount != null ? String(i.price_amount / 100).replace(".", ",") : "", purchasable: !!i.purchasable, payment_product_id: i.payment_product_id ?? "", delivery_method: (i.delivery_method ?? "email_link") as Delivery, free_delivery: (i.free_delivery ?? "direct") as FreeDelivery });
     setSlugTouched(true);
   }, [cur.data]);
 
   const set = <K extends keyof Form>(k: K, v: Form[K]) => { setDirty(true); setF((p) => ({ ...p, [k]: v, ...(k === "title" && !slugTouched ? { slug: slugify(String(v)) } : {}) })); };
 
   const save = useMutation({
-    mutationFn: (status: Status) => saveFn({ data: { ...f, status } }),
+    mutationFn: async (status: Status) => {
+      if(f.title.trim().length<2||!f.category||!f.author_name.trim())throw new Error("Wpisz tytuł, wybierz kategorię i podaj autora.");
+      if(!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(f.slug))throw new Error("Sprawdź adres materiału. Użyj małych liter bez polskich znaków, cyfr i łączników.");
+      if(f.access==="premium"&&f.purchasable&&(!/^\d{1,6}([.,]\d{1,2})?$/.test(f.price)||Number(f.price.replace(",","."))<1||Number(f.price.replace(",","."))>100000))throw new Error("Wpisz cenę od 1 do 100 000 zł.");
+      return saveFn({ data: { ...f, status } });
+    },
     onSuccess: (r, st) => { setDirty(false);
       setErr(null); toast.success(st === "published" ? "Materiał opublikowany." : st === "draft" ? "Szkic zapisany." : "Zapisano.");
-      qc.invalidateQueries({ queryKey: ["admin-library"] }); qc.invalidateQueries({ queryKey: ["library"] });
+      qc.invalidateQueries({ queryKey: ["admin-library"] }); ["library","library-item","cart-settings","cart-catalog","library-preview-cover"].forEach(key=>qc.invalidateQueries({queryKey:[key]}));
       qc.invalidateQueries({ queryKey: ["admin-library-item", r.id] });
       setF((p) => ({ ...p, status: st, id: r.id })); onSaved(r.id);
     },
@@ -151,19 +157,19 @@ function Editor({ id, cats, onClose, onSaved }: { id: string | null; cats: { slu
       const r = await adminFinalizeLibraryUpload({ data: { id: f.id, target, path: prepared.path, name: file.name, type: file.type, premarked } });
       if (r.watermark?.status === "failed") toast.error(`Błąd przetwarzania: ${r.watermark.error}`);
       else toast.success(target === "cover" ? "Okładka zapisana." : r.watermark ? "PDF oznaczony znakiem wodnym TNB." : "Plik zapisany.");
-      qc.invalidateQueries({ queryKey: ["admin-library-item", f.id] }); qc.invalidateQueries({ queryKey: ["admin-library"] });
+      ["admin-library-item","library","library-item","cart-catalog","library-preview-cover"].forEach(key=>qc.invalidateQueries({queryKey:[key]})); qc.invalidateQueries({ queryKey: ["admin-library"] });
     } catch (e) { toast.error(errMsg(e)); } finally { setUploading(null); }
   }
   async function remove(target: "cover" | "file") {
     if (!f.id) return;
-    try { await rmFn({ data: { id: f.id, target } }); toast.success("Usunięto."); qc.invalidateQueries({ queryKey: ["admin-library-item", f.id] }); }
+    try { await rmFn({ data: { id: f.id, target } }); toast.success("Usunięto."); ["admin-library-item","library","library-item","cart-catalog","library-preview-cover"].forEach(key=>qc.invalidateQueries({queryKey:[key]})); }
     catch (e) { toast.error(errMsg(e)); }
   }
 
   async function retry() {
     if (!f.id) return; setUploading("file");
     try { const r = await retryFn({ data: { id: f.id } }); if (r.status === "ready") toast.success("PDF oznaczony znakiem wodnym TNB."); else toast.error(`Błąd przetwarzania: ${r.error}`); }
-    catch (e) { toast.error(errMsg(e)); } finally { setUploading(null); qc.invalidateQueries({ queryKey: ["admin-library-item", f.id] }); }
+    catch (e) { toast.error(errMsg(e)); } finally { setUploading(null); ["admin-library-item","library","library-item","cart-catalog","library-preview-cover"].forEach(key=>qc.invalidateQueries({queryKey:[key]})); }
   }
   async function openUrl(which: "final" | "original", download: boolean) {
     if (!f.id) return;
@@ -193,6 +199,10 @@ function Editor({ id, cats, onClose, onSaved }: { id: string | null; cats: { slu
         <div><Label htmlFor="ls">Adres (slug)</Label><Input id="ls" value={f.slug} onChange={(e) => { setSlugTouched(true); set("slug", e.target.value.toLowerCase()); }} maxLength={120} />
           <p className="mt-1 text-xs text-muted-foreground">/biblioteka/{f.slug || "…"}</p></div>
         <div><Label htmlFor="lsum">Krótki opis (widoczny dla wszystkich)</Label><Textarea id="lsum" rows={3} value={f.summary} onChange={(e) => set("summary", e.target.value)} maxLength={600} /></div>
+        <div><Label htmlFor="subtitle">Podtytuł</Label><Textarea id="subtitle" rows={1} value={f.subtitle} maxLength={200} onChange={e=>set("subtitle",e.target.value)} /></div>
+        <div><Label htmlFor="sales_description">Pełny opis produktu</Label><Textarea id="sales_description" rows={6} value={f.sales_description} maxLength={6000} onChange={e=>set("sales_description",e.target.value)} /></div>
+        <div><Label htmlFor="audience">Dla kogo jest ten materiał?</Label><Textarea id="audience" rows={2} value={f.audience} maxLength={1500} onChange={e=>set("audience",e.target.value)} /></div>
+        <div><Label htmlFor="reader_value">Co zyska czytelnik?</Label><Textarea id="reader_value" rows={2} value={f.reader_value} maxLength={1500} onChange={e=>set("reader_value",e.target.value)} /></div>
         <div className="grid gap-4 sm:grid-cols-3">
           <div><Label>Kategoria</Label>
             <Select value={f.category} onValueChange={(v) => set("category", v)}><SelectTrigger><SelectValue placeholder="Wybierz" /></SelectTrigger>
@@ -229,10 +239,12 @@ function Editor({ id, cats, onClose, onSaved }: { id: string | null; cats: { slu
         )}
 
         <div className="space-y-4 border border-border/60 p-4">
-          {!f.id ? <p className="text-sm text-muted-foreground">Okładkę i plik dodasz po pierwszym zapisaniu materiału.</p> : (<>
+          {!f.id ? <p className="text-sm text-muted-foreground">Uzupełnij tytuł i kategorię. Po zapisaniu szkicu dodasz okładkę i plik. <Button disabled={save.isPending||!!uploading} onClick={()=>save.mutate("draft")}>Zapisz szkic i dodaj pliki</Button></p> : (<>
             <div>
               <Label>Okładka (JPG, PNG, WEBP, maks. 5 MB)</Label>
               <p className="text-xs text-muted-foreground">{cur.data?.item.cover_url ? "Okładka dodana." : "Brak okładki."}</p>
+              {cover.data?.url && <img className="my-3 max-h-64 max-w-full object-contain" src={cover.data.url} alt={f.title} />}
+              {cover.isError && <button onClick={()=>cover.refetch()}>Ponów pobieranie okładki</button>}
               <div className="mt-2 flex flex-wrap gap-2">
                 <Input type="file" accept="image/jpeg,image/png,image/webp" disabled={!!uploading} onChange={(e) => upload("cover", e.target.files?.[0])} className="max-w-xs" />
                 {cur.data?.item.cover_url && <Button size="sm" variant="outline" onClick={() => remove("cover")}>Usuń okładkę</Button>}
@@ -270,12 +282,12 @@ function Editor({ id, cats, onClose, onSaved }: { id: string | null; cats: { slu
 
         {err && <p className="text-sm text-destructive">{err}</p>}
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" disabled={save.isPending} onClick={() => save.mutate(f.status === "published" ? "published" : f.status === "archived" ? "archived" : "draft")}>
+          <Button variant="outline" disabled={save.isPending||!!uploading} onClick={() => save.mutate(f.status === "published" ? "published" : f.status === "archived" ? "archived" : "draft")}>
             {f.status === "published" ? "Zapisz zmiany" : f.status === "archived" ? "Zapisz (archiwalny)" : "Zapisz szkic"}
           </Button>
-          {f.status !== "published" && <Button disabled={save.isPending} onClick={() => save.mutate("published")}>Zapisz i opublikuj</Button>}
-          {f.status === "published" && <Button variant="outline" disabled={save.isPending} onClick={() => save.mutate("draft")}>Cofnij do szkicu</Button>}
-          {f.id && f.status !== "archived" && <Button variant="outline" disabled={save.isPending} onClick={() => save.mutate("archived")}>Archiwizuj</Button>}
+          {f.status !== "published" && <Button disabled={save.isPending||!!uploading} onClick={() => save.mutate("published")}>Zapisz i opublikuj</Button>}
+          {f.status === "published" && <Button variant="outline" disabled={save.isPending||!!uploading} onClick={() => save.mutate("draft")}>Cofnij do szkicu</Button>}
+          {f.id && f.status !== "archived" && <Button variant="outline" disabled={save.isPending||!!uploading} onClick={() => save.mutate("archived")}>Archiwizuj</Button>}
         </div>
       </div>
       {dirty && <p className="sticky bottom-0 border-t border-gold/40 bg-background py-2 text-sm text-gold" role="status">Niezapisane zmiany formularza</p>}

@@ -86,7 +86,7 @@ function ItemPage() {
               <p className="mt-3 text-sm text-muted-foreground">{it.author_name} · {fmtDay(it.published_at)} · Format: {KINDS[it.kind]}</p>
               {img && (it.kind === "pdf"
                 ? <img src={img} alt={`Okładka: ${it.title}`} className="mx-auto mt-8 w-full max-w-sm border border-border/60 object-contain" />
-                : <img src={img} alt="" className="mt-8 aspect-[16/9] w-full border border-border/60 object-cover" />)}
+                : <img src={img} alt="" className="mt-8 max-h-[65vh] w-full border border-border/60 object-contain" />)}
               {it.summary && <p className="mt-8 break-words text-[1.05rem] leading-[1.8] text-foreground/85">{it.summary}</p>}
               {([["O książce", it.sales_description], ["Dla kogo", it.audience], ["Co możesz z niej wynieść", it.reader_value]] as const).filter(([, t]) => t?.trim()).map(([h, t]) => (
                 <section key={h} className="mt-8">
