@@ -106,7 +106,6 @@ const groups = [
   {name:"Treści i publikacje",icon:FileText,links:[
     task("artykuly","Artykuły","blog wpisy artykuł"),
     task("podcast","Głos TnB","podcast odcinki nagrania muzyka youtube audio wideo"),
-    task("biblioteka","Biblioteka i materiały premium","materiał"),
     task("multimedia","Multimedia","pliki zdjęcia grafiki"),
     task("asystent-ai","Asystent redakcyjny AI","agent"),
     task("standardy","Standardy redakcyjne","reportaż")]},
@@ -115,7 +114,7 @@ const groups = [
   {name:"Społeczność",icon:MessagesSquare,links:[task("spolecznosc","Wpisy i moderacja","komentarze zgłoszenia"),task("zgloszenia-glos","Zgłoszenia Głosu TnB")]},
   {name:"Spotkania i wydarzenia",icon:CalendarDays,links:[task("spotkania","Webinary i spotkania na żywo","piknik festyn warsztaty kalendarz wydarzenie"),task("rozmowy","Rozmowy 1:1","rezerwacje dostępność terminy"),task("rozmowy","Wspólny link Zoom","pokój","zoom")]},
   {name:"Komunikacja",icon:Mail,links:[task("wiadomosci","Wiadomości kontaktowe"),{...newsletter,hash:"",words:"premiera subskrybenci"},task("szablony","Szablony wiadomości","email"),task("zdarzenia","Zdarzenia i reguły","automatyzacja"),task("powiadomienia","Historia wysyłek","powiadomienia")]},
-  {name:"Sprzedaż i finanse",icon:CreditCard,links:[task("platnosci","Sprzedaż i rozliczenia","koszyk dokumenty faktury paragony"),task("platnosci","Zamówienia i wysyłka","pakowanie nadanie paczka","ostatnie-zamowienia"),task("platnosci","Sprzedawca i magazyn","produkty biblioteka sklep nip regon rachunek","magazyn"),task("platnosci","Operatorzy i BLIK","payu przelewy24 telefon","operatorzy"),task("platnosci","Dostawy","kurier paczka","dostawy"),task("zamowienia","Archiwum Biblioteki")]},
+  {name:"Sprzedaż i finanse",icon:CreditCard,links:[task("platnosci","Sprzedaż i rozliczenia","koszyk dokumenty faktury paragony"),task("platnosci","Zamówienia i wysyłka","pakowanie nadanie paczka","ostatnie-zamowienia"),task("platnosci","Produkty i magazyn","dodaj produkt biblioteka sklep ebook książka plik materiał","magazyn"),task("platnosci","Dane sprzedawcy","nip regon rachunek","sprzedawca"),task("platnosci","Operatorzy i BLIK","payu przelewy24 telefon","operatorzy"),task("platnosci","Dostawy","kurier paczka","dostawy"),task("zamowienia","Archiwum Biblioteki")]},
   {name:"Statystyki i raporty",icon:ChartColumn,links:[task("","Wskaźniki platformy","liczby","statystyki"),task("","Ostatnia aktywność","","aktywnosc")]},
   {name:"Ustawienia systemowe",icon:Settings,links:[task("ustawienia","Ustawienia platformy"),task("ustawienia-email","Poczta SMTP","email"),task("bezpieczenstwo","Bezpieczeństwo"),task("dziennik","Dziennik zdarzeń","historia zmian")]}
 ];
