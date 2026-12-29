@@ -232,6 +232,10 @@ const cartInput = z.discriminatedUnion("op", [
   z.object({op:z.literal("inventory"),goods:z.array(stockInput).max(200),placement:z.record(z.string().uuid(),placement),revision:z.number().int()}),
  z.object({op:z.literal("gateway"),g:processor,revision:z.number().int(),credentials:keys.nullable()}),
  z.object({op:z.literal("ledger"),month:z.string().regex(/^20\d\d-(0[1-9]|1[012])$/)}),
+ z.object({op:z.literal("opinions"),episode:z.string().uuid()}),
+ z.object({op:z.literal("opinionAdmin"),state:z.enum(["pending","published","hidden"])}),
+ z.object({op:z.literal("opinionSet"),id:z.string().uuid(),state:z.enum(["published","hidden","delete"])}),
+ z.object({op:z.literal("opinionAdd"),episode:z.string().uuid(),signature:z.string().trim().min(2).max(50),body:z.string().trim().min(2).max(1500),stars:z.number().int().min(1).max(5).nullable(),name:z.string().trim().max(120),email:z.string().trim().toLowerCase().max(254),createAccount:z.boolean(),website:z.literal("")}),
  z.object({op:z.literal("taxSetup"),enabled:z.boolean(),revision:z.number().int(),basis:z.string().trim().max(200),rates:z.record(z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/),z.enum(["23","8","5","0","zw",""]))}),
  z.object({op:z.literal("invoice"),id:z.string().uuid(),buyer:z.string().trim().min(3).max(120),address:z.string().trim().min(8).max(180),sale:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),rates:z.array(z.enum(["23","8","5","0","zw"])).min(1).max(31),basis:z.string().trim().max(200),consumer:z.literal(true)}),
  z.object({op:z.literal("document"),id:z.string().uuid(),type:z.enum(["Faktura","Paragon","Korekta"]),number:z.string().trim().min(1).max(90)}),
@@ -244,7 +248,7 @@ const cartInput = z.discriminatedUnion("op", [
   z.object({ op: z.literal("configure"), revision: z.number().int(), methods: z.array(shipOption).max(30) }),
   z.object({ op: z.literal("mine") }),
   z.object({ op: z.literal("receipt"), token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }),
-  z.object({ op: z.literal("checkout"),billing:z.object({kind:z.enum(["consumer","company","receipt"]),name:z.string().trim().max(120),address:z.string().trim().max(180),nip:z.string().transform(cleanNumber)}).nullable().optional(),payment:z.enum(["bank","blik","p24","payu","free"]).default("bank"), instant:z.boolean(), request: z.string().uuid(), buyer: z.string().trim().min(2).max(100),
+  z.object({ op: z.literal("checkout"),createAccount:z.boolean().default(false),billing:z.object({kind:z.enum(["consumer","company","receipt"]),name:z.string().trim().max(120),address:z.string().trim().max(180),nip:z.string().transform(cleanNumber)}).nullable().optional(),payment:z.enum(["bank","blik","p24","payu","free"]).default("bank"), instant:z.boolean(), request: z.string().uuid(), buyer: z.string().trim().min(2).max(100),
     email: z.string().trim().toLowerCase().email().max(254), accept: z.literal(true),
     lines: z.array(z.object({id:z.string().min(1).max(80), qty:z.number().int().min(1).max(20), price:z.number().int().nonnegative()})).min(1).max(30),
     revision: z.number().int(), total: z.number().int().nonnegative(),
@@ -260,11 +264,46 @@ async function cart(s:Db, req:Request, raw:unknown) {
     let q = s.from("tnb_cart_orders").select(fields).eq("is_test",false).order("created_at",{ascending:false});
     if (cmd.op === "mine") {
       if (!u) throw new HttpError(401,"Zaloguj się.");
+      if(u.email_confirmed_at&&u.email)await s.from("tnb_cart_orders").update({user_id:u.id}).eq("account_requested",true).eq("is_test",false).is("user_id",null).eq("email",u.email.toLowerCase());
       q=q.eq("user_id",u.id);
     } else q=q.eq("token_hash",await hashFreeMaterialToken(cmd.token)).gt("token_until",new Date().toISOString());
     const {data,error}=await q.limit(100);
     if(error) throw new HttpError(503,"Błąd odczytu zamówień.");
     return {orders:data};
+  }
+  if(cmd.op==="opinions"||cmd.op==="opinionAdd"){
+   const {data:episode}=await s.from("podcast_episodes").select("id,published_at").eq("id",cmd.episode).eq("status","published").is("deleted_at",null).maybeSingle();
+   if(!episode||episode.published_at&&Date.parse(episode.published_at)>Date.now())throw new HttpError(404,"Odcinek niedostępny.");
+   const opinions=s.from("tnb_episode_opinions");
+   if(cmd.op==="opinions"){
+    const {data,error}=await opinions.select("id,signature,body,stars,created_at").eq("episode_id",cmd.episode).eq("state","published").order("created_at",{ascending:false}).limit(100);
+    if(error)throw new HttpError(503,"Nie udało się odczytać opinii.");
+    return {items:data};
+   }
+   if(!u&&(!EMAIL.test(cmd.email)||!/^\p{L}[\p{L}.’'-]*(?:\s+\p{L}[\p{L}.’'-]*)+$/u.test(cmd.name)))throw new HttpError(400,"Podaj imię i nazwisko oraz poprawny e-mail.");
+   if(/@|https?:|\d{7}/i.test(cmd.signature))throw new HttpError(400,"W podpisie użyj imienia lub pseudonimu.");
+   const ip=await hashIp(req.headers.get("cf-connecting-ip")||req.headers.get("x-forwarded-for")?.split(",")[0]||"guest");
+   const recent=()=>s.from("tnb_episode_opinions").select("id",{count:"exact",head:true}).gte("created_at",new Date(Date.now()-3600000).toISOString());
+   for(const check of [recent().eq("ip_hash",ip),u?recent().eq("user_id",u.id):recent().eq("guest_email",cmd.email)]){
+    const r=await check;
+    if(r.error||(r.count??0)>=5)throw new HttpError(429,"Nie można teraz przesłać kolejnej opinii. Spróbuj za godzinę.");
+   }
+   const {error}=await opinions.insert({episode_id:cmd.episode,user_id:u?.id??null,guest_name:u?null:cmd.name,guest_email:u?null:cmd.email,ip_hash:ip,signature:cmd.signature,stars:cmd.stars,body:cmd.body,account_requested:!u&&cmd.createAccount});
+   if(error)throw new HttpError(503,"Nie zapisano opinii. Spróbuj ponownie.");
+   if(!u&&cmd.createAccount)await invite(s,cmd.email).catch(()=>console.error("Opinion invite failed"));
+   return {ok:true};
+  }
+  if(cmd.op==="opinionAdmin"||cmd.op==="opinionSet"){
+   if(!u||!(await roleCheck(s,u.id,"admin")).data)throw new HttpError(403,"Brak uprawnień do moderacji.");
+   const t=s.from("tnb_episode_opinions");
+   if(cmd.op==="opinionAdmin"){
+    const {data,error}=await t.select("id,signature,body,stars,created_at,podcast_episodes(title)").eq("state",cmd.state).order("created_at",{ascending:false}).limit(200);
+    if(error)throw new HttpError(503,"Nie odczytano opinii.");
+    return {items:data};
+   }
+   const {error}=await (cmd.state==="delete"?t.delete():t.update({state:cmd.state})).eq("id",cmd.id).select("id").single();
+   if(error)throw new HttpError(409,"Nie zapisano zmiany. Odśwież listę.");
+   return {ok:true};
   }
   const admin = u && (await roleCheck(s,u.id,"admin")).data && (await roleCheck(s,u.id,"superadmin")).data;
   if(cmd.op==="productImage"||cmd.op==="inventory"){
@@ -498,7 +537,7 @@ async function cart(s:Db, req:Request, raw:unknown) {
     if(r.error || (r.count??0)>=10) throw new HttpError(429,"Limit prób. Spróbuj później.");
   }
   const token=createFreeMaterialToken();
-  const {data:o,error:err}=await s.from("tnb_cart_orders").insert({request_id:cmd.request,user_id:u?.id??null,
+  const {data:o,error:err}=await s.from("tnb_cart_orders").insert({request_id:cmd.request,account_requested:!u&&cmd.createAccount,user_id:u?.id??null,
     email:cmd.email,buyer:cmd.buyer,delivery,total,lines,ip_hash:ip,token_hash:await hashFreeMaterialToken(token),
     token_until:new Date(Date.now()+604800000).toISOString(),payment:cmd.payment,gateway_key:online?cfg.gateways[online]:null,is_test:false,stage:"pending",seller:cfg.merchant,config_version:cfg.revision,
     billing,rules:{billing:cfg.billing_config,terms:cfg.merchant.terms,accepted:true,instant:cmd.instant,at:new Date().toISOString()}}).select(officeFields).single();
@@ -513,7 +552,8 @@ async function cart(s:Db, req:Request, raw:unknown) {
      if(!error)redirect=start.redirectUrl;
    }
   }
-  return {...await sendOrder(s,sale,token,"first"),redirect,payment:cmd.payment};
+  const [result]=await Promise.all([sendOrder(s,sale,token,"first"),!u&&cmd.createAccount?invite(s,cmd.email).catch(()=>console.error("Checkout invitation failed")):null]);
+  return {...result,accountRequested:!u&&cmd.createAccount,redirect,payment:cmd.payment};
 }
 
 async function invite(s:Db, email:string) {
