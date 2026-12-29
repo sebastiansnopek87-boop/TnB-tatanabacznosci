@@ -14,79 +14,6 @@ import { resolveLibraryFilePath } from "../_shared/library-file-access.ts";
 import { createRefundAccessDecision } from "./refund-access-policy.ts";
 import { roleCheck } from "../_shared/role-check.ts";
 
-// Generowanie PDF faktury przez pdf-lib (lazy import, bo pdf-lib jest ciężki)
-type InvoicePdfInput = {
-  invoiceNumber: string;
-  orderNumber: string;
-  issueDate: string;
-  seller: { name: string; address: string; nip: string; email: string };
-  buyer: { name: string; email: string; nip: string; kind: string; address: unknown };
-  lines: Array<{ name: string; qty: number; price: number; rate: string; net: number; vat: number; gross: number }>;
-  totalGross: number;
-  totalNet: number;
-  totalVat: number;
-};
-
-async function generateInvoicePdf(input: InvoicePdfInput): Promise<string> {
-  const { PDFDocument, StandardFonts, rgb } = await import("npm:pdf-lib@1.17.1");
-  const doc = await PDFDocument.create();
-  const font = await doc.embedFont(StandardFonts.Helvetica);
-  const fontBold = await doc.embedFont(StandardFonts.HelveticaBold);
-  const page = doc.addPage([595, 842]); // A4
-  const dark = rgb(0.1, 0.1, 0.15);
-  // StandardFonts.Helvetica używa WinAnsiEncoding — zastąp polskie znaki diakrytyczne ASCII,
-  // aby uniknąć błędu kodowania przy drawText.
-  const PL: Record<string, string> = { "ą":"a","ć":"c","ę":"e","ł":"l","ń":"n","ó":"o","ś":"s","ź":"z","ż":"z","Ą":"A","Ć":"C","Ę":"E","Ł":"L","Ń":"N","Ó":"O","Ś":"S","Ź":"Z","Ż":"Z" };
-  const A = (s: string) => s.replace(/[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]/g, (c) => PL[c] ?? c);
-  const draw = (text: string, x: number, yy: number, size: number, f: typeof font, color = dark) => {
-    page.drawText(A(String(text)), { x, y: yy, size, font: f, color });
-  };
-  let y = 800;
-  // Nagłówki
-  draw("FAKTURA", 50, y, 24, fontBold); y -= 30;
-  draw("Nr: " + input.invoiceNumber, 50, y, 12, fontBold); y -= 20;
-  const d = new Date(input.issueDate);
-  draw("Data wystawienia: " + d.toLocaleDateString("pl-PL"), 50, y, 10, font); y -= 16;
-  draw("Zamowienie: " + input.orderNumber, 50, y, 10, font); y -= 30;
-  // Sprzedawca
-  draw("Sprzedawca:", 50, y, 11, fontBold); y -= 16;
-  draw(input.seller.name, 50, y, 10, font); y -= 14;
-  if (input.seller.address) { draw(input.seller.address, 50, y, 10, font); y -= 14; }
-  if (input.seller.nip) { draw("NIP: " + input.seller.nip, 50, y, 10, font); y -= 14; }
-  if (input.seller.email) { draw(input.seller.email, 50, y, 10, font); y -= 14; }
-  y -= 16;
-  // Nabywca
-  draw("Nabywca:", 300, y, 11, fontBold); y -= 16;
-  draw(input.buyer.name || input.buyer.email, 300, y, 10, font); y -= 14;
-  if (input.buyer.nip) { draw("NIP: " + input.buyer.nip, 300, y, 10, font); y -= 14; }
-  draw(input.buyer.email, 300, y, 10, font); y -= 30;
-  // Tabela pozycji — nagłówki
-  draw("Nazwa", 50, y, 9, fontBold);
-  draw("Ilosc", 320, y, 9, fontBold);
-  draw("Cena", 370, y, 9, fontBold);
-  draw("VAT", 430, y, 9, fontBold);
-  draw("Brutto", 480, y, 9, fontBold);
-  y -= 14;
-  // Pozycje
-  for (const line of input.lines) {
-    if (y < 100) break;
-    draw(String(line.name).slice(0, 40), 50, y, 9, font);
-    draw(String(line.qty), 320, y, 9, font);
-    draw((line.price / 100).toLocaleString("pl-PL", { minimumFractionDigits: 2 }) + " zl", 370, y, 9, font);
-    draw(line.rate + "%", 430, y, 9, font);
-    draw((line.gross / 100).toLocaleString("pl-PL", { minimumFractionDigits: 2 }) + " zl", 480, y, 9, font);
-    y -= 14;
-  }
-  y -= 20;
-  // Podsumowanie
-  draw("Razem netto: " + (input.totalNet / 100).toLocaleString("pl-PL", { minimumFractionDigits: 2 }) + " zl", 350, y, 10, font); y -= 16;
-  draw("Razem VAT: " + (input.totalVat / 100).toLocaleString("pl-PL", { minimumFractionDigits: 2 }) + " zl", 350, y, 10, font); y -= 16;
-  draw("Razem brutto: " + (input.totalGross / 100).toLocaleString("pl-PL", { minimumFractionDigits: 2 }) + " zl", 350, y, 11, fontBold); y -= 40;
-  draw("Dokument wygenerowany automatycznie przez platforme Tata Na Bacznosci.", 50, y, 8, font);
-  const bytes = await doc.save();
-  return btoa(String.fromCharCode(...bytes));
-}
-
 const CORS = new Headers({
   ...sdkCorsHeaders,
   "Access-Control-Allow-Origin": "*",
@@ -392,279 +319,6 @@ async function requireCron(db: Db, req: Request) {
   if (!matched) throw new HttpError(401, "Unauthorized");
 }
 
-// Generowanie faktury PDF po opłaceniu zamówienia.
-// Tworzy rekord w library_invoices z numerem INV-YYYY/NNNN i wysyła powiadomienie order_invoice.
-async function processOrderInvoice(db: Db, orderId: string): Promise<DispatchResult> {
-  try {
-    // Sprawdź czy faktura już istnieje
-    const { data: existingInvoice } = await db.from("library_invoices")
-      .select("id, invoice_number").eq("order_id", orderId).maybeSingle();
-    if (existingInvoice) {
-      // Faktura już wystawiona — wyślij tylko powiadomienie
-      return await dispatchInvoiceNotification(db, orderId, existingInvoice.invoice_number);
-    }
-
-    const { data: order } = await db.from("library_orders")
-      .select("id, order_number, buyer_email, buyer_name, buyer_nip, billing_kind, billing_name, billing_address, amount, currency, paid_at, shipping_address, delivery_fee, library_items(title)")
-      .eq("id", orderId).maybeSingle();
-    if (!order) return { status: "skipped", reason: "order_not_found" };
-    if (!order.paid_at) return { status: "skipped", reason: "order_not_paid" };
-
-    // Pobierz pozycje zamówienia
-    const { data: lines } = await db.from("library_order_lines")
-      .select("title, qty, unit_price, vat_rate").eq("order_id", orderId);
-    const orderLines = lines ?? [];
-    if (orderLines.length === 0) {
-      // Fallback na stare zamówienia bez pozycji
-      const item = order.library_items as unknown as { title: string } | null;
-      orderLines.push({ title: item?.title ?? "Material", qty: 1, unit_price: order.amount, vat_rate: "23" });
-    }
-
-    // Pobierz dane sprzedawcy z platform_settings
-    const { data: settings } = await db.from("platform_settings").select("platform_name, company_legal_name, company_address_street, company_address_postal, company_address_city, company_nip, contact_email").limit(1).maybeSingle();
-    const seller = {
-      name: settings?.company_legal_name ?? settings?.platform_name ?? "Tata Na Baczno\u015bci",
-      address: [settings?.company_address_street, settings?.company_address_postal, settings?.company_address_city].filter(Boolean).join(", "),
-      nip: settings?.company_nip ?? "",
-      email: settings?.contact_email ?? "",
-    };
-    const buyer = {
-      name: order.billing_name ?? order.buyer_name ?? "",
-      email: order.buyer_email,
-      nip: order.buyer_nip ?? "",
-      kind: order.billing_kind ?? "consumer",
-      address: order.billing_address ?? (typeof order.shipping_address === "object" && order.shipping_address
-        ? [order.shipping_address.street, order.shipping_address.code, order.shipping_address.city].filter(Boolean).join(", ")
-        : null),
-    };
-
-    // Oblicz kwoty VAT
-    const vatRate = 23;
-    const linesWithVat = orderLines.map((l) => {
-      const gross = l.unit_price * l.qty;
-      const net = Math.round(gross / (1 + vatRate / 100));
-      const vat = gross - net;
-      return { name: l.title, qty: l.qty, price: l.unit_price, rate: String(vatRate), net, vat, gross };
-    });
-    // Dodaj koszt dostawy jako pozycję jeśli > 0
-    if (order.delivery_fee && order.delivery_fee > 0) {
-      const dGross = order.delivery_fee;
-      const dNet = Math.round(dGross / (1 + vatRate / 100));
-      const dVat = dGross - dNet;
-      linesWithVat.push({ name: "Dostawa", qty: 1, price: order.delivery_fee, rate: String(vatRate), net: dNet, vat: dVat, gross: dGross });
-    }
-    const totalGross = linesWithVat.reduce((s, l) => s + l.gross, 0);
-    const totalNet = linesWithVat.reduce((s, l) => s + l.net, 0);
-    const totalVat = linesWithVat.reduce((s, l) => s + l.vat, 0);
-
-    // Pobierz numer faktury
-    const { data: numResult, error: numError } = await db.rpc("next_invoice_number");
-    if (numError || !numResult) return { status: "failed", reason: "invoice_number_failed" };
-    const invoiceNumber = String(numResult);
-
-    // Generuj PDF przez pdf-lib (dynamiczny import)
-    const pdfBase64 = await generateInvoicePdf({
-      invoiceNumber, orderNumber: order.order_number, issueDate: order.paid_at,
-      seller, buyer, lines: linesWithVat, totalGross, totalNet, totalVat,
-    });
-
-    // Zapisz fakturę w bazie
-    const { error: invError } = await db.from("library_invoices").insert({
-      order_id: orderId, invoice_number: invoiceNumber,
-      seller: seller, buyer: buyer, lines: linesWithVat,
-      total_gross: totalGross, total_net: totalNet, total_vat: totalVat,
-      pdf_base64: pdfBase64,
-    });
-    if (invError) {
-      console.error("invoice insert failed", invError.message);
-      return { status: "failed", reason: "invoice_insert_failed" };
-    }
-    await logOrderEvent(db, orderId, "invoice_issued", "Wystawiono fakturę " + invoiceNumber + ".");
-    return await dispatchInvoiceNotification(db, orderId, invoiceNumber);
-  } catch (error) {
-    console.error("processOrderInvoice failed", error instanceof Error ? error.message : error);
-    return { status: "failed", reason: "internal_error" };
-  }
-}
-
-// Wysyła powiadomienie order_invoice z linkiem do faktury
-async function dispatchInvoiceNotification(db: Db, orderId: string, invoiceNumber: string): Promise<DispatchResult> {
-  try {
-    const { data: order } = await db.from("library_orders")
-      .select("id, order_number, buyer_email, buyer_name, amount, access_token, is_test, environment")
-      .eq("id", orderId).maybeSingle();
-    if (!order) return { status: "skipped", reason: "order_not_found" };
-    const { settings, platform } = await notificationContext(db);
-    const smtp = smtpConfig();
-    const mode = settings?.delivery_mode === "live" && smtp.configured && !order.is_test && order.environment !== "sandbox" ? "live" : "test";
-    if (!(await notificationEnabled(db, "order_invoice", settings))) return { status: "skipped", reason: "notification_disabled" };
-    const recipient = order.buyer_email;
-    if (typeof recipient !== "string" || !/^[^\s@<>"]+@[^\s@<>]+\.[a-z]{2,}$/i.test(recipient)) return { status: "skipped", reason: "recipient_not_configured" };
-    const template = await loadTemplate(db, "order_invoice");
-    if (!template) return { status: "failed", reason: "template_not_found" };
-    const origin = siteOrigin();
-    const vars: Vars = {
-      imie: (order.buyer_name ?? "").trim().split(/\s+/)[0] || "Kliencie",
-      email: order.buyer_email,
-      numer_zamowienia: order.order_number,
-      kwota: (order.amount / 100).toLocaleString("pl-PL", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " zł",
-      numer_faktury: invoiceNumber,
-      link_do_faktury: origin + "/zakup/" + order.access_token + "?faktura=1",
-      nazwa_platformy: platform,
-    };
-    const rendered = render(template, vars, template.required);
-    if (!rendered.ok) return { status: "failed", reason: "missing_variables" };
-    const idempotencyKey = "order_invoice-" + orderId;
-    const { data: inserted, error } = await db.from("email_notification_log").insert({
-      kind: "order_invoice", related_id: order.id, template_key: "order_invoice",
-      idempotency_key: idempotencyKey, mode, recipient, payload: stripSensitive(vars), retryable: !rendered.usesSensitive, status: "sending",
-    }).select("id").single();
-    if (error) {
-      if (error.code === "23505") return { status: "duplicate" };
-      return { status: "failed", reason: "log_insert_failed" };
-    }
-    if (mode === "test") {
-      const safe = render(template, maskSensitive(vars), template.required);
-      await db.from("email_notification_log").update({
-        status: "simulated", mode: "test", attempts: 1, reason: null, updated_at: new Date().toISOString(),
-        rendered_subject: safe.ok ? safe.subject : null, rendered_html: safe.ok ? safe.html : null, rendered_text: safe.ok ? safe.text : null,
-      }).eq("id", inserted.id);
-      return { status: "simulated", id: inserted.id };
-    }
-    try {
-      const from = `${settings?.sender_name ?? "Tata Na Baczności"} <${smtpSender()}>`;
-      const sent = await sendSmtpMail({ to: recipient, from, replyTo: settings?.reply_to ?? null, subject: rendered.subject, html: rendered.html, text: rendered.text });
-      await db.from("email_notification_log").update({ status: "sent", mode: "live", attempts: 1, reason: null, provider_message_id: sent.messageId, updated_at: new Date().toISOString() }).eq("id", inserted.id);
-      return { status: "sent", id: inserted.id };
-    } catch (error) {
-      const reason = error instanceof Error ? error.message.slice(0, 300) : "smtp_delivery_failed";
-      await db.from("email_notification_log").update({ status: "failed", mode: "live", attempts: 1, reason, updated_at: new Date().toISOString() }).eq("id", inserted.id);
-      return { status: "failed", id: inserted.id, reason: "smtp_delivery_failed" };
-    }
-  } catch (error) {
-    console.error("dispatchInvoiceNotification failed", error instanceof Error ? error.message : error);
-    return { status: "failed", reason: "internal_error" };
-  }
-}
-
-// Automatyczna wysyłka InPost dla zamówień fizycznych
-async function processOrderShipped(db: Db, orderId: string): Promise<DispatchResult> {
-  try {
-    const { data: order } = await db.from("library_orders")
-      .select("id, order_number, buyer_email, buyer_name, buyer_phone, shipping_address, paid_at, is_test, environment")
-      .eq("id", orderId).maybeSingle();
-    if (!order) return { status: "skipped", reason: "order_not_found" };
-    if (!order.paid_at) return { status: "skipped", reason: "order_not_paid" };
-    if (!order.shipping_address) return { status: "skipped", reason: "no_shipping_address" };
-
-    // Pobierz pozycje fizyczne
-    const { data: physicalLines } = await db.from("library_order_lines")
-      .select("id, title").eq("order_id", orderId).eq("kind", "physical");
-    if (!physicalLines || physicalLines.length === 0) {
-      return { status: "skipped", reason: "no_physical_items" };
-    }
-
-    // Pobierz konfigurację InPost z Vault
-    const { data: cartSettings } = await db.from("tnb_cart_settings").select("inpost").limit(1).maybeSingle();
-    const inpostConfig = cartSettings?.inpost as { key?: string; organization?: string } | null;
-    if (!inpostConfig?.key) return { status: "skipped", reason: "inpost_not_configured" };
-
-    const { data: vaultSecret } = await db.rpc("tnb_inpost_get", { p_k: inpostConfig.key });
-    if (!vaultSecret) return { status: "skipped", reason: "inpost_vault_lookup_failed" };
-    const config = { token: vaultSecret.token, organization: vaultSecret.organization };
-
-    const addr = order.shipping_address as { street?: string; city?: string; code?: string; phone?: string; point?: string; pickup?: boolean } | null;
-    if (addr?.pickup) return { status: "skipped", reason: "pickup_order" };
-
-    const nameParts = (order.buyer_name ?? "").trim().split(/\s+/);
-    const { createShipment } = await import("../_shared/shipping-inpost.ts");
-    const shipResult = await createShipment(config, {
-      orderId: order.id, orderNumber: order.order_number, email: order.buyer_email,
-      phone: addr?.phone ?? order.buyer_phone ?? "", firstName: nameParts[0] ?? "", lastName: nameParts.slice(1).join(" ") || "Klient",
-      street: addr?.street ?? "", city: addr?.city ?? "", code: (addr?.code ?? "").replace(/-/g, ""), point: addr?.point ?? null,
-      pickup: addr?.pickup ?? false,
-    });
-
-    if (!shipResult.ok) {
-      await logOrderEvent(db, orderId, "shipping_failed", "InPost: " + shipResult.reason);
-      return { status: "failed", reason: shipResult.reason };
-    }
-
-    // Zapisz numer śledzenia w pozycjach fizycznych — to jest etap utworzenia zlecenia wysyłki
-    await db.from("library_order_lines").update({
-      shipping_tracking_no: shipResult.trackingNumber, shipping_carrier: "InPost",
-    }).eq("order_id", orderId).eq("kind", "physical");
-
-    await logOrderEvent(db, orderId, "shipment_created", "InPost utworzyl przesylke " + shipResult.trackingNumber + ". Oczekiwanie na nadanie.");
-
-    // Powiadomienie order_shipped jest wysyłane dopiero po utworzeniu przesyłki i zapisaniu numeru śledzenia.
-    // Utworzenie przesyłki w ShipX = paczka jest w systemie InPost, gotowa do nadania.
-    return await dispatchShippedNotification(db, orderId, shipResult.trackingNumber, shipResult.trackingUrl);
-  } catch (error) {
-    console.error("processOrderShipped failed", error instanceof Error ? error.message : error);
-    return { status: "failed", reason: "internal_error" };
-  }
-}
-
-// Wysyła powiadomienie order_shipped z numerem paczki i linkiem do śledzenia
-async function dispatchShippedNotification(db: Db, orderId: string, trackingNumber: string, trackingUrl: string): Promise<DispatchResult> {
-  try {
-    const { data: order } = await db.from("library_orders")
-      .select("id, order_number, buyer_email, buyer_name, access_token, is_test, environment")
-      .eq("id", orderId).maybeSingle();
-    if (!order) return { status: "skipped", reason: "order_not_found" };
-    const { settings, platform } = await notificationContext(db);
-    const smtp = smtpConfig();
-    const mode = settings?.delivery_mode === "live" && smtp.configured && !order.is_test && order.environment !== "sandbox" ? "live" : "test";
-    if (!(await notificationEnabled(db, "order_shipped", settings))) return { status: "skipped", reason: "notification_disabled" };
-    const recipient = order.buyer_email;
-    if (typeof recipient !== "string" || !/^[^\s@<>"]+@[^\s@<>]+\.[a-z]{2,}$/i.test(recipient)) return { status: "skipped", reason: "recipient_not_configured" };
-    const template = await loadTemplate(db, "order_shipped");
-    if (!template) return { status: "failed", reason: "template_not_found" };
-    const vars: Vars = {
-      imie: (order.buyer_name ?? "").trim().split(/\s+/)[0] || "Kliencie",
-      email: order.buyer_email,
-      numer_zamowienia: order.order_number,
-      numer_paczki: trackingNumber,
-      link_sledzenia: trackingUrl,
-      przewoznik: "InPost",
-      nazwa_platformy: platform,
-    };
-    const rendered = render(template, vars, template.required);
-    if (!rendered.ok) return { status: "failed", reason: "missing_variables" };
-    const idempotencyKey = "order_shipped-" + orderId;
-    const { data: inserted, error } = await db.from("email_notification_log").insert({
-      kind: "order_shipped", related_id: order.id, template_key: "order_shipped",
-      idempotency_key: idempotencyKey, mode, recipient, payload: stripSensitive(vars), retryable: !rendered.usesSensitive, status: "sending",
-    }).select("id").single();
-    if (error) {
-      if (error.code === "23505") return { status: "duplicate" };
-      return { status: "failed", reason: "log_insert_failed" };
-    }
-    if (mode === "test") {
-      const safe = render(template, maskSensitive(vars), template.required);
-      await db.from("email_notification_log").update({
-        status: "simulated", mode: "test", attempts: 1, reason: null, updated_at: new Date().toISOString(),
-        rendered_subject: safe.ok ? safe.subject : null, rendered_html: safe.ok ? safe.html : null, rendered_text: safe.ok ? safe.text : null,
-      }).eq("id", inserted.id);
-      return { status: "simulated", id: inserted.id };
-    }
-    try {
-      const from = `${settings?.sender_name ?? "Tata Na Baczności"} <${smtpSender()}>`;
-      const sent = await sendSmtpMail({ to: recipient, from, replyTo: settings?.reply_to ?? null, subject: rendered.subject, html: rendered.html, text: rendered.text });
-      await db.from("email_notification_log").update({ status: "sent", mode: "live", attempts: 1, reason: null, provider_message_id: sent.messageId, updated_at: new Date().toISOString() }).eq("id", inserted.id);
-      return { status: "sent", id: inserted.id };
-    } catch (error) {
-      const reason = error instanceof Error ? error.message.slice(0, 300) : "smtp_delivery_failed";
-      await db.from("email_notification_log").update({ status: "failed", mode: "live", attempts: 1, reason, updated_at: new Date().toISOString() }).eq("id", inserted.id);
-      return { status: "failed", id: inserted.id, reason: "smtp_delivery_failed" };
-    }
-  } catch (error) {
-    console.error("dispatchShippedNotification failed", error instanceof Error ? error.message : error);
-    return { status: "failed", reason: "internal_error" };
-  }
-}
-
 async function processDeliveryOutbox(db: Db) {
   const worker = "tnb-orders-" + crypto.randomUUID();
   const { data: jobs, error } = await db.rpc("claim_library_delivery_outbox", { p_worker: worker, p_limit: 3 });
@@ -716,36 +370,6 @@ async function processDeliveryOutbox(db: Db) {
         else if (existing.status === "simulated") counts.simulated++;
         else counts.skipped++;
       } else counts.needsReview++;
-      continue;
-    }
-    // order_invoice: generuj fakturę i wyślij powiadomienie z linkiem do PDF
-    if (event === "order_invoice") {
-      const invoiceResult = await processOrderInvoice(db, String(job.order_id));
-      const invDecision = getOutboxFinishDecision(invoiceResult.status, invoiceResult.reason);
-      const invTerminal = invDecision.status === "sent" || invDecision.status === "simulated" || invDecision.status === "skipped";
-      await db.rpc("finish_library_delivery_outbox", {
-        p_id: job.id, p_status: invDecision.status, p_error: invTerminal ? null : invoiceResult.reason,
-        p_safe_to_retry: invDecision.safeToRetry,
-      });
-      if (invoiceResult.status === "sent") counts.sent++;
-      else if (invoiceResult.status === "simulated") counts.simulated++;
-      else if (invoiceResult.status === "skipped") counts.skipped++;
-      else counts.needsReview++;
-      continue;
-    }
-    // order_shipped: automatyczna wysyłka InPost, jeśli skonfigurowana
-    if (event === "order_shipped") {
-      const shipResult = await processOrderShipped(db, String(job.order_id));
-      const shipDecision = getOutboxFinishDecision(shipResult.status, shipResult.reason);
-      const shipTerminal = shipDecision.status === "sent" || shipDecision.status === "simulated" || shipDecision.status === "skipped";
-      await db.rpc("finish_library_delivery_outbox", {
-        p_id: job.id, p_status: shipDecision.status, p_error: shipTerminal ? null : shipResult.reason,
-        p_safe_to_retry: shipDecision.safeToRetry,
-      });
-      if (shipResult.status === "sent") counts.sent++;
-      else if (shipResult.status === "simulated") counts.simulated++;
-      else if (shipResult.status === "skipped") counts.skipped++;
-      else counts.needsReview++;
       continue;
     }
     const result = await dispatchOrderNotification(db, String(job.order_id), event);
@@ -935,12 +559,7 @@ const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("processDeliveryOutbox") }),
   z.object({ action: z.literal("getCheckoutOptions") }),
   z.object({ action: z.literal("createLibraryOrder"), data: z.object({
-    slug: z.string().regex(/^[a-z0-9-]{1,120}$/).optional(),
-    lines: z.array(z.object({
-      slug: z.string().regex(/^[a-z0-9-]{1,120}$/).optional(),
-      id: z.string().uuid().optional(),
-      qty: z.number().int().min(1).default(1),
-    })).optional(),
+    slug: z.string().regex(/^[a-z0-9-]{1,120}$/),
     name: z.string().trim().min(3, "Podaj imię i nazwisko.").max(120),
     email: z.string().trim().toLowerCase().email("Podaj poprawny adres e-mail.").max(254),
     phone: z.string().trim().max(20).regex(/^$|^\+?[0-9 ()-]{7,20}$/, "Podaj poprawny numer telefonu.").default(""),
@@ -948,22 +567,8 @@ const actionSchema = z.discriminatedUnion("action", [
     consent: z.literal(true, { errorMap: () => ({ message: "Zaakceptuj wymagane zgody." }) }),
     idempotencyKey: z.string().uuid().optional(),
     createAccount: z.boolean().default(false),
-    shippingAddress: z.object({
-      street: z.string().trim().min(3, "Podaj ulicę i numer.").max(200),
-      city: z.string().trim().min(2, "Podaj miejscowość.").max(100),
-      code: z.string().trim().regex(/^\d{2}-?\d{3}$/, "Podaj kod pocztowy w formacie 00-000."),
-      phone: z.string().trim().min(9, "Podaj telefon odbiorcy.").max(20),
-      point: z.string().trim().max(50).optional(),
-    }).optional(),
-    billingKind: z.enum(["consumer", "company", "receipt"]).default("consumer"),
-    buyerNip: z.string().trim().max(20).optional(),
-    billingName: z.string().trim().max(180).optional(),
-    billingAddress: z.string().trim().max(300).optional(),
-    deliveryMethodId: z.string().trim().max(50).optional(),
-    deliveryFee: z.number().int().min(0).default(0),
   }) }),
   z.object({ action: z.literal("getPurchasedMaterial"), data: z.object({ token: z.string().uuid(), file: z.boolean().default(false) }) }),
-  z.object({ action: z.literal("getInvoice"), data: z.object({ token: z.string().uuid() }) }),
   z.object({ action: z.literal("recoverAccess"), data: z.object({
     email: z.string().trim().toLowerCase().email().max(254),
     number: z.string().trim().toUpperCase().regex(/^TNB-\d{4}-\d{1,10}$/, "Podaj numer zamówienia, np. TNB-2026-12."),
@@ -1001,131 +606,30 @@ async function getCheckoutOptions(db: Db) {
 
 async function createLibraryOrder(db: Db, req: Request, data: z.infer<typeof actionSchema> & { action: "createLibraryOrder" }) {
   const input = data.data;
+  // Keep the endpoint backward-compatible during the SPA/Edge rollout. New SPA clients persist the key; legacy clients receive a one-request key.
   const idempotencyKey = input.idempotencyKey ?? crypto.randomUUID();
+  const { data: item, error: itemError } = await db.from("library_items")
+    .select("id, title, access, status, purchasable, price_amount, currency").eq("slug", input.slug).maybeSingle();
+  if (itemError || !item || item.status !== "published" || item.access !== "premium" || !item.purchasable || !item.price_amount || item.price_amount < 100) {
+    return { error: "Ten materiał nie jest obecnie dostępny do zakupu." };
+  }
   const user = await getUser(db, req);
   const createAccount = !user && input.createAccount;
   const online = input.method !== "bank_transfer";
-  if (!online) return { error: "P\u0142atno\u015b\u0107 przelewem bankowym jest obecnie niedost\u0119pna." };
-  // Wstępne sprawdzenie czy to może być zamówienie bezpłatne (sprawdzane ponownie po obliczeniu total)
-  // Pobierz pozycje wcześniej, aby ustalić czy zamówienie jest bezpłatne przed sprawdzaniem operatora
-  const isMulti = !!input.lines && input.lines.length > 0;
-  const slugList = isMulti ? input.lines!.filter((l) => l.slug).map((l) => l.slug!) : input.slug ? [input.slug] : [];
-  const idList = isMulti ? input.lines!.filter((l) => l.id && !l.slug).map((l) => l.id!) : [];
-  if (isMulti && slugList.length === 0 && idList.length === 0) return { error: "Nieprawid\u0142owe pozycje zam\u00f3wienia." };
-  if (!isMulti && !input.slug) return { error: "Nieprawid\u0142owe pozycje zam\u00f3wienia." };
-
-  // Tryb wielopozycyjny (lines) lub pojedynczy (slug)
-  // Pobierz pozycje z library_items (po slug)
-  let libItems: Array<Record<string, unknown>> = [];
-  if (slugList.length > 0) {
-    const { data: items, error: itemsError } = await db.from("library_items")
-      .select("id, title, slug, access, status, purchasable, price_amount, currency, delivery_method")
-      .in("slug", slugList);
-    if (itemsError || !items || items.length !== slugList.length) {
-      return { error: "Co najmniej jedna pozycja nie jest dost\u0119pna do zakupu." };
-    }
-    libItems = items as unknown as Array<Record<string, unknown>>;
-    for (const it of libItems) {
-      const isPremium = it.access === "premium" && it.purchasable && it.price_amount && (it.price_amount as number) >= 100;
-      const isFree = (it.access === "public" || it.access === "members") && (!it.price_amount || (it.price_amount as number) === 0);
-      if (it.status !== "published" || (!isPremium && !isFree)) {
-        return { error: "Co najmniej jedna pozycja nie jest dost\u0119pna do zakupu." };
-      }
-    }
-  }
-
-  // Pobierz pozycje z tnb_cart_settings.goods (po id) — produkty fizyczne sklepu
-  let cartItems: Array<Record<string, unknown>> = [];
-  if (idList.length > 0) {
-    const { data: cartSettings, error: goodsError } = await db.from("tnb_cart_settings")
-      .select("goods").limit(1).maybeSingle();
-    if (goodsError || !cartSettings?.goods) {
-      return { error: "Co najmniej jedna pozycja nie jest dost\u0119pna do zakupu." };
-    }
-    const allGoods = cartSettings.goods as Array<Record<string, unknown>>;
-    cartItems = allGoods.filter((g) => idList.includes(g.id as string));
-    if (cartItems.length !== idList.length) {
-      return { error: "Co najmniej jedna pozycja nie jest dost\u0119pna do zakupu." };
-    }
-    for (const g of cartItems) {
-      if (!g.enabled || (g.stock as number) < 1) {
-        return { error: "Co najmniej jedna pozycja nie jest dost\u0119pna do zakupu." };
-      }
-    }
-  }
-
-  // Buduj ujednolicon\u0105 list\u0119 pozycji
-  const linesData: Array<{ item_id: string | null; title: string; kind: string; qty: number; unit_price: number; vat_rate: string }> = [];
-  if (isMulti) {
-    for (const l of input.lines!) {
-      if (l.slug) {
-        const it = libItems.find((i) => i.slug === l.slug);
-        if (!it) return { error: "Co najmniej jedna pozycja nie jest dost\u0119pna do zakupu." };
-        linesData.push({
-          item_id: it.id as string,
-          title: it.title as string,
-          kind: (it.delivery_method === "account_access" || it.delivery_method === "email_link" || it.delivery_method === "email_attachment") ? "digital" : "physical",
-          qty: l.qty,
-          unit_price: it.price_amount as number,
-          vat_rate: "23",
-        });
-      } else if (l.id) {
-        const g = cartItems.find((i) => i.id === l.id);
-        if (!g) return { error: "Co najmniej jedna pozycja nie jest dost\u0119pna do zakupu." };
-        linesData.push({
-          item_id: null,
-          title: g.name as string,
-          kind: "physical",
-          qty: l.qty,
-          unit_price: g.price as number,
-          vat_rate: "23",
-        });
-      }
-    }
-  } else {
-    const it = libItems[0];
-    linesData.push({
-      item_id: it.id as string,
-      title: it.title as string,
-      kind: (it.delivery_method === "account_access" || it.delivery_method === "email_link" || it.delivery_method === "email_attachment") ? "digital" : "physical",
-      qty: 1,
-      unit_price: it.price_amount as number,
-      vat_rate: "23",
-    });
-  }
-
-  const itemsTotal = linesData.reduce((sum, l) => sum + l.unit_price * l.qty, 0);
-  const deliveryFee = input.deliveryFee || 0;
-  const totalAmount = itemsTotal + deliveryFee;
-  const isFreeOrder = totalAmount === 0;
-  if (!isFreeOrder && totalAmount < 100) return { error: "Kwota zam\u00f3wienia jest zbyt niska." };
-
-  // Dla zamówień płatnych sprawdź operatora i flagę operacji
-  let provider = null as Awaited<ReturnType<typeof providerRow>>;
-  if (!isFreeOrder) {
-    if (!PAYMENT_OPERATIONS_ENABLED) return { error: "P\u0142atno\u015bci online zostan\u0105 uruchomione po wdro\u017ceniu aplikacji na produkcji i skonfigurowaniu operatora." };
-    provider = await providerRow(db, input.method as ProviderId);
-    if (!provider?.enabled || !configStatus(provider).configured) return { error: "Ta metoda p\u0142atno\u015bci jest obecnie niedost\u0119pna." };
-  }
-
+  if (!online) return { error: "Płatność przelewem bankowym jest obecnie niedostępna." };
+  if (!PAYMENT_OPERATIONS_ENABLED) return { error: "Płatności online zostaną uruchomione po wdrożeniu aplikacji na produkcję i skonfigurowaniu operatora." };
+  const provider = await providerRow(db, input.method as ProviderId);
+  if (!provider?.enabled || !configStatus(provider).configured) return { error: "Ta metoda płatności jest obecnie niedostępna." };
   const fingerprint = await checkoutFingerprint({
-    itemId: linesData[0].item_id, method: input.method as ProviderId, email: input.email, name: input.name,
-    phone: input.phone || "", amount: totalAmount, currency: "PLN", userId: user?.id ?? null, createAccount,
-    lines: linesData.map((l) => ({ title: l.title, kind: l.kind, qty: l.qty, unitPrice: l.unit_price })),
+    itemId: item.id, method: input.method as ProviderId, email: input.email, name: input.name,
+    phone: input.phone || "", amount: item.price_amount, currency: item.currency || "PLN", userId: user?.id ?? null, createAccount,
   });
   const { data: order, error } = await db.from("library_orders").insert({
-    item_id: linesData[0].item_id, user_id: user?.id ?? null, buyer_email: input.email, buyer_name: input.name, buyer_phone: input.phone || null,
-    amount: totalAmount, currency: "PLN", status: "pending", provider: input.method, payment_method: isFreeOrder ? "free" : "online",
-    environment: isFreeOrder ? "production" : provider!.environment, is_test: isFreeOrder ? false : provider!.environment === "sandbox", consent_text: CONSENT, checkout_idempotency_key: idempotencyKey,
+    item_id: item.id, user_id: user?.id ?? null, buyer_email: input.email, buyer_name: input.name, buyer_phone: input.phone || null,
+    amount: item.price_amount, currency: item.currency || "PLN", status: "pending", provider: input.method, payment_method: "online",
+    environment: provider.environment, is_test: provider.environment === "sandbox", consent_text: CONSENT, checkout_idempotency_key: idempotencyKey,
     checkout_create_account: createAccount,
     checkout_request_fingerprint: fingerprint, checkout_state: "creating",
-    shipping_address: input.shippingAddress ?? null,
-    billing_kind: input.billingKind,
-    buyer_nip: input.buyerNip || null,
-    billing_name: input.billingName || null,
-    billing_address: input.billingAddress || null,
-    delivery_method_id: input.deliveryMethodId || null,
-    delivery_fee: deliveryFee,
   }).select("id, access_token, order_number").single();
   if (error?.code === "23505") {
     const { data: existing } = await db.from("library_orders")
@@ -1146,33 +650,14 @@ async function createLibraryOrder(db: Db, req: Request, data: z.infer<typeof act
     console.error("order insert failed", error?.message);
     return { error: "Nie udało się złożyć zamówienia. Spróbuj ponownie." };
   }
-  const linesRows = linesData.map((l) => ({ order_id: order.id, item_id: l.item_id, title: l.title, kind: l.kind, qty: l.qty, unit_price: l.unit_price, vat_rate: l.vat_rate }));
-  const { error: linesError } = await db.from("library_order_lines").insert(linesRows);
-  if (linesError) console.error("order lines insert failed", linesError.message);
-  await logOrderEvent(db, order.id, "created", "Zamowienie zlozone " + (user ? "na koncie" : "bez konta") + ", metoda: " + (isFreeOrder ? "free" : PROVIDER_LABEL[input.method] + (provider!.environment === "sandbox" ? " (test)" : "")) + ", pozycji: " + linesRows.length + ".");
-
-  // Kolejkuj order_created (klient) i order_admin_new (admin) równolegle przy checkoutcie — przed płatnością
-  await db.from("library_delivery_outbox").insert([
-    { order_id: order.id, event_key: "order_created" },
-    { order_id: order.id, event_key: "order_admin_new" },
-  ]).then(() => {}).catch((e) => console.error("checkout outbox enqueue failed", e instanceof Error ? e.message : e));
-
-  // Zamówienie bezpłatne — omiń operatora, oznacz jako paid, trigger kolejkuje dostawę
-  if (isFreeOrder) {
-    await db.from("library_orders").update({
-      status: "paid", paid_at: new Date().toISOString(), checkout_state: "ready", payment_method: "free",
-    }).eq("id", order.id).eq("checkout_state", "creating");
-    await logOrderEvent(db, order.id, "paid", "Zamowienie bezplatne op\u0142acone automatycznie.");
-    return { token: order.access_token, redirectUrl: "" };
-  }
-
+  await logOrderEvent(db, order.id, "created", "Zamówienie złożone " + (user ? "na koncie" : "bez konta") + ", metoda: " + PROVIDER_LABEL[input.method] + (provider.environment === "sandbox" ? " (test)" : "") + ".");
   const baseUrl = (Deno.env.get("SUPABASE_URL") || "").replace(/\/+$/, "");
   const origin = siteOrigin();
   const customerIp = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
     req.headers.get("x-real-ip") || "";
-  const result = await ADAPTERS[input.method as ProviderId].create(provider!, {
-    orderId: order.id, orderNumber: order.order_number, amount: totalAmount, currency: "PLN",
-    email: input.email, name: input.name, description: isMulti ? order.order_number + " — " + linesRows.length + " pozycji" : order.order_number + " — " + linesData[0].title,
+  const result = await ADAPTERS[input.method as ProviderId].create(provider, {
+    orderId: order.id, orderNumber: order.order_number, amount: item.price_amount, currency: item.currency || "PLN",
+    email: input.email, name: input.name, description: order.order_number + " — " + item.title,
     returnUrl: origin + "/zakup/" + order.access_token + "?powrot=1",
     notifyUrl: baseUrl + "/functions/v1/tnb-payments?provider=" + input.method,
     customerIp,
@@ -1210,45 +695,24 @@ async function createLibraryOrder(db: Db, req: Request, data: z.infer<typeof act
 
 async function getPurchasedMaterial(db: Db, data: { token: string; file: boolean }) {
   const { data: order } = await db.from("library_orders")
-    .select("id, item_id, status, paid_at, access_revoked_at, access_expires_at, order_number, amount, buyer_email, payment_method, provider, library_items(title, slug)")
+    .select("item_id, status, paid_at, access_revoked_at, access_expires_at, order_number, amount, buyer_email, payment_method, provider, library_items(title, slug)")
     .eq("access_token", data.token).maybeSingle();
-  if (!order) return { error: "Link jest nieprawid\u0142owy." };
+  if (!order) return { error: "Link jest nieprawidłowy." };
   if (!hasAccess(order)) {
     const item = order.library_items as unknown as { title: string; slug: string } | null;
     return { order: { status: order.status, number: order.order_number, amount: order.amount, email: order.buyer_email, title: item?.title ?? "", slug: item?.slug ?? "", method: order.payment_method, provider: PROVIDER_LABEL[order.provider ?? ""] ?? null } };
   }
-  if (order.access_expires_at && new Date(order.access_expires_at) < new Date()) return { error: "Link wygas\u0142. Popro\u015b o nowy na stronie materia\u0142u." };
-
-  const { data: orderLines } = await db.from("library_order_lines")
-    .select("item_id, title, kind").eq("order_id", order.id).eq("kind", "digital");
-  const digitalLines = orderLines ?? [];
-
-  if (digitalLines.length > 1) {
-    return { item: null, body: "", hasFile: false, fileName: null, externalUrl: null, expiresAt: order.access_expires_at,
-      lines: digitalLines.map((l) => ({ title: l.title, itemId: l.item_id })) };
-  }
-
-  const itemId = digitalLines[0]?.item_id ?? order.item_id;
-  const { data: item } = await db.from("library_items").select("title, slug, summary, kind").eq("id", itemId).maybeSingle();
-  const { data: content } = await db.from("library_item_content").select("body, file_path, original_path, file_name, external_url").eq("item_id", itemId).maybeSingle();
+  if (order.access_expires_at && new Date(order.access_expires_at) < new Date()) return { error: "Link wygasł. Poproś o nowy na stronie materiału." };
+  const { data: item } = await db.from("library_items").select("title, slug, summary, kind").eq("id", order.item_id).maybeSingle();
+  const { data: content } = await db.from("library_item_content").select("body, file_path, original_path, file_name, external_url").eq("item_id", order.item_id).maybeSingle();
   if (data.file) {
     const publicFilePath = resolveLibraryFilePath(content, "public");
-    if (!publicFilePath) return { error: "Ten materia\u0142 nie ma pliku." };
+    if (!publicFilePath) return { error: "Ten materiał nie ma pliku." };
     const { data: signed } = await db.storage.from("library-files").createSignedUrl(publicFilePath, 300);
-    if (!signed) return { error: "Nie uda\u0142o si\u0119 przygotowa\u0107 pliku." };
+    if (!signed) return { error: "Nie udało się przygotować pliku." };
     return { url: signed.signedUrl };
   }
   return { item, body: content?.body ?? "", hasFile: !!content?.file_path, fileName: content?.file_name ?? null, externalUrl: content?.external_url ?? null, expiresAt: order.access_expires_at };
-}
-
-async function getInvoice(db: Db, data: { token: string }) {
-  const { data: order } = await db.from("library_orders").select("id").eq("access_token", data.token).maybeSingle();
-  if (!order) return { error: "Link jest nieprawid\u0142owy." };
-  const { data: invoice } = await db.from("library_invoices")
-    .select("invoice_number, pdf_base64, total_gross, total_net, total_vat, issue_date, seller, buyer, lines")
-    .eq("order_id", order.id).maybeSingle();
-  if (!invoice) return { error: "Faktura nie zosta\u0142a jeszcze wystawiona." };
-  return { invoice };
 }
 
 async function recoverAccess(db: Db, data: { email: string; number: string }) {
@@ -1381,7 +845,6 @@ Deno.serve(async (req: Request) => {
       case "getCheckoutOptions": return json(await getCheckoutOptions(db));
       case "createLibraryOrder": return json(await createLibraryOrder(db, req, input));
       case "getPurchasedMaterial": return json(await getPurchasedMaterial(db, input.data));
-      case "getInvoice": return json(await getInvoice(db, input.data));
       case "recoverAccess": return json(await recoverAccess(db, input.data));
       case "listMyPurchases": {
         const user = await requireSignedIn(db, req);

@@ -8,7 +8,7 @@ import { FREE_MATERIAL_TTL_HOURS } from "./delivery-policy.ts";
 type Call = { method: string; table: string; query: URLSearchParams; body: Record<string, unknown> | null };
 type Answer = { status?: number; body?: unknown; headers?: Record<string, string> };
 const BASE = "https://backend.invalid";
-const state: { calls: Call[]; answer: (call: Call) => Answer } = { calls: [], answer: () => ({ body: [] }) };
+const state: { calls: Call[]; answer: (call: Call) => Answer; inpost: ((method: string, path: string, body: string) => Response) | null } = { calls: [], answer: () => ({ body: [] }), inpost: null };
 
 for (const name of ["SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "SMTP_PASS", "SMTP_PORT", "PUBLIC_SITE_URL"]) Deno.env.delete(name);
 Deno.env.set("SUPABASE_URL", BASE);
@@ -16,6 +16,7 @@ Deno.env.set("SUPABASE_SERVICE_ROLE_KEY", "test-only-not-a-real-key");
 
 globalThis.fetch = (input: string | URL | Request, init?: RequestInit) => {
   const url = new URL(input instanceof Request ? input.url : String(input));
+  if (url.origin === "https://api-shipx-pl.easypack24.net" && state.inpost) return Promise.resolve(state.inpost(init?.method ?? "GET", url.pathname, String(init?.body ?? "")));
   if (url.origin !== BASE) return Promise.reject(new Error("unexpected outside request: " + url.origin));
   const headers = new Headers(input instanceof Request ? input.headers : init?.headers);
   const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
@@ -253,4 +254,73 @@ Deno.test("collection requires a session and scopes lookups to the authenticated
   assertEquals((await call("myFreeFile", { id: ITEM.id }, { authorization: "Bearer mock" })).status, 403);
   assertEquals(calls("library_requests","GET")[0]?.query.get("user_id"), "eq." + REQUEST.id);
   assertEquals(calls("library_item_content").length, 0);
+});
+
+// Sklep: opłacone zamówienie z dostawą w fałszywej bazie, InPost odpowiada z pamięci testu.
+const KEY = "33333333-3333-4333-8333-333333333333", ORDER = "44444444-4444-4444-8444-444444444444", ADMIN = { authorization: "Bearer mock" };
+function shop(order: Record<string, unknown>, more: Record<string, (call: Call) => Answer> = {}) {
+  const row: Record<string, unknown> = { id: ORDER, stage: "paid", receipt_no: 12, buyer: "Jan Kowalski", email: "jan@example.test", payment: "bank", total: 5000, lines: [{ id: "a", name: "Książka", qty: 1, price: 5000, physical: true }], parcel: [], documents: [], shipment: null, seller: { name: "TnB", address: "Polna 1", email: "a@b.pl", account: "1" }, delivery: { method: "Paczkomat", fee: 0, point: "KRA010M", phone: "500600700" }, ...order };
+  const settings = { id: true, inpost: { key: KEY, organization: "7", size: "A", weight: 1 }, revision: 3, methods: [], goods: [], gateways: {}, merchant: null, sales_open: false, blik: "", placement: {}, billing_config: {} };
+  const stateFits = (c: Call) => {
+    const saved = row.shipment as Record<string, string> | null, wanted = c.query.get("shipment->>state"), at = c.query.get("shipment->>at");
+    return c.query.get("shipment") === "is.null" ? !saved : !wanted || (wanted === "eq." + saved?.state && at === "eq." + saved?.at);
+  };
+  const posts: string[] = [];
+  state.inpost = (method, path, body) => {
+    if (method === "POST") { posts.push(body); return Response.json({ id: 901, status: "created", tracking_number: null }, { status: 201 }); }
+    return Response.json(path.endsWith("/shipments/901") ? { id: 901, tracking_number: "6300901" } : { id: 7 });
+  };
+  backend({
+    "auth:user": () => ({ body: { id: REQUEST.id } }), user_roles: (c) => ({ body: [{ user_id: REQUEST.id, role: String(c.query.get("role")).slice(3) }] }),
+    "GET tnb_cart_orders": () => ({ body: [structuredClone(row)] }),
+    "PATCH tnb_cart_orders": (c) => {
+      if (("shipment" in (c.body ?? {})) && !stateFits(c)) return { body: [] };
+      Object.assign(row, c.body);
+      if (c.body?.stage === "paid") { const answer = structuredClone(row); row.documents = [{ type: "Faktura", number: "TNB/K/2026/5" }]; return { body: [answer] }; }
+      return { body: [structuredClone(row)] };
+    },
+    "GET tnb_cart_settings": () => ({ body: [settings] }), "POST rpc/tnb_inpost_get": () => ({ body: { token: "sekret" } }), "POST rpc/tnb_transfer_totals": () => ({ body: {} }),
+    "POST email_notification_log": () => ({ body: [{ id: "log" }] }), ...more,
+  });
+  return { row, posts };
+}
+const kinds = () => calls("email_notification_log", "POST").map((c) => String(c.body?.idempotency_key));
+
+Deno.test("shop: a confirmed payment sends the invoice number read after the save and orders one InPost parcel", async () => {
+  const { row, posts } = shop({ stage: "pending" });
+  const answer = await call("basket", { op: "settle", id: ORDER, expected: "pending", action: "paid", bank: "PRZELEW-1", total: 5000 }, ADMIN);
+  assertEquals(answer.status, 200);
+  assertEquals(posts.length, 1);
+  assertMatch(posts[0]!, /"reference":"TNB-12"/);
+  assertEquals((row.shipment as Record<string, string>).number, "6300901");
+  assertEquals(row.parcel, []);
+  assert(kinds().includes("cart-order_paid-" + ORDER + "-invoice"));
+  assertMatch(JSON.stringify(calls("email_notification_log", "POST").map((c) => c.body)), /TNB\/K\/2026\/5/);
+});
+
+Deno.test("shop: the InPost button continues the saved state, refuses clearly and is closed to customers", async () => {
+  const { row, posts } = shop({ shipment: { state: "created", at: "2026-12-30T10:00:00.000Z", id: "901" } });
+  const found = await call("basket", { op: "inpost", id: ORDER }, ADMIN);
+  assertEquals(found.body.note, "Numer przesyłki InPost: 6300901");
+  assertEquals([posts.length, (row.shipment as Record<string, string>).state], [0, "numbered"]);
+  assertEquals(calls("email_notification_log", "POST").length, 0);
+  shop({ delivery: { method: "Paczkomat", fee: 0, point: "KRA010M" } });
+  const refused = await call("basket", { op: "inpost", id: ORDER }, ADMIN);
+  assertEquals(refused.status, 409);
+  assertMatch(String(refused.body.message), /telefonu/);
+  shop({}, { user_roles: () => ({ body: [] }) });
+  assertEquals((await call("basket", { op: "inpost", id: ORDER }, ADMIN)).status, 403);
+});
+
+Deno.test("shop: the panel reads InPost settings without the key, a customer never sees the shipment", async () => {
+  shop({ shipment: { state: "created", at: "2026-12-30T10:00:00.000Z", id: "901" } });
+  const panel = await call("basket", { op: "manage" }, ADMIN);
+  assertEquals(panel.body.inpost, { organization: "7", size: "A", weight: 1 });
+  assert(!JSON.stringify(panel.body).includes(KEY));
+  await call("basket", { op: "receipt", token: TOKEN });
+  assert(!String(calls("tnb_cart_orders", "GET")[0]?.query.get("select")).includes("shipment"));
+  const saved: Call[] = [];
+  shop({}, { "POST rpc/tnb_inpost_save": (c) => { saved.push(c); return { body: null }; } });
+  assertEquals((await call("basket", { op: "inpostConfig", token: "", organization: "7", size: "B", weight: 2.5, revision: 3 }, ADMIN)).status, 200);
+  assertEquals(saved[0]?.body, { p_token: "", p_organization: "7", p_size: "B", p_weight: 2.5, p_rev: 3 });
 });

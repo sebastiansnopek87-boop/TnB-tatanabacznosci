@@ -1,5 +1,5 @@
 export type CheckoutFingerprintInput = {
-  itemId: string | null;
+  itemId: string;
   method: "p24" | "tpay" | "payu";
   email: string;
   name: string;
@@ -8,7 +8,6 @@ export type CheckoutFingerprintInput = {
   currency: string;
   userId: string | null;
   createAccount?: boolean;
-  lines?: Array<{ title: string; kind: string; qty: number; unitPrice: number }>;
 };
 
 export async function checkoutFingerprint(input: CheckoutFingerprintInput): Promise<string> {
@@ -22,7 +21,6 @@ export async function checkoutFingerprint(input: CheckoutFingerprintInput): Prom
     currency: input.currency,
     userId: input.userId,
     ...(input.createAccount ? { createAccount: true } : {}),
-    ...(input.lines ? { lines: input.lines } : {}),
   });
   const bytes = new TextEncoder().encode(canonical);
   const digest = await crypto.subtle.digest("SHA-256", bytes);

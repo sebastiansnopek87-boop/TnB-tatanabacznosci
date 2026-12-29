@@ -551,7 +551,7 @@ function useOfficeAction(){
  const [waiting,set]=useState(false);
  const save=async(op:string,args:Record<string,unknown>)=>{
  if(waiting)return;set(true);report("");
- try{const r=await operation(op,args);if(r.mailed===false)toast.error("Zapisano zmianę. Sprawdź pocztę.");else toast.success("Zapisano.");
+ try{const r=await operation(op,args);if(r.mailed===false)toast.error("Zapisano zmianę. Sprawdź pocztę.");else if(r.note)toast.message(r.note);else toast.success("Zapisano.");
  await Promise.all(["cart-settings","cart-catalog","basket-history"].map(k=>qc.invalidateQueries({queryKey:[k]})));}
  catch(e){report(e instanceof Error?e.message:"Błąd zapisu");}finally{set(false)}
  };
@@ -577,17 +577,18 @@ function Invoice({d}:{d:Order["documents"][number]}){
  copy.querySelector("button")?.remove();page.document.body.append(copy);page.print()
  }}>Drukuj lub zapisz PDF</button></div></details>;
 }
-function Parcel({o}:{o:Order}){
+function Parcel({o,inpost}:{o:Order;inpost:boolean}){
  const {waiting,save,problem}=useOfficeAction();
  const index=o.parcel.length;
  const pickup=o.delivery?.pickup??/^odbiór osobisty/i.test(o.delivery?.method||"");
  const next=(pickup?["Przygotowanie","Gotowe do odbioru","Odebrano osobiście"]:parcelSteps)[index];
- const hasInpost=o.parcel.some(p=>p.carrier==="InPost");
+ const shipment=o.shipment,number=shipment?.number??"";
  return <div className="space-y-3">
  {problem&&<p role="alert" className="text-red-300">{problem}</p>}
- {!pickup&&o.stage==="paid"&&!hasInpost&&<form onSubmit={e=>{e.preventDefault();if(confirm("Zlecić nadanie InPost API? Otrzymasz numer paczki i link do etykiety."))void save("inpost",{id:o.id})}}><button disabled={waiting} className={gold}>Zleć nadanie przez InPost</button></form>}
+ {number&&<p>InPost · {number} · <a className="text-gold underline" target="_blank" rel="noreferrer" href={"https://inpost.pl/sledzenie-przesylek?number="+encodeURIComponent(number)}>Śledź przesyłkę</a></p>}
+ {inpost&&o.delivery&&!pickup&&o.stage==="paid"&&!number&&<button type="button" disabled={waiting} className={gold} onClick={()=>{if(shipment||confirm("Zlecić nadanie w InPost? To płatna przesyłka."))void save("inpost",{id:o.id})}}>{shipment?"Sprawdź numer InPost":"Zleć nadanie przez InPost"}</button>}
  {o.delivery&&next&&<form className="space-y-2" onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);if(confirm("Potwierdzić etap „"+next+"”"+(!pickup&&index===2?" i wysłać e-mail o nadaniu?":" bez wysyłania e-maila?")))void save("parcel",{id:o.id,index,carrier:String(f.get("carrier")||""),number:String(f.get("number")||"")})}}>
- {!pickup&&index===2&&<><label>Przewoźnik<input className={field} name="carrier" required maxLength={48}/></label><label>Numer nadania<input className={field} name="number" maxLength={80} required/></label></>}
+ {!pickup&&index===2&&<><label>Przewoźnik<input key={number} className={field} name="carrier" required maxLength={48} defaultValue={number?"InPost":""}/></label><label>Numer nadania<input key={number} className={field} name="number" maxLength={80} required defaultValue={number}/></label></>}
  <button disabled={waiting} className={gold}>Następny etap · {next}</button></form>}
  {o.billing?.kind!=="company"&&o.total>0&&!o.documents.some(d=>d.type==="Faktura")&&<details><summary className="cursor-pointer text-gold">Wystaw fakturę dla osoby prywatnej</summary>
  <form className="space-y-3" onSubmit={e=>{e.preventDefault();const fd=new FormData(e.currentTarget);
@@ -623,14 +624,16 @@ function Operator({g,data}:{g:string;data:Settings}){
 }
 function InPostPanel({data}:{data:Settings}){
  const {waiting,save,problem}=useOfficeAction();
- const connected=!!data.inpost?.key;
+ const saved=data.inpost;
  return <section className={box}>
- <h3 className="font-display text-xl">InPost ShipX · {connected?"połączono":"nie skonfigurowano"}</h3>
- <p className="text-sm">Token API InPost i ID organizacji są przechowywane w sejfie serwera. Po skonfigurowaniu opłacone zamówienia fizyczne otrzymują automatyczne zlecenie nadania.</p>
+ <h3 className="font-display text-xl">InPost ShipX · {saved?"połączono":"nie skonfigurowano"}</h3>
+ <p className="text-sm">Po opłaceniu zamówienia z dostawą paczka jest zlecana w InPost automatycznie, w wybranym tu rozmiarze. Etykietę wydrukujesz w Menedżerze Paczek InPost. Token jest przechowywany w sejfie serwera.</p>
  {problem&&<p role="alert" className="text-red-300">{problem}</p>}
- <form className="space-y-2" autoComplete="off" onSubmit={e=>{e.preventDefault();const fd=new FormData(e.currentTarget);if(confirm("Zapisać token InPost i przetestować połączenie?"))void save("inpostConfig",{token:String(fd.get("token")),organization:String(fd.get("organization")),revision:data.revision,test:true})}}>
- <label className="block text-sm">Token API InPost<input required type="password" autoComplete="new-password" name="token" className={field} minLength={10}/></label>
- <label className="block text-sm">ID organizacji InPost<input required name="organization" className={field} placeholder="np. 1234"/></label>
+ <form key={data.revision} className="space-y-2" autoComplete="off" onSubmit={e=>{e.preventDefault();const fd=new FormData(e.currentTarget);if(confirm("Zapisać ustawienia InPost? Od teraz opłacone zamówienia z dostawą będą zlecane automatycznie."))void save("inpostConfig",{token:String(fd.get("token")),organization:String(fd.get("organization")),size:String(fd.get("size")),weight:Number(String(fd.get("weight")).replace(",",".")),revision:data.revision})}}>
+ <label className="block text-sm">{saved?"Nowy token API InPost (puste pole zostawia obecny)":"Token API InPost"}<input required={!saved} type="password" autoComplete="new-password" name="token" className={field} minLength={10}/></label>
+ <label className="block text-sm">ID organizacji InPost<input required name="organization" className={field} defaultValue={saved?.organization} placeholder="np. 1234"/></label>
+ <label className="block text-sm">Rozmiar paczki<select name="size" className={field} defaultValue={saved?.size??"A"}><option value="A">A · do 8 × 38 × 64 cm</option><option value="B">B · do 19 × 38 × 64 cm</option><option value="C">C · do 41 × 38 × 64 cm</option></select></label>
+ <label className="block text-sm">Waga paczki w kg (dla kuriera)<input required name="weight" inputMode="decimal" pattern="[0-9]{1,2}([.,][0-9]{1,2})?" className={field} defaultValue={String(saved?.weight??1).replace(".",",")}/></label>
  <button className={outline} disabled={waiting}>Sprawdź połączenie i zapisz</button></form>
  </section>;
 }
@@ -701,7 +704,7 @@ async function download(o: Order, l: Line, token: string) {
     toast.error("Nie można pobrać pliku. Sprawdź aktualność linku.");
   }
 }
-function Orders({ orders, token = "", office = false }: { orders: Order[]; token?: string; office?: boolean }) {
+function Orders({ orders, token = "", office = false, inpost = false }: { orders: Order[]; token?: string; office?: boolean; inpost?: boolean }) {
   return (
     <div className="space-y-3">
       {orders.map((o) => (
@@ -728,7 +731,7 @@ function Orders({ orders, token = "", office = false }: { orders: Order[]; token
           page.opener=null;page.document.title=d.number;const copy=e.currentTarget.parentElement!.cloneNode(true) as HTMLElement;copy.querySelector("button")?.remove();page.document.body.append(copy);page.print()}}>Drukuj lub zapisz PDF</button></div></details>:<Invoice key={i} d={d}/>)} 
           {!!o.parcel.length&&<ol className="border-l border-gold pl-3">{o.parcel.map((e,i)=><li key={i} className={i===o.parcel.length-1?"text-gold":"text-muted-foreground"}>{e.label} · {new Date(e.at).toLocaleString("pl-PL")}</li>)}</ol>}
           {o.parcel.at(-1)?.number&&<p>Przewoźnik i numer nadania · {o.parcel.at(-1)?.carrier} · <b className="select-all">{o.parcel.at(-1)?.number}</b></p>}
-          {office&&["paid","shipped"].includes(o.stage)&&<Parcel o={o}/>}
+          {office&&["paid","shipped"].includes(o.stage)&&<Parcel o={o} inpost={inpost}/>}
           {o.stage==="pending"&&o.payment_url&&!office&&<a href={o.payment_url} className={gold}>Zapłać online</a>}
           {o.stage === "pending" && ["bank","blik"].includes(o.payment)&& (
             <p className="break-all">Przelew · {o.seller.name} · {o.seller.account} · Tytuł TNB-{o.receipt_no}</p>
@@ -754,7 +757,7 @@ function Orders({ orders, token = "", office = false }: { orders: Order[]; token
               {o.delivery && (
                 <p>
                   {o.delivery.method} · {money(o.delivery.fee)} · {o.delivery.point} {o.delivery.street},{" "}
-                  {o.delivery.code} {o.delivery.city}
+                  {o.delivery.code} {o.delivery.city}{o.delivery.phone && " · tel. " + o.delivery.phone}
                 </p>
               )}
               <p>
@@ -1189,7 +1192,7 @@ export function DeliveryAdmin({products}:{products?:(data:Settings)=>import("rea
               </button>
             )}
             {!data.orders.length && <p>Brak zamówień.</p>}
-            <Orders orders={data.orders} office />
+            <Orders orders={data.orders} office inpost={!!data.inpost} />
           </details>
           <div className="scroll-mt-28" id="operatorzy"><h3 className="font-display text-2xl">Płatności online</h3><p className="mb-3 text-sm">Wpisz dane produkcyjne. Klucze są przechowywane w sejfie na serwerze. BLIK na telefon ustawisz przy rachunku sprzedawcy.</p>
           <div className="grid gap-4 md:grid-cols-2">{["payu","p24"].map(g=><Operator key={g} g={g} data={data}/>)}</div></div>

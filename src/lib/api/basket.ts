@@ -42,9 +42,10 @@ export type Order = {billing?:{kind:"consumer"|"company"|"receipt";name:string;a
   buyer?: string;
   email?: string;
   delivery?: { pickup?:boolean; method: string; fee: number; street: string; city: string; code: string; point: string; phone?: string } | null;
+  shipment?: { state: "reserved" | "created" | "numbered"; at: string; number?: string } | null;
 };
 export type History = { orders: Order[]; full?: boolean };
-export type Settings = History & {billing_config?:{rates?:Record<string,string>;enabled?:boolean;basis?:string};blik:string;gateways:string[];inpost?:{key?:string;organization?:string};placement:Record<string,LocationInfo>;books:{id:string;title:string}[];
+export type Settings = History & {billing_config?:{rates?:Record<string,string>;enabled?:boolean;basis?:string};blik:string;gateways:string[];inpost?:{organization:string;size:"A"|"B"|"C";weight:number}|null;placement:Record<string,LocationInfo>;books:{id:string;title:string}[];
   merchant: Merchant | null;
   goods: Goods[];
   sales_open: boolean;
@@ -84,7 +85,7 @@ async function basket<T>(op: string, args: Record<string, unknown> = {}) {
 export const catalog = () => basket<Catalog>("catalog");
 export const settings = (record?: string) => basket<Settings>("manage", record ? { record } : {});
 export const merchant = (data: Record<string, unknown>) => basket<{ revision: number }>("merchant", data);
-export const operation=(op:string,data:Record<string,unknown>)=>basket<{mailed?:boolean;entries?:{date:string;ref:string;type:string;amount:number;payment:string;documents:string|null}[]}>(op,data);
+export const operation=(op:string,data:Record<string,unknown>)=>basket<{mailed?:boolean;note?:string;entries?:{date:string;ref:string;type:string;amount:number;payment:string;documents:string|null}[]}>(op,data);
 export const settle = (data: Record<string, unknown>) => basket<{ mailed: boolean }>("settle", data);
 export const configure = (revision: number, methods: Delivery[]) =>
   basket<{ revision: number }>("configure", { revision, methods });
