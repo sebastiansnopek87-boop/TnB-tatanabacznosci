@@ -1,3 +1,4 @@
+import { GuestChoice } from "@/components/tnb/EpisodeOpinions";
 import { ProductOffer } from "@/components/admin/ProductOffer";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
@@ -238,6 +239,7 @@ function Cart({ close }: { close: () => void }) {
             ? "Wysłaliśmy potwierdzenie e-mailem. Link działa przez 7 dni."
             : "Brak potwierdzenia wysyłki e-maila. Zapisz numer zamówienia."}
         </p>
+        {result.accountRequested&&<p>Sprawdź pocztę, aby ustawić hasło. Jeśli masz już konto, zaloguj się.</p>}
         {auth.user && <a href="/moje-tnb#moje-materialy" className={gold}>Moje materiały</a>}
         <button className={outline} onClick={close}>Zamknij</button>
       </div>
@@ -266,7 +268,7 @@ function Cart({ close }: { close: () => void }) {
         try {
           request.current ||= crypto.randomUUID();
           const r = await checkout({
-            request: request.current,
+            request: request.current,createAccount:!auth.user&&fd.has("createAccount"),
             billing:total>0&&doc?{kind:doc,name:val("billName"),address:val("billAddress"),nip:val("billNip")}:null,
             lines: rows.map(({ id, qty, price }) => ({ id, qty, price })),
             buyer: val("buyer"),
@@ -384,9 +386,10 @@ function Cart({ close }: { close: () => void }) {
             defaultValue={auth.user?.email ?? ""}
           />
         </label>
+        {!auth.user&&<GuestChoice/>}
         {total>0&&<div className={box}>
          <label>Dokument sprzedaży<select name="documentKind" className={field} value={doc} onChange={e=>selectDoc(e.target.value)}>
-          <option value="">Bez dodatkowego zgłoszenia</option><option value="receipt">Paragon</option><option value="consumer">Faktura imienna</option><option value="company">Faktura na firmę</option>
+          <option value="">Bez dodatkowego zgłoszenia</option><option value="receipt">Potwierdzenie zakupu (niefiskalne)</option><option value="consumer">Faktura imienna</option><option value="company">Dane do faktury firmowej (projekt)</option>
          </select></label>
          {doc&&doc!=="receipt"&&<>
           <label className="block">{doc==="company"?"Pełna nazwa firmy":"Imię i nazwisko do faktury"}<input name="billName" className={field} required minLength={3} maxLength={120}/></label>
@@ -585,7 +588,7 @@ function Parcel({o}:{o:Order}){
  <label className="block">Podstawa zwolnienia (dla zw.)<input className={field} name="basis" maxLength={200}/></label>
  <label className="block"><input type="checkbox" required name="consumer"/> Potwierdzam sprzedaż osobie prywatnej, dane stron i stawki VAT. Faktura powstanie poza KSeF.</label>
  <button disabled={waiting} className={gold}>Wystaw fakturę · {money(o.total)}</button></form></details>}
- <p>Brak połączenia z kasą fiskalną. Wpisanie numeru paragonu nie fiskalizuje sprzedaży.</p>
+
  <details><summary className="cursor-pointer text-gold">Zarejestruj wystawiony dokument</summary>
  <form onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);void save("document",{id:o.id,type:f.get("type"),number:f.get("number")})}}>
  <p>Wpisz numer z systemu księgowego lub kasy. Zobaczy go kupujący.</p>
@@ -683,11 +686,21 @@ function Orders({ orders, token = "", office = false }: { orders: Order[]; token
           <p>{methodsPL[o.payment]}</p>
           {o.stage==="pending"&&["payu","p24"].includes(o.payment)&&!o.payment_url&&<p role="alert">Brak linku do płatności. {office?"Sprawdź transakcję u operatora przed anulowaniem.":"Skontaktuj się ze sprzedawcą i podaj numer zamówienia."}</p>}
           {o.billing&&<div className="rounded-lg border border-gold/30 p-3">
-           <b>{o.billing.kind==="company"?"Faktura na firmę":o.billing.kind==="consumer"?"Faktura imienna":"Paragon"}</b>
+           <b>{o.billing.kind==="company"?"Projekt faktury firmowej":o.billing.kind==="consumer"?"Faktura imienna":"Potwierdzenie zakupu"}</b>
            {office&&o.billing.name&&<p>{o.billing.name} · {o.billing.address} {o.billing.nip&&" · NIP "+o.billing.nip}</p>}
-           {!o.documents.some(d=>d.type===(o.billing?.kind==="receipt"?"Paragon":"Faktura"))&&<p>{o.stage==="pending"?"Oczekuje na płatność":["paid","shipped"].includes(o.stage)?office?"Do wystawienia · "+(o.billing.kind==="receipt"?"kasa fiskalna":o.billing.kind==="company"?"obsługa faktury firmowej":"sprawdź dane i stawki VAT"):"W trakcie obsługi":"Zamówienie zamknięte"}</p>}
+           {!o.documents.some(d=>d.internal||d.type===(o.billing?.kind==="receipt"?"Paragon":"Faktura"))&&<p>{o.stage==="pending"?"Oczekuje na płatność":["paid","shipped"].includes(o.stage)?office?"Do wystawienia · "+(o.billing.kind==="receipt"?"potwierdzenie zakupu":o.billing.kind==="company"?"obsługa faktury firmowej":"sprawdź dane i stawki VAT"):"W trakcie obsługi":"Zamówienie zamknięte"}</p>}
           </div>}
-          {o.documents.map((d,i)=><Invoice key={i} d={d}/>)}
+          {o.documents.map((d,i)=>d.internal?<details key={i} className="rounded-lg border border-gold/20 p-3"><summary className="cursor-pointer text-gold">{d.type} · {d.number}</summary>
+          <div className="space-y-2 bg-white p-4 text-black"><h3>{d.type} · {d.number}</h3>
+          <p>Dokument wewnętrzny TnB · nie jest paragonem fiskalnym ani fakturą.</p>
+          <p>TNB-{o.receipt_no} · {new Date(d.at).toLocaleDateString("pl-PL")}</p>
+          <p>Sprzedawca · {o.seller.name}, {o.seller.address} {o.seller.nip}</p>
+          {o.billing?.name&&<p>Nabywca · {o.billing.name}, {o.billing.address} {o.billing.nip}</p>}
+          {o.lines.map(l=><p key={l.id}>{l.name} · {l.qty} × {money(l.price)} = {money(l.qty*l.price)}</p>)}
+          {!!d.delivery&&<p>Dostawa · {money(d.delivery)}</p>}
+          <strong>Wpłata · {money(o.total)}</strong>
+          <button className="block underline" onClick={e=>{const page=window.open("","_blank");if(!page){toast.error("Zezwól na wyświetlenie wydruku.");return}
+          page.opener=null;page.document.title=d.number;const copy=e.currentTarget.parentElement!.cloneNode(true) as HTMLElement;copy.querySelector("button")?.remove();page.document.body.append(copy);page.print()}}>Drukuj lub zapisz PDF</button></div></details>:<Invoice key={i} d={d}/>)} 
           {!!o.parcel.length&&<ol className="border-l border-gold pl-3">{o.parcel.map((e,i)=><li key={i} className={i===o.parcel.length-1?"text-gold":"text-muted-foreground"}>{e.label} · {new Date(e.at).toLocaleString("pl-PL")}</li>)}</ol>}
           {o.parcel.at(-1)?.number&&<p>Przewoźnik i numer nadania · {o.parcel.at(-1)?.carrier} · <b className="select-all">{o.parcel.at(-1)?.number}</b></p>}
           {office&&["paid","shipped"].includes(o.stage)&&<Parcel o={o}/>}
@@ -1077,7 +1090,7 @@ function Taxes({data}:{data:Settings}){
  <option value="">Weryfikacja ręczna</option>{["23","8","5","0","zw"].map(r=><option key={r} value={r}>{r==="zw"?"Zwolnienie":r+"%"}</option>)}</select></label>)}</div>
  <label className="block">Podstawa zwolnienia dla pozycji zw.<input className={field} name="basis" maxLength={200} defaultValue={cfg?.basis||""}/></label>
  <label className="block"><input type="checkbox" name="enabled" defaultChecked={!!cfg?.enabled}/> Wystawiaj faktury imienne po wpłacie. Data sprzedaży będzie datą wpłaty.</label>
- <p className="text-sm">Paragony wymagają kasy fiskalnej. Faktury firmowe wymagają oddzielnej obsługi. Zamówienia z takim zgłoszeniem sprawdzisz poniżej.</p>
+ <p className="text-sm">Potwierdzenia niefiskalne i projekty dla firm powstają w TnB po zapłacie. Nie są przekazywane do zewnętrznych systemów.</p>
  {problem&&<p role="alert" className="text-red-300">{problem}</p>}
  <button className={gold} disabled={waiting}>Zapisz ustawienia dokumentów</button></form></details>
 }
