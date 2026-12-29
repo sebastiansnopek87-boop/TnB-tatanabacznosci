@@ -78,7 +78,7 @@ export function CommunitySidebar({ signedIn, sector, onSector, onAuthor }: Props
 }
 
 export function CommunityCode(){
- return <div>
+ return (<div>
         <ol className="mt-3 space-y-2.5 text-[0.8rem] leading-[1.6] text-foreground/80">
           {CODE.map(([t, d], i) => (
             <li key={t} className="flex gap-2">
