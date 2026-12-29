@@ -8,7 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Search, Lock, Crown } from "lucide-react";
 import { AiRecommender } from "@/components/library/AiRecommender";
-import { PageHeading, PageShell } from "@/components/tnb/PageShell";
+import { PageShell } from "@/components/tnb/PageShell";
 import { ACCESS_FILTER, KINDS, accessLabel, coverSrc, fmtDay, listCategories, listLibrary, type Access, type Kind, type LibraryItem } from "@/lib/library";
 
 const searchSchema = z.object({
@@ -34,10 +34,6 @@ export const Route = createFileRoute("/biblioteka/")({
   component: Library,
 });
 
-const chip = "border px-3 py-1.5 text-[0.7rem] uppercase tracking-[0.12em] transition-colors";
-const chipOn = "border-gold bg-gold/10 text-gold";
-const chipOff = "border-border/60 text-foreground/70 hover:border-gold/60 hover:text-foreground";
-
 function Library() {
   const {user}=useAuth();
   const [returned,showReturn]=useState(()=>location.hash==="#powrot-z-platnosci");
@@ -61,6 +57,8 @@ function Library() {
   const list = useQuery({ queryKey: ["library", q, category, access, kind, sort], queryFn: () => listLibrary({ q, category, access, kind, sort }) });
   const catName = (s: string) => cats.data?.find((c) => c.slug === s)?.name ?? s;
   const hasGoods=!category&&!kind&&shop.data?.products.some(p=>p.sector!=="shop"&&(p.physical||p.extra)&&(!access||(p.price?"premium":"public")===access)&&[p.name,p.description].join(" ").toLowerCase().includes(q.trim().toLowerCase()));
+  const [panel,show]=useState<"filters"|"help"|null>(null);
+  const applied=[category&&catName(category),access&&ACCESS_FILTER[access],kind&&KINDS[kind],sort==="az"&&"A–Z"].filter(Boolean);
   const filtered = !!(q.trim().length >= 2 || category || access || kind);
 
   return (
@@ -71,36 +69,34 @@ function Library() {
         <p>Nie płać ponownie za to samo zamówienie. Jeśli pieniądze zeszły z konta i brakuje potwierdzenia, podaj nam numer zamówienia w wiadomości.</p>
         <div className="flex flex-wrap gap-4 text-gold underline">{user&&<a href="/moje-tnb#zamowienia">Moje zamówienia</a>}<a href="/kontakt">Kontakt</a><button onClick={()=>showReturn(false)}>Zamknij</button></div>
       </section>}
-      <PageHeading eyebrow="Wiedza dla ojców" title="Biblioteka TNB" intro={DESC} />
-
-      <div className="mx-auto max-w-[1200px] px-5 pt-5 pb-10 lg:px-14 lg:pt-6">
-        <a className="mb-5 inline-block text-sm text-gold underline" href="/sklep">Gadżety i dodatki · Sklep TnB →</a><AiRecommender />
-        <div className="space-y-5 border border-border/60 bg-surface-deep p-5 sm:p-6">
-          <label className="relative block">
+      <div className="mx-auto max-w-[1200px] px-4 pt-4 pb-10 lg:px-14 lg:pt-6">
+        <header className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h1 className="font-display text-3xl font-semibold sm:text-4xl">Biblioteka <span className="text-gold">TnB</span></h1>
+          <a className="py-2 text-sm text-gold" href="/sklep">Sklep TnB →</a>
+        </header>
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
+          <label className="relative block min-w-0">
             <span className="sr-only">Szukaj materiałów</span>
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <input value={input} onChange={(e) => setInput(e.target.value)} maxLength={80} placeholder="Szukaj materiałów…"
-              className="w-full border border-border/60 bg-background py-3 pl-10 pr-3 text-sm text-foreground placeholder:text-muted-foreground focus:border-gold focus:outline-none" />
+              className="w-full rounded-xl border border-border/60 bg-card py-3 pl-10 pr-3 text-base text-foreground placeholder:text-muted-foreground focus:border-gold focus:outline-none" />
           </label>
-          <div>
-            <p className="eyebrow mb-2 text-muted-foreground">Kategoria</p>
-            <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => setCategory(null)} className={`${chip} ${!category ? chipOn : chipOff}`}>Wszystkie</button>
-              {cats.data?.map((c) => (
-                <button key={c.slug} type="button" onClick={() => setCategory(c.slug)} className={`${chip} ${category === c.slug ? chipOn : chipOff}`}>{c.name}</button>
-              ))}
-            </div>
-          </div>
-          <div>
-            <p className="eyebrow mb-2 text-muted-foreground">Dostępność</p>
-            <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => setAccess(null)} className={`${chip} ${!access ? chipOn : chipOff}`}>Wszystkie</button>
-              {(Object.keys(ACCESS_FILTER) as Access[]).map((a) => (
-                <button key={a} type="button" onClick={() => setAccess(a)} className={`${chip} ${access === a ? chipOn : chipOff}`}>{ACCESS_FILTER[a]}</button>
-              ))}
-            </div>
-          </div>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <button type="button" className="min-h-12 rounded-xl border border-gold/40 px-3 text-sm text-gold" aria-expanded={panel==="filters"} aria-controls="library-filters" onClick={()=>show(panel==="filters"?null:"filters")}>Filtry{applied.length?" ("+applied.length+")":""} {panel==="filters"?"−":"+"}</button>
+          <button type="button" className="col-span-2 min-h-11 text-left text-sm text-gold sm:col-span-1 sm:px-3" aria-controls="library-helper" aria-expanded={panel==="help"} onClick={()=>show(panel==="help"?null:"help")}>Pomóż mi wybrać {panel==="help"?"−":"+"}</button>
+        </div>
+        <div id="library-helper" hidden={panel!=="help"}><AiRecommender /></div>
+        <div id="library-filters" hidden={panel!=="filters"} className="my-2 rounded-xl border border-gold/20 bg-card p-4">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 [&_select]:rounded-lg [&_select]:text-base">
+            <label><span className="eyebrow mb-2 block text-muted-foreground">Kategoria</span>
+             <select className="min-h-11 w-full border border-border bg-background px-2" value={category??""} onChange={e=>setCategory(e.target.value)}>
+              <option value="">Wszystkie kategorie</option>{cats.data?.map(c=><option key={c.slug} value={c.slug}>{c.name}</option>)}
+             </select>
+            </label>
+            <label><span className="eyebrow mb-2 block text-muted-foreground">Dostępność</span>
+             <select className="min-h-11 w-full border border-border bg-background px-2" value={access??""} onChange={e=>setAccess((e.target.value||null) as Access|null)}>
+              <option value="">Wszystkie</option>{(Object.keys(ACCESS_FILTER) as Access[]).map(a=><option key={a} value={a}>{ACCESS_FILTER[a]}</option>)}
+             </select>
+            </label>
             <label className="block">
               <span className="eyebrow mb-2 block text-muted-foreground">Format</span>
               <select value={kind ?? ""} onChange={(e) => set({ format: e.target.value })} className="w-full border border-border/60 bg-background px-3 py-2.5 text-sm text-foreground focus:border-gold focus:outline-none">
@@ -118,8 +114,9 @@ function Library() {
           </div>
         </div>
 
-        {hasGoods&&<div className="mt-6"><ExtraProducts digitalOnly={false} access={access??""} search={q}/></div>}
-        <div className="mt-10">
+        {(applied.length>0||input)&&<div className="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground"><span>{applied.join(" · ")}</span><button className="min-h-11 text-gold underline" onClick={()=>{setInput("");void set({q:"",kategoria:"",format:"",dostep:"",sort:""})}}>Wyczyść wszystko</button></div>}
+        {hasGoods&&<div className="mt-2"><ExtraProducts digitalOnly={false} access={access??""} search={q}/></div>}
+        <div className="mt-3">
           {list.isLoading ? (
             <p className="text-sm text-muted-foreground">Ładowanie materiałów…</p>
           ) : list.error ? (
