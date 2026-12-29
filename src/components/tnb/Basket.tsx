@@ -80,10 +80,10 @@ export function AddProduct({ product: p }: { product: Product }) {
     </div>
   );
 }
-export function ExtraProducts({ digitalOnly,shop=false,access="" }: { digitalOnly: boolean;access?:string;shop?:boolean }) {
+export function ExtraProducts({ digitalOnly,shop=false,access="",search="" }: { digitalOnly: boolean;search?:string;access?:string;shop?:boolean }) {
   const { user } = useAuth();
   const q = useQuery({ queryKey: ["cart-catalog", user?.id], queryFn: catalog });
-  const rows = q.data?.products.filter((p) => (shop?p.sector==="shop":p.sector!=="shop"&&(p.physical||p.extra))&&(!digitalOnly||!p.physical)&&(!access||(p.price?"premium":"public")===access));
+  const rows = q.data?.products.filter((p) => [p.name,p.description].join(" ").toLowerCase().includes(search.trim().toLowerCase())&&(shop?p.sector==="shop":p.sector!=="shop"&&(p.physical||p.extra))&&(!digitalOnly||!p.physical)&&(!access||(p.price?"premium":"public")===access));
   if (!rows?.length) return shop?<p className={box}>{q.isLoading?"Wczytuję produkty…":q.isError?"Nie udało się pobrać oferty.":"Brak dostępnych produktów."}</p>:null;
   return (
     <section className="mb-8 space-y-4">
@@ -96,12 +96,12 @@ export function ExtraProducts({ digitalOnly,shop=false,access="" }: { digitalOnl
           <article key={p.id} className={box}>
             <div className="flex items-center gap-2 text-xs uppercase tracking-widest text-gold">
               {p.physical ? <Package /> : <BookOpen />}
-              {p.physical ? "Produkt fizyczny" : p.extra?"Plik TXT":"PDF"}
+              {p.physical ? "Produkt fizyczny" : p.extra?"Plik TXT":"Materiał cyfrowy"}
             </div>
             {p.imageUrl&&<img src={p.imageUrl} alt={p.name} loading="lazy" className="h-56 w-full rounded-lg object-contain"/>}
             <h3 className="break-words font-display text-xl">{p.name}</h3>
             {p.description&&<p className="whitespace-pre-line break-words text-sm text-muted-foreground">{p.description}</p>}
-            {p.slug&&<a href={"/biblioteka/"+p.slug} className="block text-gold underline">Zobacz pełny opis</a>}
+            {p.slug&&!!p.price&&<a href={"/biblioteka/"+p.slug} className="block text-gold underline">Zobacz pełny opis</a>}
             <b>{p.price?money(p.price):"Bezpłatnie"}</b>
             {p.slug&&!p.price?<a className={gold+" ml-2"} href={"/biblioteka/"+p.slug}>Otwórz materiał</a>:<AddProduct product={p} />}
           </article>
@@ -556,8 +556,8 @@ function Operator({g,data}:{g:string;data:Settings}){
 function exportOrders(orders:Order[]){
  const rows=[["Numer","Data zamówienia","Metoda","Status","Data wpłaty","Działalność","Miejsce","Pozycja","Ilość","Brutto PLN","Dokumenty"]];
  for(const o of orders){
- const add=(name:string,amount:number,qty:number,activity:string,place:string)=>rows.push(["TNB-"+o.receipt_no,o.created_at,methodsPL[o.payment]||"",labels[o.stage]||"",o.paid_on||"",activity,place,name,String(qty),(amount/100).toFixed(2).replace(".",","),o.documents.map(d=>d.type+" "+d.number).join(", ")]);
- for(const x of o.lines)add(x.name,x.price*x.qty,x.qty,x.activity==="paid"?"Odpłatna":"Gospodarcza",x.sector==="shop"?"Sklep":"Biblioteka");
+ const add=(name:string,amount:number,qty:number,activity:string,place:string)=>rows.push(["TNB-"+o.receipt_no,o.created_at,methodsPL[o.payment]||"",o.total===0&&o.stage==="paid"?"Przyjęte bezpłatnie":labels[o.stage]||"",o.paid_on||"",activity,place,name,String(qty),(amount/100).toFixed(2).replace(".",","),o.documents.map(d=>d.type+" "+d.number).join(", ")]);
+ for(const x of o.lines)add(x.name,x.price*x.qty,x.qty,x.price===0?"Nieodpłatna":x.activity==="paid"?"Odpłatna":"Gospodarcza",x.sector==="shop"?"Sklep":"Biblioteka");
  if(o.delivery)add(o.delivery.method,o.delivery.fee,1,"Dostawa","");}
  const csv=rows.map(row=>row.map(x=>'"'+x.replace(/^[\s=+@-]/,"' function ManageOrder").replaceAll('"','""')+'"').join(";")).join("\r\n");
  const url=URL.createObjectURL(new Blob(["\uFEFF"+csv],{type:"text/csv;charset=utf-8"}));
@@ -606,7 +606,7 @@ function ManageOrder({ o }: { o: Order }) {
         </>
       )}
 
-      {["paid", "shipped"].includes(o.stage) && (
+      {o.total>0&&["paid", "shipped"].includes(o.stage) && (
         <button className={outline} onClick={() => void act("refunded")}>Zarejestruj zwrot</button>
       )}
       <button className={outline} onClick={() => void act("resend")}>Wyślij ponownie</button>
