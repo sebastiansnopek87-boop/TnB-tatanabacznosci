@@ -11,7 +11,7 @@ export type Product = {access?:string;description?:string;imageUrl?:string;slug?
   sample: boolean;
 };
 export type Line = Product & { qty: number };
-export type Delivery = { id: string; name: string; enabled: boolean; point: boolean; fee: number };
+export type Delivery = { pickup?:boolean; id: string; name: string; enabled: boolean; point: boolean; fee: number };
 export type Merchant = {
   name: string;
   address: string;
@@ -28,7 +28,7 @@ export type Catalog = {options:string[];
   methods: Delivery[];
   revision: number;
 };
-export type Order = {payment:string;payment_url?:string;parcel:{at:string;label:string;carrier?:string;number?:string}[];documents:{invoice?:{seller:{name:string;address:string;nip:string};buyer:string;address:string;sale:string;basis:string;total:number;rows:{name:string;qty:number;price:number;rate:string;net:number;vat:number;gross:number}[]};at:string;number:string;type:string}[];
+export type Order = {billing?:{kind:"consumer"|"company"|"receipt";name:string;address:string;nip:string}|null;payment:string;payment_url?:string;parcel:{at:string;label:string;carrier?:string;number?:string}[];documents:{invoice?:{seller:{name:string;address:string;nip:string};buyer:string;address:string;sale:string;basis:string;total:number;rows:{name:string;qty:number;price:number;rate:string;net:number;vat:number;gross:number}[]};at:string;number:string;type:string}[];
   receipt_no: number;
   stage: string;
   seller: Merchant;
@@ -41,10 +41,10 @@ export type Order = {payment:string;payment_url?:string;parcel:{at:string;label:
   mail_status: string;
   buyer?: string;
   email?: string;
-  delivery?: { method: string; fee: number; street: string; city: string; code: string; point: string } | null;
+  delivery?: { pickup?:boolean; method: string; fee: number; street: string; city: string; code: string; point: string } | null;
 };
 export type History = { orders: Order[]; full?: boolean };
-export type Settings = History & {blik:string;gateways:string[];placement:Record<string,LocationInfo>;books:{id:string;title:string}[];
+export type Settings = History & {billing_config?:{rates?:Record<string,string>;enabled?:boolean;basis?:string};blik:string;gateways:string[];placement:Record<string,LocationInfo>;books:{id:string;title:string}[];
   merchant: Merchant | null;
   goods: Goods[];
   sales_open: boolean;
@@ -84,7 +84,7 @@ async function basket<T>(op: string, args: Record<string, unknown> = {}) {
 export const catalog = () => basket<Catalog>("catalog");
 export const settings = (record?: string) => basket<Settings>("manage", record ? { record } : {});
 export const merchant = (data: Record<string, unknown>) => basket<{ revision: number }>("merchant", data);
-export const operation=(op:string,data:Record<string,unknown>)=>basket<{mailed?:boolean}>(op,data);
+export const operation=(op:string,data:Record<string,unknown>)=>basket<{mailed?:boolean;entries?:{date:string;ref:string;type:string;amount:number;payment:string;documents:string|null}[]}>(op,data);
 export const settle = (data: Record<string, unknown>) => basket<{ mailed: boolean }>("settle", data);
 export const configure = (revision: number, methods: Delivery[]) =>
   basket<{ revision: number }>("configure", { revision, methods });
