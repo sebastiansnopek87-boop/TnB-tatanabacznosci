@@ -1,3 +1,4 @@
+import { Opinions } from "@/components/tnb/EpisodeOpinions";
 import { useContentTrash } from "@/components/admin/useContentTrash";
 import { usePendingEdits } from "@/components/admin/usePendingEdits";
 import { createFileRoute } from "@tanstack/react-router";
@@ -50,6 +51,7 @@ function List({ onEdit }: { onEdit: (id: string | null) => void }) {
         <Button onClick={() => onEdit(null)}>+ Nowy odcinek</Button>
       </div>
       {trash.panel}
+      <details className="my-4"><summary className="cursor-pointer text-gold">Opinie słuchaczy · moderacja</summary><Opinions/></details>
       <PodcastLayoutPicker />
       <div className="mt-6 space-y-3">
         {list.isLoading ? <p className="text-sm text-muted-foreground">Ładowanie…</p>
