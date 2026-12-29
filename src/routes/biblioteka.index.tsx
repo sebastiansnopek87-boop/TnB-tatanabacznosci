@@ -60,6 +60,7 @@ function Library() {
   const cats = useQuery({ queryKey: ["library-cats"], queryFn: listCategories });
   const list = useQuery({ queryKey: ["library", q, category, access, kind, sort], queryFn: () => listLibrary({ q, category, access, kind, sort }) });
   const catName = (s: string) => cats.data?.find((c) => c.slug === s)?.name ?? s;
+  const hasGoods=!category&&!kind&&shop.data?.products.some(p=>p.sector!=="shop"&&(p.physical||p.extra)&&(!access||(p.price?"premium":"public")===access)&&[p.name,p.description].join(" ").toLowerCase().includes(q.trim().toLowerCase()));
   const filtered = !!(q.trim().length >= 2 || category || access || kind);
 
   return (
@@ -68,12 +69,11 @@ function Library() {
         <h1 className="font-display text-3xl text-gold">Powrót z płatności</h1>
         <p>Potwierdzenie od operatora może zająć chwilę. Sprawdź najnowszą wiadomość od TnB. Po zaksięgowaniu wpłaty otrzymasz e-mail z dostępem do zamówienia.</p>
         <p>Nie płać ponownie za to samo zamówienie. Jeśli pieniądze zeszły z konta i brakuje potwierdzenia, podaj nam numer zamówienia w wiadomości.</p>
-        <div className="flex flex-wrap gap-4 text-gold underline">{user&&<a href="/moje-tnb#moje-materialy">Moje zamówienia</a>}<a href="/kontakt">Kontakt</a><button onClick={()=>showReturn(false)}>Zamknij</button></div>
+        <div className="flex flex-wrap gap-4 text-gold underline">{user&&<a href="/moje-tnb#zamowienia">Moje zamówienia</a>}<a href="/kontakt">Kontakt</a><button onClick={()=>showReturn(false)}>Zamknij</button></div>
       </section>}
       <PageHeading eyebrow="Wiedza dla ojców" title="Biblioteka TNB" intro={DESC} />
 
       <div className="mx-auto max-w-[1200px] px-5 pt-5 pb-10 lg:px-14 lg:pt-6">
-        {!category && !q.trim() && (!access || access === "premium") && (!kind || kind === "pdf") && <ExtraProducts digitalOnly={!!kind} />}
         <a className="mb-5 inline-block text-sm text-gold underline" href="/sklep">Gadżety i dodatki · Sklep TnB →</a><AiRecommender />
         <div className="space-y-5 border border-border/60 bg-surface-deep p-5 sm:p-6">
           <label className="relative block">
@@ -118,6 +118,7 @@ function Library() {
           </div>
         </div>
 
+        {hasGoods&&<div className="mt-6"><ExtraProducts digitalOnly={false} access={access??""} search={q}/></div>}
         <div className="mt-10">
           {list.isLoading ? (
             <p className="text-sm text-muted-foreground">Ładowanie materiałów…</p>
@@ -125,7 +126,7 @@ function Library() {
             <div className="border border-destructive/50 p-5 text-sm text-foreground/80">
               Nie udało się wczytać biblioteki. <button className="text-gold underline" onClick={() => list.refetch()}>Spróbuj ponownie</button>
             </div>
-          ) : !list.data?.length ? (
+          ) : !list.data?.length ? hasGoods?null:(
             <div className="border border-gold/40 bg-surface-deep p-8 text-center">
               <p className="font-display text-2xl font-semibold uppercase text-foreground">{filtered ? "Brak wyników" : "Biblioteka jest jeszcze pusta"}</p>
               <p className="mt-3 text-sm text-foreground/70">

@@ -41,7 +41,7 @@ function destination(item: Notice, admin: boolean) {
       category: office ? "Sprzedaż" : "Zakupy",
       title: first,
       detail: rest.join(" · "),
-      url: office ? "/admin/platnosci#sprzedaz-" + id : "/moje-tnb#moje-materialy",
+      url: office ? "/admin/platnosci#sprzedaz-" + id : "/moje-tnb#zamowienia",
       label: office ? (first === "Nowe zamówienie" ? "Sprawdź wpłatę" : "Obsłuż zamówienie") : "Zobacz zakup",
     };
   }

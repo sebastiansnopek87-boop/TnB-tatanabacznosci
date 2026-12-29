@@ -51,7 +51,7 @@ function ItemPage() {
   return (
     <PageShell>
       <div className="mx-auto max-w-3xl px-5 py-12 lg:py-16">
-        <Link to="/biblioteka" className="text-[0.72rem] uppercase tracking-[0.14em] text-gold hover:text-gold-bright">← Wróć do biblioteki</Link>
+        <Link to={q.data?.item.sector==="shop"?"/sklep":"/biblioteka"} className="text-[0.72rem] uppercase tracking-[0.14em] text-gold hover:text-gold-bright">← {q.data?.item.sector==="shop"?"Wróć do sklepu":"Wróć do biblioteki"}</Link>
         {!ready || q.isLoading ? (
           <p className="mt-10 text-sm text-muted-foreground">Ładowanie materiału…</p>
         ) : q.error ? (

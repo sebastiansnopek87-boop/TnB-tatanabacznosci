@@ -1691,6 +1691,9 @@ export type Database = {
       }
       library_items: {
         Row: {
+          sector: "shop" | "library"
+          activity: "business" | "paid"
+          deleted_at: string | null
           access: string
           audience: string
           author_name: string
@@ -1718,6 +1721,9 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          sector?: "shop" | "library"
+          activity?: "business" | "paid"
+          deleted_at?: string | null
           access?: string
           audience?: string
           author_name?: string
@@ -1744,6 +1750,9 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          sector?: "shop" | "library"
+          activity?: "business" | "paid"
+          deleted_at?: string | null
           access?: string
           audience?: string
           author_name?: string

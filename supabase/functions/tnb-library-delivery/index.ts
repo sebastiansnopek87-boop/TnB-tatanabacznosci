@@ -192,7 +192,7 @@ async function confirmOnline(s:Db,req:Request,url:URL){
 }
 const steps=["Pakowanie","Oczekuje na nadanie","Odebrano od nadawcy","W drodze","W doręczeniu","Doręczono"];
 const placement=z.object({sector:z.enum(["library","shop"]),activity:z.enum(["business","paid"])});
-const stockInput=z.object({description:z.string().trim().max(3000).default(""),image:z.string().regex(/^products\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.jpg$/).or(z.literal("")).default(""),sector:placement.shape.sector.default("library"),activity:placement.shape.activity.default("business"),id:z.string().uuid(),name:z.string().trim().min(2).max(120),price:z.number().int().min(100).max(10000000),stock:z.number().int().min(0).max(100000),enabled:z.boolean()});
+const stockInput=z.object({description:z.string().trim().max(3000).default(""),image:z.string().regex(/^products\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.jpg$/).or(z.literal("")).default(""),sector:placement.shape.sector.default("library"),activity:placement.shape.activity.default("business"),id:z.string().uuid(),name:z.string().trim().min(2).max(120),price:z.number().int().min(0).max(10000000).refine(n=>n===0||n>=100),stock:z.number().int().min(0).max(100000),enabled:z.boolean()});
 function validMerchant(m:z.infer<typeof merchantInput>){
  if(!m.terms||m.name.length<4||m.address.length<8||!EMAIL.test(m.email)||!/^[0-9]{26}$/.test(m.account)||/test|fikcyjn|example\./i.test(JSON.stringify(m)))return false;
  if(m.nip && (!/^\d{10}$/.test(m.nip)||[6,5,7,2,3,4,5,6,7].reduce((a,v,i)=>a+v*Number(m.nip[i]),0)%11!==Number(m.nip[9])))return false;
@@ -203,7 +203,7 @@ const officeFields=fields+",buyer,email,delivery,bank_ref,rules";
 type Sale={payment:string;parcel:{label:string;carrier?:string;number?:string}[];id:string;stage:string;receipt_no:number;buyer:string;email:string;seller:z.infer<typeof merchantInput>;total:number;lines:Array<Goods&{qty:number}>;delivery:{method:string;fee:number}|null};
 async function sendOrder(s:Db,o:Sale,token:string,dispatch:string) {
  const ref="TNB-"+o.receipt_no;
- const state:Record<string,string>={pending:["payu","p24"].includes(o.payment)?"Oczekujemy na płatność online":"Oczekujemy na przelew",paid:"Wpłata potwierdzona",shipped:"Przesyłka nadana",cancelled:"Zamówienie anulowane",refunded:"Zwrot potwierdzony"};
+ const state:Record<string,string>={pending:["payu","p24"].includes(o.payment)?"Oczekujemy na płatność online":"Oczekujemy na przelew",paid:o.payment==="free"?"Zamówienie bezpłatne":"Wpłata potwierdzona",shipped:"Przesyłka nadana",cancelled:"Zamówienie anulowane",refunded:"Zwrot potwierdzony"};
  const last=o.parcel?.at(-1);
  const pay=o.stage!=="pending"?"":o.payment==="blik"?" Przelew BLIK na telefon "+o.seller.account+". Tytuł "+ref:o.payment!=="bank"?" Płatność online przez "+o.payment+".":o.stage==="pending"?" Przelew na rachunek "+o.seller.account+". Tytuł przelewu "+ref+".":"";
  const title=ref+" · "+(last&&o.stage!=="refunded"?last.label:state[o.stage])+(last?.number?" · "+last.carrier+" "+last.number:"");
@@ -228,15 +228,15 @@ const cartInput = z.discriminatedUnion("op", [
   z.object({ op: z.literal("configure"), revision: z.number().int(), methods: z.array(shipOption).max(30) }),
   z.object({ op: z.literal("mine") }),
   z.object({ op: z.literal("receipt"), token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }),
-  z.object({ op: z.literal("checkout"),payment:z.enum(["bank","blik","p24","payu"]).default("bank"), instant:z.boolean(), request: z.string().uuid(), buyer: z.string().trim().min(2).max(100),
+  z.object({ op: z.literal("checkout"),payment:z.enum(["bank","blik","p24","payu","free"]).default("bank"), instant:z.boolean(), request: z.string().uuid(), buyer: z.string().trim().min(2).max(100),
     email: z.string().trim().toLowerCase().email().max(254), accept: z.literal(true),
-    lines: z.array(z.object({id:z.string().min(1).max(80), qty:z.number().int().min(1).max(20), price:z.number().int().positive()})).min(1).max(30),
-    revision: z.number().int(), total: z.number().int().positive(),
+    lines: z.array(z.object({id:z.string().min(1).max(80), qty:z.number().int().min(1).max(20), price:z.number().int().nonnegative()})).min(1).max(30),
+    revision: z.number().int(), total: z.number().int().nonnegative(),
     address: z.object({method:z.string(), street:z.string().trim().min(3).max(130), city:z.string().trim().min(2).max(80),
       code:z.string().regex(/^\d{2}-\d{3}$/), point:z.string().trim().max(120)}).nullable()
   })
 ]);
-type Goods = {description?:string;image?:string;slug?:string;imageUrl?:string;sector?:string;activity?:string;extra?:boolean;id:string; name:string; price:number; physical:boolean; stock:number; sample:boolean};
+type Goods = {access?:string;description?:string;image?:string;slug?:string;imageUrl?:string;sector?:string;activity?:string;extra?:boolean;id:string; name:string; price:number; physical:boolean; stock:number; sample:boolean};
 async function cart(s:Db, req:Request, raw:unknown) {
   const cmd = cartInput.parse(raw);
   const u = await member(s,req);
@@ -265,8 +265,8 @@ async function cart(s:Db, req:Request, raw:unknown) {
       if(!data)throw new HttpError(503,"Nie można pobrać podglądu.");
       return {image,imageUrl:data.signedUrl};
     }
-    if(new Set(cmd.goods.map(g=>g.id)).size!==cmd.goods.length||cmd.goods.some(g=>g.image&&!g.image.startsWith("products/"+g.id+"/")))throw new HttpError(400,"Sprawdź identyfikatory i zdjęcia produktów.");
-    const {data,error}=await s.from("tnb_cart_settings").update({goods:cmd.goods,placement:cmd.placement,revision:cmd.revision+1})
+    if(new Set(cmd.goods.map(g=>g.id)).size!==cmd.goods.length||cmd.goods.some(g=>(examples[g.id]&&g.price===0)||g.image&&!g.image.startsWith("products/"+g.id+"/")))throw new HttpError(400,"Sprawdź identyfikatory i zdjęcia produktów.");
+    const {data,error}=await s.from("tnb_cart_settings").update({goods:cmd.goods,revision:cmd.revision+1})
       .eq("id",true).eq("revision",cmd.revision).select("revision").maybeSingle();
     if(error||!data)throw new HttpError(409,"Zapis nie powiódł się. Sprawdź aktualny stan magazynu przed ponowieniem.");
     await logEvent(s,{type:"cart_inventory",actor:u.id,objectKind:"payment",objectId:String(u.id),result:"ok"});
@@ -383,11 +383,11 @@ async function cart(s:Db, req:Request, raw:unknown) {
   const methods=z.array(shipOption).parse(cfg.methods).filter(m=>m.enabled);
   const products: Goods[]=[];
   for(const p of z.array(stockInput).parse(cfg.goods)) if(p.enabled)products.push({...p,extra:true,physical:!examples[p.id],sample:false});
-  const {data:books,error}=await s.from("library_items").select("id,title,price_amount,status,slug,summary,cover_url,updated_at")
-    .eq("access","premium").eq("purchasable",true).gte("price_amount",100);
+  const {data:books,error}=await s.from("library_items").select("id,title,price_amount,status,slug,summary,cover_url,updated_at,sector,activity,access,purchasable")
+    .eq("status","published");
   if(error) throw new HttpError(503,"Błąd katalogu.");
-  for(const p of books ?? []) if(p.status==="published" && !p.slug.startsWith("tnb-test-"))
-    products.push({...(cfg.placement?.[p.id]??{sector:"library",activity:"business"}),id:p.id,name:p.title,slug:p.slug,description:p.summary,imageUrl:p.cover_url?Deno.env.get("SUPABASE_URL")+"/functions/v1/tnb-assets?kind=library&id="+p.id+"&v="+encodeURIComponent(p.updated_at):"",price:p.price_amount,physical:false,stock:1,sample:p.status==="draft"});
+  for(const p of books ?? []) if(p.status==="published" && !p.slug.startsWith("tnb-test-") && ((p.access==="premium"&&p.purchasable&&p.price_amount>=100)||(cmd.op==="catalog"&&p.sector==="shop"&&p.access!=="premium")))
+    products.push({sector:p.sector??"library",activity:p.activity??"business",access:p.access,id:p.id,name:p.title,slug:p.slug,description:p.summary,imageUrl:p.cover_url?Deno.env.get("SUPABASE_URL")+"/functions/v1/tnb-assets?kind=library&id="+p.id+"&v="+encodeURIComponent(p.updated_at):"",price:p.price_amount??0,physical:false,stock:1,sample:p.status==="draft"});
   if(cmd.op==="catalog") return {products:await pictures(products),methods,options:["bank",...(cfg.blik?["blik"]:[]),...Object.keys(cfg.gateways??{})],revision:cfg.revision,active:cfg.sales_open,seller:cfg.sales_open?{...cfg.merchant,account:""}:null};
   if(cmd.op!=="checkout") throw new HttpError(400,"Brak operacji.");
   if(!cfg.sales_open||!cfg.merchant||cfg.revision!==cmd.revision)throw new HttpError(409,"Sprzedaż niedostępna lub zmieniono ofertę. Odśwież koszyk.");
@@ -413,7 +413,7 @@ async function cart(s:Db, req:Request, raw:unknown) {
     throw new HttpError(409,"Sprawdź adres i aktualną metodę dostawy.");
   const delivery=physical && method ? {...cmd.address,method:method.name,fee:method.fee} : null;
   const total=lines.reduce((v,l)=>v+l.price*l.qty,0)+(delivery?.fee??0);
-  if(cmd.total!==total || total>100000000) throw new HttpError(409,"Sprawdź sumę koszyka.");
+  if((total===0)!==(cmd.payment==="free")||total===0&&lines.some(l=>!l.physical)||cmd.total!==total || total>100000000) throw new HttpError(409,"Sprawdź sumę koszyka.");
   const ip=await hashIp(req.headers.get("cf-connecting-ip") || req.headers.get("x-forwarded-for")?.split(",")[0] || null);
   const recent=()=>s.from("tnb_cart_orders").select("id",{count:"exact",head:true}).gte("created_at",new Date(Date.now()-3600000).toISOString());
   for(const check of [recent().eq("email",cmd.email),...(ip?[recent().eq("ip_hash",ip)]:[])]){

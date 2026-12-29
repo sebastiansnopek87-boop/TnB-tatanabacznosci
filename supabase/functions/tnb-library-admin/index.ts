@@ -105,6 +105,8 @@ async function processPdf(s: Db, itemId: string, input: { originalPath: string; 
 
 const Id = z.string().uuid();
 const ItemSchema = z.object({
+  sector:z.enum(["library","shop"]).optional(),
+  activity:z.enum(["business","paid"]).optional(),
   id: Id.nullable(),
   title: z.string().trim().min(2).max(200),
   slug: z.string().trim().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/).max(120),
@@ -211,7 +213,7 @@ async function handle(s: Db, req: Request, raw: unknown) {
     return {ok:true};
   }
   if (input.action === "adminListLibrary") {
-    let query = s.from("library_items").select("deleted_at,id,slug,title,summary,category,kind,status,access,cover_url,author_name,published_at,created_at,updated_at,price_amount").order("updated_at", { ascending: false }).limit(500);
+    let query = s.from("library_items").select("sector,activity,deleted_at,id,slug,title,summary,category,kind,status,access,cover_url,author_name,published_at,created_at,updated_at,price_amount").order("updated_at", { ascending: false }).limit(500);
     query=input.data.trash?query.not("deleted_at","is",null):query.is("deleted_at",null);
     if (input.data.status !== "all") query = query.eq("status", input.data.status);
     if (input.data.category) query = query.eq("category", input.data.category);
@@ -233,7 +235,7 @@ async function handle(s: Db, req: Request, raw: unknown) {
     const price = d.price ? Math.round(Number(d.price.replace(",", ".")) * 100) : null;
     if (d.access === "premium" && d.purchasable && !price) throw new HttpError(400, "Podaj cenę, aby materiał premium był dostępny do zakupu.");
     if (price !== null && price < 100) throw new HttpError(400, "Cena musi wynosić co najmniej 1 zł.");
-    const meta = { subtitle: d.subtitle, sales_description: d.sales_description, audience: d.audience, reader_value: d.reader_value, title: d.title, slug: d.slug, summary: d.summary, category: d.category, kind: d.kind, access: d.access, status: d.status, author_name: d.author_name,
+    const meta = { sector:d.sector,activity:d.activity,subtitle: d.subtitle, sales_description: d.sales_description, audience: d.audience, reader_value: d.reader_value, title: d.title, slug: d.slug, summary: d.summary, category: d.category, kind: d.kind, access: d.access, status: d.status, author_name: d.author_name,
       price_amount: d.access === "premium" ? price : null, purchasable: d.access === "premium" && d.purchasable,
       payment_product_id: d.payment_product_id || null, delivery_method: d.delivery_method, free_delivery: d.free_delivery };
     const {data:id,error}=await s.rpc("tnb_save_library_product",{p_id:d.id,p_meta:meta,p_body:d.body,p_url:d.external_url});

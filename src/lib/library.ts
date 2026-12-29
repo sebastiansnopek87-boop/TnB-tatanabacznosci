@@ -19,12 +19,12 @@ export type LibraryItem = {
   id: string; slug: string; title: string; summary: string; category: string; kind: Kind;
   cover_url: string | null; access: Access; author_name: string; published_at: string | null; updated_at: string;
   price_amount: number | null; currency: string; delivery_method: Delivery; purchasable: boolean; free_delivery: FreeDelivery;
-  subtitle: string; sales_description: string; audience: string; reader_value: string; status?: Status;
+  sector?:"shop"|"library"; subtitle: string; sales_description: string; audience: string; reader_value: string; status?: Status;
 };
 // The storage path of the file stays out of the page: the reader only needs to know that a file exists.
 export type LibraryContent = { body: string; has_file: boolean; file_name: string | null; external_url: string | null };
 
-const COLS = "id, slug, title, summary, category, kind, cover_url, access, author_name, published_at, updated_at, price_amount, currency, delivery_method, purchasable, free_delivery, subtitle, sales_description, audience, reader_value";
+const COLS = "sector, id, slug, title, summary, category, kind, cover_url, access, author_name, published_at, updated_at, price_amount, currency, delivery_method, purchasable, free_delivery, subtitle, sales_description, audience, reader_value";
 
 export const coverSrc = (it: { id: string; cover_url: string | null; updated_at: string }) =>
   it.cover_url ? publicAssetUrl("library", it.id, it.updated_at) : null;
@@ -45,7 +45,7 @@ export async function listCategories() {
 }
 
 export async function listLibrary(f: { q: string; category: string | null; access: Access | null; kind?: Kind | null; sort?: "newest" | "az" }) {
-  let q = supabase.from("library_items").select(COLS).eq("status", "published");
+  let q = supabase.from("library_items").select(COLS).eq("status", "published").eq("sector","library");
   q = f.sort === "az" ? q.order("title", { ascending: true }).order("id") : q.order("published_at", { ascending: false }).order("id");
   q = q.limit(200);
   if (f.kind) q = q.eq("kind", f.kind);

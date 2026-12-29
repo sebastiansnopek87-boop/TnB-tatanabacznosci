@@ -24,7 +24,7 @@ function FreeFile({ id }: { id: string }) {
     <Button size="sm" variant="outline" disabled={busy} onClick={prepare}>{busy ? "Przygotowuję…" : "Przygotuj PDF"}</Button>;
 }
 
-export function MyPurchases() { return <><BasketHistory/><LibraryCollection/></>; }
+export function MyPurchases() { return <><BasketHistory downloads/><LibraryCollection/></>; }
 function LibraryCollection() {
   const { user } = useAuth();
   const uid = user?.id;
