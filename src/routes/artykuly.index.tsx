@@ -37,19 +37,24 @@ function Articles() {
 
   return (
     <PageShell>
-      <PageHeading eyebrow="Artykuły" title="Artykuły" intro="Myśli, doświadczenia i historie, którymi chcę się z Wami podzielić. To teksty redakcyjne — rozmawiać o nich możesz w Rozmowach społeczności." />
+      <PageHeading eyebrow="" title="Artykuły" />
       <div className="mx-auto max-w-[1200px] px-5 pt-5 pb-10 lg:px-14 lg:pt-6 lg:pb-14">
         {items.length > 0 && (
-          <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-2 lg:gap-4">
             <div className="relative max-w-md">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Szukaj w artykułach…" aria-label="Szukaj w artykułach" className="pl-9" maxLength={80} />
+              <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Szukaj w artykułach…" aria-label="Szukaj w artykułach" className="h-11 pl-9 text-base" maxLength={80} />
             </div>
             {used.length > 0 && (
-              <div className="flex flex-wrap gap-2" role="group" aria-label="Kategorie">
+              <>
+              <select aria-label="Kategoria artykułów" className="min-h-11 w-full min-w-0 rounded-lg border border-gold/30 bg-card px-3 text-base text-gold lg:hidden" value={cat??""} onChange={e=>setCat(e.target.value||null)}>
+                <option value="">Wszystkie kategorie</option>
+                {used.map(c=><option key={c.slug} value={c.slug}>{c.name}</option>)}
+              </select>
+              <div className="hidden flex-wrap gap-2 lg:flex" role="group" aria-label="Kategorie">
                 <button type="button" className={chip(!cat)} aria-pressed={!cat} onClick={() => setCat(null)}>Wszystkie</button>
                 {used.map((c) => <button key={c.slug} type="button" className={chip(cat === c.slug)} aria-pressed={cat === c.slug} onClick={() => setCat(c.slug)}>{c.name}</button>)}
-              </div>
+              </div></>
             )}
           </div>
         )}
@@ -60,7 +65,7 @@ function Articles() {
         ) : shown.length === 0 ? (
           <p className="mt-10 text-sm text-muted-foreground">Brak artykułów pasujących do wyszukiwania.</p>
         ) : (
-          <div className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-4 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {shown.map((a) => <ArticleCard key={a.id} a={a} category={name(a.category)} />)}
           </div>
         )}
