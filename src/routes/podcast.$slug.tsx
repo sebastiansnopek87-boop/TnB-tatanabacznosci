@@ -1,3 +1,4 @@
+import { Opinions } from "@/components/tnb/EpisodeOpinions";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Clock, ExternalLink, Headphones, Lock } from "lucide-react";
@@ -77,6 +78,7 @@ function EpisodePage() {
         <div className="mt-6 space-y-4 text-[0.95rem] leading-[1.8] text-foreground/80">
           {paras(e.description).map((p, i) => <p key={i} className="whitespace-pre-line break-words">{p}</p>)}
         </div>
+        {e.category!=="muzyka"&&<Opinions key={e.id} episode={e.id}/>}
         <EpisodeNavigation current={e} episodes={episodes.filter((item: PublicEpisode)=>(item.category==="muzyka")===(e.category==="muzyka"))} unavailable={unavailable} />
       </article>
     </PageShell>
