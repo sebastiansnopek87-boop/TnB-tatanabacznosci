@@ -28,7 +28,7 @@ export type Catalog = {options:string[];
   methods: Delivery[];
   revision: number;
 };
-export type Order = {payment:string;payment_url?:string;parcel:{at:string;label:string;carrier?:string;number?:string}[];documents:{at:string;number:string;type:string}[];
+export type Order = {payment:string;payment_url?:string;parcel:{at:string;label:string;carrier?:string;number?:string}[];documents:{invoice?:{seller:{name:string;address:string;nip:string};buyer:string;address:string;sale:string;basis:string;total:number;rows:{name:string;qty:number;price:number;rate:string;net:number;vat:number;gross:number}[]};at:string;number:string;type:string}[];
   receipt_no: number;
   stage: string;
   seller: Merchant;
