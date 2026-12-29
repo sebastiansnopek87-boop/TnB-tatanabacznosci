@@ -31,6 +31,11 @@ export const VARIABLES: VarDef[] = [
   { key: "zakonczenie", label: "Zakończenie newslettera", sample: "Do przeczytania — Sebastian" },
   { key: "link_do_artykulu", label: "Link do artykułu", sample: "https://tatanabacznosci.pl/artykuly/przyklad", url: true },
   { key: "link_wypisu", label: "Link do wypisania z newslettera", sample: "https://tatanabacznosci.pl/newsletter/wypisz?token=przyklad", url: true, sensitive: true },
+  { key: "numer_paczki", label: "Numer paczki (śledzenie)", sample: "6800123456789001234567" },
+  { key: "link_sledzenia", label: "Link do śledzenia paczki", sample: "https://inpost.pl/sledzenie-przesylek?number=6800123456789001234567", url: true },
+  { key: "przewoznik", label: "Przewoźnik", sample: "InPost" },
+  { key: "numer_faktury", label: "Numer faktury", sample: "TNB/2026/0042" },
+  { key: "link_do_faktury", label: "Link do faktury PDF", sample: "https://tatanabacznosci.pl/sklep/faktura/TNB-2026-0042", url: true, sensitive: true },
 ];
 export const VAR_MAP: Record<string, VarDef> = Object.fromEntries(VARIABLES.map((v) => [v.key, v]));
 export const AUTO_VARS = ["nazwa_platformy"];
@@ -115,6 +120,11 @@ const DEFS_RAW = [
     { subject: "Zwrot za {{numer_zamowienia}}", heading: "Zwrot płatności", lines: [hi, "Zwróciliśmy {{kwota}} za zamówienie {{numer_zamowienia}}."] }),
   E("order_admin_new", "zamowienia", "Nowe zamówienie (administrator)", "Powiadomienie administratora o nowym zamówieniu.", "admin", "integrated",
     { subject: "Nowe zamówienie {{numer_zamowienia}}", heading: "Nowe zamówienie", lines: ["Złożono zamówienie {{numer_zamowienia}} na „{{tytul_materialu}}” ({{kwota}})."], cta: { label: "Otwórz panel", v: "link_do_panelu" } }),
+
+  E("order_shipped", "zamowienia", "Wysyłka fizyczna nadana", "Numer paczki i link do śledzenia po nadaniu przez przewoźnika.", "user", "integrated",
+    { subject: "Paczka nadana — {{numer_zamowienia}}", heading: "Twoja paczka w drodze", lines: [hi, "Zamówienie {{numer_zamowienia}} zostało nadane przez {{przewoznik}}.", "Numer paczki: {{numer_paczki}}.", "Śledź przesyłkę pod linkiem poniżej."], cta: { label: "Śledź paczkę", v: "link_sledzenia" } }),
+  E("order_invoice", "zamowienia", "Faktura wystawiona", "Powiadomienie o wystawieniu faktury z linkiem do PDF.", "user", "integrated",
+    { subject: "Faktura {{numer_faktury}} — {{numer_zamowienia}}", heading: "Twoja faktura jest gotowa", lines: [hi, "Wystawiliśmy fakturę {{numer_faktury}} do zamówienia {{numer_zamowienia}}.", "Dokument pobierzesz przyciskiem poniżej."], cta: { label: "Pobierz fakturę PDF", v: "link_do_faktury" } }),
 
   E("meeting_registration", "spotkania", "Zgłoszenie na spotkanie", "Potwierdzenie przyjęcia zgłoszenia.", "user", "integrated",
     { subject: "Zgłoszenie przyjęte — {{data_spotkania}}", heading: "Zgłoszenie przyjęte", lines: [hi, "Przyjęliśmy zgłoszenie na spotkanie {{data_spotkania}} o {{godzina_spotkania}}."] }),

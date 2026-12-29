@@ -5,6 +5,7 @@ import { z } from "zod";
 import { EVENT_MAP, DEFAULT_TEMPLATES } from "./registry.ts";
 import { render, maskSensitive, stripSensitive, type Vars } from "./render.ts";
 import { sendSmtpMail, smtpConfig, smtpSender, loadSmtpFromVault } from "../_shared/smtp.ts";
+import { createShipment as inpostCreateShipment, testConnection as inpostTest, type InPostConfig } from "../_shared/shipping-inpost.ts";
 import { FREE_MATERIAL_TTL_HOURS, isBotSubmission, isFreeMaterialTokenExpired, resolveFreeMaterialMode } from "./delivery-policy.ts";
 import { createFreeMaterialToken, hashFreeMaterialToken } from "./token.ts";
 import { resolveLibraryFilePath } from "../_shared/library-file-access.ts";
@@ -65,8 +66,8 @@ async function notificationContext(s: Db) {
   ]);
   return { settings, platform: platform?.platform_name || "Tata Na Baczności" };
 }
-async function dispatchFreeMaterial(s: Db, input: { to: string; firstName: string; title: string; summary: string; link: string; id: string; admin?: boolean; hours?: number; cart?: boolean; operation?:string; dispatch?:string }) {
-  const key = input.cart ? (input.admin ? "order_admin_new" : input.operation==="paid"?"order_paid":"order_created") : input.admin ? "library_free_admin" : "library_free_material", event = EVENT_MAP[input.cart ? key : "library_free_material"];
+async function dispatchFreeMaterial(s: Db, input: { to: string; firstName: string; title: string; summary: string; link: string; id: string; admin?: boolean; hours?: number; cart?: boolean; operation?:string; dispatch?:string; trackingNumber?:string; trackingUrl?:string; carrier?:string; invoiceNumber?:string; invoiceLink?:string; orderNumber?:string; pickupReady?:boolean }) {
+  const key = input.cart ? (input.admin ? "order_admin_new" : input.operation==="paid"?"order_paid":input.operation==="shipped"?"order_shipped":input.operation==="invoice"?"order_invoice":input.operation==="pickup_ready"?"order_shipped":"order_created") : input.admin ? "library_free_admin" : "library_free_material", event = EVENT_MAP[input.cart ? key : "library_free_material"];
   if (!event || event.integration !== "integrated") return { status: "failed" as const, reason: "event_not_integrated" };
   const [{ settings, platform }, { data: rule }] = await Promise.all([
     notificationContext(s), s.from("notification_rules").select("enabled").eq("event_key", key).maybeSingle()
@@ -99,7 +100,9 @@ async function dispatchFreeMaterial(s: Db, input: { to: string; firstName: strin
   } : input.admin ? { subject: "Bezpłatny odbiór · {{tytul_materialu}}", required: ["tytul_materialu"], html: "<h2>Bezpłatny odbiór</h2><p>{{tytul_materialu}}</p><p>Kwota 0 zł. Szczegóły znajdziesz w historii zgłoszeń Biblioteki.</p>", text: "Bezpłatny odbiór · {{tytul_materialu}} · 0 zł. Sprawdź historię zgłoszeń Biblioteki." } : { key, required: def.required, subject: custom?.subject ?? def.subject, html: custom?.html ?? def.html, text: custom?.text_body ?? def.text };
   const vars: Vars = {
     imie: input.firstName, tytul_materialu: input.title, opis_materialu: input.summary || input.title,
-    waznosc_linku: (input.hours ?? FREE_MATERIAL_TTL_HOURS.email) + " godziny", link_do_materialu: input.link, nazwa_platformy: platform
+    waznosc_linku: (input.hours ?? FREE_MATERIAL_TTL_HOURS.email) + " godziny", link_do_materialu: input.link, nazwa_platformy: platform,
+    ...(input.trackingNumber ? { numer_paczki: input.trackingNumber, link_sledzenia: input.trackingUrl || "", przewoznik: input.carrier || "InPost" } : {}),
+    ...(input.invoiceNumber ? { numer_faktury: input.invoiceNumber, link_do_faktury: input.invoiceLink || "", numer_zamowienia: input.orderNumber || "" } : {})
   };
   if (input.admin) { for (const k of Object.keys(vars)) if (k !== "tytul_materialu" && k !== "nazwa_platformy" && !(input.cart && k === "opis_materialu")) delete vars[k]; }
   const rendered = render(tpl, vars, tpl.required);
@@ -205,6 +208,19 @@ async function confirmOnline(s:Db,req:Request,url:URL){
  .eq("id",id).eq("stage","pending").eq("gateway_ref",n.providerRef).select(officeFields).maybeSingle();
  if(!data)return json({},503);
  if(paid)await sendOrder(s,data as unknown as Sale,token,"paid");
+ // Automatyczne zlecenie wysyłki InPost dla opłaconych zamówień fizycznych (nieblokujące).
+ if(paid){
+  const sale=data as unknown as Sale;
+  const inpost=await autoInpostShip(s,sale.id,"TNB-"+sale.receipt_no,sale.email,sale.buyer,sale.delivery,sale.seller).catch(()=>null);
+  if(inpost?.trackingNumber)await sendShippedNotice(s,sale,token,inpost.trackingNumber,inpost.trackingUrl,"InPost").catch(()=>null);
+  // Sprawdź, czy trigger tnb_book_payment wystawił fakturę automatycznie (billing konsumencki).
+  const {data:inv}=await s.from("tnb_consumer_invoices").select("serial_no,year_pl").eq("order_id",sale.id).maybeSingle();
+  if(inv){
+   const invoiceNumber=`TNB/K/${inv.year_pl}/${inv.serial_no}`;
+   const invoiceLink="https://tatanabacznosci.pl/biblioteka#odbior="+token+"&faktura=1";
+   await sendInvoiceNotice(s,sale,token,invoiceNumber,invoiceLink).catch(()=>null);
+  }
+ }
  return api.ack();
 }
 const steps=["Pakowanie","Oczekuje na nadanie","Odebrano od nadawcy","W drodze","W doręczeniu","Doręczono"];
@@ -227,11 +243,67 @@ async function sendOrder(s:Db,o:Sale,token:string,dispatch:string) {
  await s.from("tnb_cart_orders").update({mail_status:buyer.status+" / "+office.status}).eq("id",o.id).eq("stage",o.stage);
  return {ref,name:o.seller.name,account:o.seller.account,mailed:buyer.status==="sent",total:o.total};
 }
+
+// Automatyczne zlecenie wysyłki InPost po opłaceniu zamówienia z produktami fizycznymi.
+// Zwraca numer śledzenia zapisany w parcel, albo null gdy nie skonfigurowano, błąd lub odbiór osobisty.
+async function autoInpostShip(s:Db,orderId:string,orderNumber:string,email:string,buyer:string,delivery:{method:string;fee:number;street?:string;city?:string;code?:string;point?:string;pickup?:boolean;phone?:string}|null,seller:{name:string}){
+ if(!delivery||delivery.pickup||/^odbiór osobisty/i.test(delivery.method))return null;
+ const {data:cfg}=await s.from("tnb_cart_settings").select("inpost").eq("id",true).maybeSingle();
+ const inpostKey=cfg?.inpost?.key;
+ if(!inpostKey)return null;
+ const {data:cred}=await s.rpc("tnb_inpost_get",{k:inpostKey});
+ if(!cred?.token||!cred?.organization)return null;
+ const config:InPostConfig={token:cred.token,organization:cred.organization};
+ const parts=(buyer||"").trim().split(/\s+/);
+ const firstName=parts[0]||"Klient";
+ const lastName=parts.slice(1).join(" ")||"TNB";
+ if(!delivery.phone)return null;
+ const result=await inpostCreateShipment(config,{
+   orderId,orderNumber,email,phone:delivery.phone,firstName,lastName,
+   street:delivery.street||"",city:delivery.city||"",code:(delivery.code||"").replace("-",""),
+   point:delivery.point||null,pickup:false
+ }).catch(()=>({ok:false,reason:"network_error"}as const));
+ if(!result.ok)return null;
+ const {data:o}=await s.from("tnb_cart_orders").select("parcel,stage").eq("id",orderId).eq("is_test",false).maybeSingle();
+ if(!o||o.stage!=="paid")return null;
+ const now=new Date().toISOString();
+ const parcel=[...(o.parcel||[]),{at:now,label:"Nadanie",carrier:"InPost",number:result.trackingNumber}];
+ await s.from("tnb_cart_orders").update({parcel}).eq("id",orderId).eq("stage","paid");
+ return {trackingNumber:result.trackingNumber,trackingUrl:result.trackingUrl,shipmentId:result.shipmentId,labelUrl:result.labelUrl};
+}
+
+// Powiadomienie o nadaniu paczki (order_shipped) — wysyłane po automatycznym lub ręcznym nadaniu.
+async function sendShippedNotice(s:Db,o:Sale,token:string,trackingNumber:string,trackingUrl:string,carrier:string){
+ const ref="TNB-"+o.receipt_no;
+ const title=ref+" · Przesyłka nadana · "+carrier+" "+trackingNumber;
+ const summary="Zamówienie "+ref+" zostało nadane przez "+carrier+". Numer paczki: "+trackingNumber+".";
+ const send=(admin:boolean)=>dispatchFreeMaterial(s,{admin,cart:true,id:o.id,to:o.email,firstName:o.buyer,operation:"shipped",dispatch:"shipped",
+   title,summary,link:"https://tatanabacznosci.pl/biblioteka#odbior="+token,
+   trackingNumber,trackingUrl,carrier,orderNumber:ref}).catch(()=>({status:"failed"}));
+ const [buyer,office]=await Promise.all([send(false),send(true)]);
+ await s.from("tnb_cart_orders").update({mail_status:buyer.status+" / "+office.status}).eq("id",o.id);
+ return {mailed:buyer.status==="sent"};
+}
+
+// Powiadomienie o wystawieniu faktury (order_invoice) — wysyłane po wygenerowaniu dokumentu.
+async function sendInvoiceNotice(s:Db,o:Sale,token:string,invoiceNumber:string,invoiceLink:string){
+ const ref="TNB-"+o.receipt_no;
+ const title=ref+" · Faktura "+invoiceNumber;
+ const summary="Wystawiliśmy fakturę "+invoiceNumber+" do zamówienia "+ref+". Dokument pobierzesz w panelu zamówienia.";
+ const send=(admin:boolean)=>dispatchFreeMaterial(s,{admin,cart:true,id:o.id,to:o.email,firstName:o.buyer,operation:"invoice",dispatch:"invoice",
+   title,summary,link:"https://tatanabacznosci.pl/biblioteka#odbior="+token,
+   invoiceNumber,invoiceLink,orderNumber:ref}).catch(()=>({status:"failed"}));
+ const [buyer,office]=await Promise.all([send(false),send(true)]);
+ await s.from("tnb_cart_orders").update({mail_status:buyer.status+" / "+office.status}).eq("id",o.id);
+ return {mailed:buyer.status==="sent"};
+}
 const cartInput = z.discriminatedUnion("op", [
   z.object({op:z.literal("productImage"),id:z.string().uuid(),image:z.string().min(20).max(2100000)}),
   z.object({op:z.literal("inventory"),goods:z.array(stockInput).max(200),placement:z.record(z.string().uuid(),placement),revision:z.number().int()}),
  z.object({op:z.literal("gateway"),g:processor,revision:z.number().int(),credentials:keys.nullable()}),
  z.object({op:z.literal("ledger"),month:z.string().regex(/^20\d\d-(0[1-9]|1[012])$/)}),
+ z.object({op:z.literal("inpost"),id:z.string().uuid()}),
+ z.object({op:z.literal("inpostConfig"),token:z.string().trim().min(10).max(500),organization:z.string().trim().min(1).max(60),revision:z.number().int(),test:z.boolean().optional()}),
  z.object({op:z.literal("opinions"),episode:z.string().uuid()}),
  z.object({op:z.literal("opinionAdmin"),state:z.enum(["pending","published","hidden"])}),
  z.object({op:z.literal("opinionSet"),id:z.string().uuid(),state:z.enum(["published","hidden","delete"])}),
@@ -253,7 +325,7 @@ const cartInput = z.discriminatedUnion("op", [
     lines: z.array(z.object({id:z.string().min(1).max(80), qty:z.number().int().min(1).max(20), price:z.number().int().nonnegative()})).min(1).max(30),
     revision: z.number().int(), total: z.number().int().nonnegative(),
     address: z.object({method:z.string(), street:z.string().trim().max(130), city:z.string().trim().max(80),
-      code:z.string().max(6), point:z.string().trim().max(120)}).nullable()
+      code:z.string().max(6), point:z.string().trim().max(120), phone:z.string().trim().max(20).optional()}).nullable()
   })
 ]);
 type Goods = {access?:string;description?:string;image?:string;slug?:string;imageUrl?:string;sector?:string;activity?:string;extra?:boolean;id:string; name:string; price:number; physical:boolean; stock:number; sample:boolean};
@@ -340,6 +412,49 @@ async function cart(s:Db, req:Request, raw:unknown) {
    if(error||!Array.isArray(data))throw new HttpError(503,"Nie odczytano ewidencji sprzedaży.");
    return {entries:data};
   }
+  if(cmd.op==="inpostConfig"){
+   if(!admin||!u)throw new HttpError(403,"Brak uprawnień.");
+   const config:InPostConfig={token:cmd.token,organization:cmd.organization};
+   const test=cmd.test!==false;
+   if(test){
+    const t=await inpostTest(config).catch(()=>({ok:false,detail:"Brak odpowiedzi."}));
+    if(!t.ok)throw new HttpError(409,"InPost nie potwierdził dostępu: "+t.detail);
+   }
+   const {error}=await s.rpc("tnb_inpost_save",{p_token:cmd.token,p_organization:cmd.organization,p_rev:cmd.revision});
+   if(error)throw new HttpError(409,"Nie zapisano. Odśwież panel i sprawdź wersję.");
+   return {ok:true};
+  }
+  if(cmd.op==="inpost"){
+   if(!admin||!u)throw new HttpError(403,"Brak uprawnień.");
+   // Ręczne zlecenie InPost z panelu admin (parcel) dla danego zamówienia.
+   const {data:o}=await s.from("tnb_cart_orders").select("parcel,stage,delivery,buyer,email,receipt_no,seller").eq("id",cmd.id).eq("is_test",false).maybeSingle();
+   if(!o||o.stage!=="paid")throw new HttpError(409,"Zamówienie nie jest opłacone.");
+   const {data:cfg}=await s.from("tnb_cart_settings").select("inpost").eq("id",true).maybeSingle();
+   const inpostKey=cfg?.inpost?.key;
+   if(!inpostKey)throw new HttpError(409,"InPost nie skonfigurowany. Ustaw token w panelu.");
+   const {data:cred}=await s.rpc("tnb_inpost_get",{k:inpostKey});
+   if(!cred?.token||!cred?.organization)throw new HttpError(503,"Nie odczytano danych InPost z Vault.");
+   const config:InPostConfig={token:cred.token,organization:cred.organization};
+   const d=o.delivery as {pickup?:boolean;method:string;street?:string;city?:string;code?:string;point?:string;phone?:string};
+   if(!d.phone)throw new HttpError(409,"W zamówieniu brakuje telefonu odbiorcy — InPost go wymaga. Uzupełnij i ponów.");
+   const result=await inpostCreateShipment(config,{
+     orderId:cmd.id,orderNumber:"TNB-"+o.receipt_no,email:o.email,
+     phone:d.phone,firstName:(o.buyer||"Klient").split(" ")[0],
+     lastName:(o.buyer||"").split(" ").slice(1).join(" ")||"TNB",
+     street:d.street||"",city:d.city||"",code:(d.code||"").replace("-",""),
+     point:d.point||null,pickup:d.pickup??/^odbiór osobisty/i.test(d.method||"")
+   }).catch(()=>({ok:false,reason:"network_error"}as const));
+   if(!result.ok)throw new HttpError(503,"InPost nie utworzył przesyłki: "+result.reason);
+   const now=new Date().toISOString();
+   const parcel=[...(o.parcel||[]),{at:now,label:"Nadanie",carrier:"InPost",number:result.trackingNumber}];
+   const token=createFreeMaterialToken();
+   const {data:updated}=await s.from("tnb_cart_orders").update({parcel,operator_id:u.id,token_hash:await hashFreeMaterialToken(token),token_until:new Date(Date.now()+604800000).toISOString(),mail_status:"pending"})
+    .eq("id",cmd.id).eq("stage","paid").select(officeFields).maybeSingle();
+   if(!updated)throw new HttpError(409,"Nie zapisano. Sprawdź status zamówienia.");
+   const sale=updated as unknown as Sale;
+   await sendShippedNotice(s,sale,token,result.trackingNumber,result.trackingUrl,"InPost");
+   return {ok:true,trackingNumber:result.trackingNumber,trackingUrl:result.trackingUrl};
+  }
   if(cmd.op==="taxSetup"){
    if(!admin||!u)throw new HttpError(403,"Brak uprawnień do konfiguracji faktur.");
    if(cmd.enabled&&!Object.values(cmd.rates).some(Boolean))throw new HttpError(400,"Wybierz stawki VAT produktów.");
@@ -371,6 +486,16 @@ async function cart(s:Db, req:Request, raw:unknown) {
    const result=await s.rpc("tnb_issue_consumer",{p_admin:u.id,p_order:cmd.id,p_payload:payload,p_expected:{total,lines,seller,delivery,documents}});
    if(result.error)throw new HttpError(503,"Brak potwierdzenia wystawienia. Sprawdź dokumenty zamówienia przed ponowieniem.");
    if(!result.data)throw new HttpError(409,"Zamówienie zmieniło się lub ma już fakturę. Odśwież listę.");
+   // Powiadomienie o fakturze (order_invoice) — wysyłane po wystawieniu dokumentu.
+   const token=createFreeMaterialToken();
+   const {data:invOrder}=await s.from("tnb_cart_orders").select(officeFields).eq("id",cmd.id).eq("is_test",false).maybeSingle();
+   if(invOrder){
+    await s.from("tnb_cart_orders").update({token_hash:await hashFreeMaterialToken(token),token_until:new Date(Date.now()+604800000).toISOString(),mail_status:"pending"}).eq("id",cmd.id);
+    const sale=invOrder as unknown as Sale;
+    const invoiceNumber=result.data as string;
+    const invoiceLink="https://tatanabacznosci.pl/biblioteka#odbior="+token+"&faktura=1";
+    await sendInvoiceNotice(s,sale,token,invoiceNumber,invoiceLink).catch(()=>null);
+   }
    return {ok:true};
   }
   if(cmd.op==="gateway"||cmd.op==="parcel"||cmd.op==="document"){
@@ -459,7 +584,22 @@ async function cart(s:Db, req:Request, raw:unknown) {
     if(cmd.action==="cancelled")order=order.is("gateway_ref",null);
     const {data,error}=await order.select(officeFields).maybeSingle();
     if(error||!data)throw new HttpError(409,"Nie zapisano. Sprawdź status, kwotę i unikalny numer operacji.");
-    return cmd.action==="paid"||cmd.action==="resend"?sendOrder(s,data as unknown as Sale,token,cmd.action==="paid"?"paid":crypto.randomUUID()):{ok:true};
+    if(cmd.action==="paid"){
+      const result=await sendOrder(s,data as unknown as Sale,token,"paid");
+      // Automatyczne zlecenie InPost dla opłaconych zamówień fizycznych (nieblokujące).
+      const sale=data as unknown as Sale;
+      const inpost=await autoInpostShip(s,sale.id,"TNB-"+sale.receipt_no,sale.email,sale.buyer,sale.delivery,sale.seller).catch(()=>null);
+      if(inpost?.trackingNumber)await sendShippedNotice(s,sale,token,inpost.trackingNumber,inpost.trackingUrl,"InPost").catch(()=>null);
+      // Sprawdź, czy trigger tnb_book_payment wystawił fakturę automatycznie.
+      const {data:inv}=await s.from("tnb_consumer_invoices").select("serial_no,year_pl").eq("order_id",sale.id).maybeSingle();
+      if(inv){
+       const invoiceNumber=`TNB/K/${inv.year_pl}/${inv.serial_no}`;
+       const invoiceLink="https://tatanabacznosci.pl/biblioteka#odbior="+token+"&faktura=1";
+       await sendInvoiceNotice(s,sale,token,invoiceNumber,invoiceLink).catch(()=>null);
+      }
+      return result;
+    }
+    return cmd.action==="resend"?sendOrder(s,data as unknown as Sale,token,crypto.randomUUID()):{ok:true};
   }
   if (cmd.op==="configure" || cmd.op==="manage") {
     if(!admin) throw new HttpError(403,"Brak uprawnień.");
@@ -472,7 +612,7 @@ async function cart(s:Db, req:Request, raw:unknown) {
       return data;
     }
   }
-  const {data:cfg}=await s.from("tnb_cart_settings").select("methods,revision,merchant,goods,sales_open,blik,gateways,placement,billing_config").eq("id",true).single();
+  const {data:cfg}=await s.from("tnb_cart_settings").select("methods,revision,merchant,goods,sales_open,blik,gateways,inpost,placement,billing_config").eq("id",true).single();
   if(!cfg) throw new HttpError(503,"Nie można odczytać dostaw.");
   if(cmd.op==="manage"){
     let query=s.from("tnb_cart_orders").select(officeFields).eq("is_test",false).order("created_at",{ascending:false});
@@ -520,7 +660,7 @@ async function cart(s:Db, req:Request, raw:unknown) {
     if(!/^\d{2}-\d{3}$/.test(cmd.address.code))throw new HttpError(400,"Kod pocztowy wpisz w formacie 00-000.");
     if(cmd.address.city.length<2)throw new HttpError(400,"Uzupełnij miejscowość.");
   }
-  const delivery=physical && method ? {...(pickup?{street:"",code:"",city:"",point:""}:cmd.address),pickup,method:method.name,fee:method.fee} : null;
+  const delivery=physical && method ? {...(pickup?{street:"",code:"",city:"",point:"",phone:""}:cmd.address),pickup,method:method.name,fee:method.fee} : null;
   const total=lines.reduce((v,l)=>v+l.price*l.qty,0)+(delivery?.fee??0);
   if((total===0)!==(cmd.payment==="free")||total===0&&lines.some(l=>!l.physical)||cmd.total!==total || total>100000000) throw new HttpError(409,"Sprawdź sumę koszyka.");
   const billing=total>0?cmd.billing??null:null;
@@ -724,7 +864,7 @@ Deno.serve(async (req: Request) => {
     return json(await handle(s, req, body));
   } catch (error) {
     const status = error instanceof HttpError ? error.status : error instanceof z.ZodError ? 400 : 500;
-    const labels:Record<string,string>={buyer:"Imię i nazwisko (min. 3 znaki dla faktury)",rates:"Stawka VAT",sale:"Data sprzedaży",basis:"Podstawa zwolnienia",consumer:"Potwierdzenie sprzedaży konsumenckiej",email:"Adres e-mail",street:"Ulica i numer",city:"Miejscowość",code:"Kod pocztowy (00-000)",point:"Punkt odbioru",qty:"Liczba sztuk (1–20)",price:"Cena w groszach",name:"Nazwa",stock:"Liczba dostępnych sztuk",fee:"Koszt dostawy",blik:"Telefon BLIK (9 cyfr)",nip:"NIP (10 cyfr)",account:"Rachunek (26 cyfr)",number:"Numer dokumentu lub przesyłki",terms:"Wersja regulaminu",address:"Adres",credentials:"Dane operatora",methods:"Dostawy",goods:"Produkty",revision:"Wersja ustawień",lines:"Pozycje",merchant:"Sprzedawca",accept:"Akceptacja regulaminu"};
+    const labels:Record<string,string>={buyer:"Imię i nazwisko (min. 3 znaki dla faktury)",rates:"Stawka VAT",sale:"Data sprzedaży",basis:"Podstawa zwolnienia",consumer:"Potwierdzenie sprzedaży konsumenckiej",email:"Adres e-mail",street:"Ulica i numer",city:"Miejscowość",code:"Kod pocztowy (00-000)",phone:"Telefon odbiorcy",point:"Punkt odbioru",qty:"Liczba sztuk (1–20)",price:"Cena w groszach",name:"Nazwa",stock:"Liczba dostępnych sztuk",fee:"Koszt dostawy",blik:"Telefon BLIK (9 cyfr)",nip:"NIP (10 cyfr)",account:"Rachunek (26 cyfr)",number:"Numer dokumentu lub przesyłki",terms:"Wersja regulaminu",address:"Adres",credentials:"Dane operatora",methods:"Dostawy",goods:"Produkty",revision:"Wersja ustawień",lines:"Pozycje",merchant:"Sprzedawca",accept:"Akceptacja regulaminu",token:"Token InPost API",organization:"ID organizacji InPost"};
     const message = error instanceof z.ZodError ? error.issues.slice(0,6).map(i=>i.path.map(p=>typeof p==="number"?String(p+1):labels[String(p)]||String(p)).join(" · ")+" — "+(i.code==="too_big"?"przekroczono limit "+String(i.maximum):i.code==="too_small"?"wymagane minimum "+String(i.minimum):"uzupełnij lub popraw format")+".").join(" ") : error instanceof Error ? error.message : "Wystąpił błąd serwera.";
     if (status >= 500) console.error("tnb-library-delivery:", message);
     return json({ message }, status);

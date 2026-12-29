@@ -7,7 +7,17 @@ type PaymentMethod = "bank_transfer" | ProviderId;
 type OrderStatus = "pending" | "paid" | "failed" | "cancelled" | "refund_pending" | "refunded" | "needs_review";
 type ApiError = { message?: unknown };
 type CheckoutProvider = { id: ProviderId; label: string; isDefault: boolean; test: boolean; methods?: string[]; checkoutMode?: "redirect" | "embedded" };
-type CreateOrderInput = { slug: string; name: string; email: string; phone?: string; method: PaymentMethod; consent: true; idempotencyKey: string; createAccount?: boolean };
+export type CreateOrderInput = {
+  slug?: string;
+  lines?: Array<{ slug?: string; id?: string; qty: number }>;
+  name: string; email: string; phone?: string; method: PaymentMethod; consent: true;
+  idempotencyKey: string; createAccount?: boolean;
+  shippingAddress?: { street: string; city: string; code: string; phone: string; point?: string };
+  billingKind?: "consumer" | "company" | "receipt";
+  buyerNip?: string;
+  deliveryMethodId?: string;
+  deliveryFee?: number;
+};
 type PurchasedMaterial =
   | { error: string }
   | { order: { status: OrderStatus; number: string; amount: number; email: string; title: string; slug: string; method: string; provider: string | null } }
@@ -84,6 +94,9 @@ export function getPurchasedMaterial({ data }: { data: { token: string; file?: b
     }
     throw new Error(INVALID_ORDER_ANSWER);
   });
+}
+export function getInvoice({ data }: { data: { token: string } }): Promise<{ invoice: { invoice_number: string; pdf_base64: string | null; total_gross: number; total_net: number; total_vat: number; issue_date: string; seller: unknown; buyer: unknown; lines: unknown[] } } | { error: string }> {
+  return invokeOrders("getInvoice", data);
 }
 export function recoverAccess({ data }: { data: { email: string; number: string } }): Promise<{ ok: true }> {
   return invokeOrders("recoverAccess", data);

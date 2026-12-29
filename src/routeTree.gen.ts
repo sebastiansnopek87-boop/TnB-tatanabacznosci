@@ -13,7 +13,6 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as KontaktRouteImport } from './routes/kontakt'
-import { Route as SklepRouteImport } from './routes/sklep'
 import { Route as MaterialyPremiumRouteImport } from './routes/materialy-premium'
 import { Route as MojaHistoriaRouteImport } from './routes/moja-historia'
 import { Route as OTnbRouteImport } from './routes/o-tnb'
@@ -21,6 +20,7 @@ import { Route as PolitykaCookiesRouteImport } from './routes/polityka-cookies'
 import { Route as PolitykaPrywatnosciRouteImport } from './routes/polityka-prywatnosci'
 import { Route as RegulaminRouteImport } from './routes/regulamin'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
+import { Route as SklepRouteImport } from './routes/sklep'
 import { Route as AuthenticatedAdminRouteImport } from './routes/_authenticated/admin'
 import { Route as AuthenticatedMojeTnbRouteImport } from './routes/_authenticated/moje-tnb'
 import { Route as AuthenticatedUstawieniaKontaRouteImport } from './routes/_authenticated/ustawienia-konta'
@@ -90,11 +90,6 @@ const KontaktRoute = KontaktRouteImport.update({
   path: '/kontakt',
   getParentRoute: () => rootRouteImport,
 } as any)
-const SklepRoute = SklepRouteImport.update({
-  id: '/sklep',
-  path: '/sklep',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const MaterialyPremiumRoute = MaterialyPremiumRouteImport.update({
   id: '/materialy-premium',
   path: '/materialy-premium',
@@ -128,6 +123,11 @@ const RegulaminRoute = RegulaminRouteImport.update({
 const ResetPasswordRoute = ResetPasswordRouteImport.update({
   id: '/reset-password',
   path: '/reset-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SklepRoute = SklepRouteImport.update({
+  id: '/sklep',
+  path: '/sklep',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthenticatedAdminRoute = AuthenticatedAdminRouteImport.update({
@@ -409,7 +409,6 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
   '/kontakt': typeof KontaktRoute
-  '/sklep': typeof SklepRoute
   '/materialy-premium': typeof MaterialyPremiumRoute
   '/moja-historia': typeof MojaHistoriaRoute
   '/o-tnb': typeof OTnbRoute
@@ -417,6 +416,7 @@ export interface FileRoutesByFullPath {
   '/polityka-prywatnosci': typeof PolitykaPrywatnosciRoute
   '/regulamin': typeof RegulaminRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/sklep': typeof SklepRoute
   '/admin': typeof AuthenticatedAdminRouteWithChildren
   '/moje-tnb': typeof AuthenticatedMojeTnbRoute
   '/ustawienia-konta': typeof AuthenticatedUstawieniaKontaRoute
@@ -471,7 +471,6 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
   '/kontakt': typeof KontaktRoute
-  '/sklep': typeof SklepRoute
   '/materialy-premium': typeof MaterialyPremiumRoute
   '/moja-historia': typeof MojaHistoriaRoute
   '/o-tnb': typeof OTnbRoute
@@ -479,6 +478,7 @@ export interface FileRoutesByTo {
   '/polityka-prywatnosci': typeof PolitykaPrywatnosciRoute
   '/regulamin': typeof RegulaminRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/sklep': typeof SklepRoute
   '/moje-tnb': typeof AuthenticatedMojeTnbRoute
   '/ustawienia-konta': typeof AuthenticatedUstawieniaKontaRoute
   '/artykuly/$slug': typeof ArtykulySlugRoute
@@ -534,7 +534,6 @@ export interface FileRoutesById {
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/auth': typeof AuthRoute
   '/kontakt': typeof KontaktRoute
-  '/sklep': typeof SklepRoute
   '/materialy-premium': typeof MaterialyPremiumRoute
   '/moja-historia': typeof MojaHistoriaRoute
   '/o-tnb': typeof OTnbRoute
@@ -542,6 +541,7 @@ export interface FileRoutesById {
   '/polityka-prywatnosci': typeof PolitykaPrywatnosciRoute
   '/regulamin': typeof RegulaminRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/sklep': typeof SklepRoute
   '/_authenticated/admin': typeof AuthenticatedAdminRouteWithChildren
   '/_authenticated/moje-tnb': typeof AuthenticatedMojeTnbRoute
   '/_authenticated/ustawienia-konta': typeof AuthenticatedUstawieniaKontaRoute
@@ -598,7 +598,6 @@ export interface FileRouteTypes {
     | '/'
     | '/auth'
     | '/kontakt'
-    | '/sklep'
     | '/materialy-premium'
     | '/moja-historia'
     | '/o-tnb'
@@ -606,6 +605,7 @@ export interface FileRouteTypes {
     | '/polityka-prywatnosci'
     | '/regulamin'
     | '/reset-password'
+    | '/sklep'
     | '/admin'
     | '/moje-tnb'
     | '/ustawienia-konta'
@@ -660,7 +660,6 @@ export interface FileRouteTypes {
     | '/'
     | '/auth'
     | '/kontakt'
-    | '/sklep'
     | '/materialy-premium'
     | '/moja-historia'
     | '/o-tnb'
@@ -668,6 +667,7 @@ export interface FileRouteTypes {
     | '/polityka-prywatnosci'
     | '/regulamin'
     | '/reset-password'
+    | '/sklep'
     | '/moje-tnb'
     | '/ustawienia-konta'
     | '/artykuly/$slug'
@@ -722,7 +722,6 @@ export interface FileRouteTypes {
     | '/_authenticated'
     | '/auth'
     | '/kontakt'
-    | '/sklep'
     | '/materialy-premium'
     | '/moja-historia'
     | '/o-tnb'
@@ -730,6 +729,7 @@ export interface FileRouteTypes {
     | '/polityka-prywatnosci'
     | '/regulamin'
     | '/reset-password'
+    | '/sklep'
     | '/_authenticated/admin'
     | '/_authenticated/moje-tnb'
     | '/_authenticated/ustawienia-konta'
@@ -786,7 +786,6 @@ export interface RootRouteChildren {
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AuthRoute: typeof AuthRoute
   KontaktRoute: typeof KontaktRoute
-  SklepRoute: typeof SklepRoute
   MaterialyPremiumRoute: typeof MaterialyPremiumRoute
   MojaHistoriaRoute: typeof MojaHistoriaRoute
   OTnbRoute: typeof OTnbRoute
@@ -794,6 +793,7 @@ export interface RootRouteChildren {
   PolitykaPrywatnosciRoute: typeof PolitykaPrywatnosciRoute
   RegulaminRoute: typeof RegulaminRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
+  SklepRoute: typeof SklepRoute
   ArtykulySlugRoute: typeof ArtykulySlugRoute
   BibliotekaSlugRoute: typeof BibliotekaSlugRoute
   BibliotekaPobierzRoute: typeof BibliotekaPobierzRoute
@@ -846,13 +846,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof KontaktRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/sklep': {
-      id: '/sklep'
-      path: '/sklep'
-      fullPath: '/sklep'
-      preLoaderRoute: typeof SklepRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/materialy-premium': {
       id: '/materialy-premium'
       path: '/materialy-premium'
@@ -900,6 +893,13 @@ declare module '@tanstack/react-router' {
       path: '/reset-password'
       fullPath: '/reset-password'
       preLoaderRoute: typeof ResetPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sklep': {
+      id: '/sklep'
+      path: '/sklep'
+      fullPath: '/sklep'
+      preLoaderRoute: typeof SklepRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_authenticated/admin': {
@@ -1331,7 +1331,6 @@ const rootRouteChildren: RootRouteChildren = {
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AuthRoute: AuthRoute,
   KontaktRoute: KontaktRoute,
-  SklepRoute: SklepRoute,
   MaterialyPremiumRoute: MaterialyPremiumRoute,
   MojaHistoriaRoute: MojaHistoriaRoute,
   OTnbRoute: OTnbRoute,
@@ -1339,6 +1338,7 @@ const rootRouteChildren: RootRouteChildren = {
   PolitykaPrywatnosciRoute: PolitykaPrywatnosciRoute,
   RegulaminRoute: RegulaminRoute,
   ResetPasswordRoute: ResetPasswordRoute,
+  SklepRoute: SklepRoute,
   ArtykulySlugRoute: ArtykulySlugRoute,
   BibliotekaSlugRoute: BibliotekaSlugRoute,
   BibliotekaPobierzRoute: BibliotekaPobierzRoute,

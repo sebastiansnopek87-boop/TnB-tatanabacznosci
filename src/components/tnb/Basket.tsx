@@ -7,7 +7,7 @@ import { BookOpen, Minus, Package, Plus, ShoppingBag, Trash2, X } from "lucide-r
 import { useAuth } from "@/hooks/use-auth";
 import { toast } from "sonner";
 import {
-  catalog, operation, 
+  catalog, operation,
   checkout,
   configure,
   type Delivery,
@@ -22,6 +22,7 @@ import {
   settings,
   settle,
 } from "@/lib/api/basket";
+import { createLibraryOrder, type CreateOrderInput } from "@/lib/api/orders";
 
 const gold =
   "inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-gold px-4 py-2 text-sm font-bold text-black disabled:opacity-50";
@@ -267,21 +268,28 @@ function Cart({ close }: { close: () => void }) {
         fail("");
         try {
           request.current ||= crypto.randomUUID();
-          const r = await checkout({
-            request: request.current,createAccount:!auth.user&&fd.has("createAccount"),
-            billing:total>0&&doc?{kind:doc,name:val("billName"),address:val("billAddress"),nip:val("billNip")}:null,
-            lines: rows.map(({ id, qty, price }) => ({ id, qty, price })),
-            buyer: val("buyer"),
+          const orderData: CreateOrderInput = {
+            lines: rows.map(({ slug, id, qty }) => slug ? { slug, qty } : { id, qty }).filter((l) => l.slug || l.id),
+            name: val("buyer"),
             email: val("email"),
-            accept: fd.has("accept"),
-            payment: total===0?"free":val("payment"),instant: fd.has("instant"),
-            revision: q.data.revision,
-            total,
-            address: physical
-              ? { method, street: val("street"), city: val("city"), code: val("code"), point: val("point") }
-              : null,
-          });
-          done(r);
+            phone: val("phone"),
+            method: total === 0 ? "p24" : (val("payment") as "p24" | "tpay" | "payu"),
+            consent: true,
+            idempotencyKey: request.current,
+            createAccount: !auth.user && fd.has("createAccount"),
+            deliveryFee: 0,
+          };
+          if (physical) orderData.shippingAddress = {
+            street: val("street"), city: val("city"), code: val("code"),
+            phone: val("phone"), ...(val("point") ? { point: val("point") } : {}),
+          };
+          orderData.billingKind = doc === "company" || doc === "receipt" ? doc : "consumer";
+          if (val("billNip")) orderData.buyerNip = val("billNip");
+          if (method) orderData.deliveryMethodId = method;
+          const r = await createLibraryOrder({ data: orderData });
+          if ("error" in r) throw new Error(r.error);
+          done({ payment: r.redirectUrl ? val("payment") : "free", redirect: r.redirectUrl ?? "", ref: "", name: val("buyer"), account: "", mailed: false, total } as Awaited<ReturnType<typeof checkout>>);
+          if (r.redirectUrl) { window.location.href = r.redirectUrl; return; }
           if (items === rows) update([]);
           void cache.invalidateQueries({ queryKey: ["basket-history"] });
         } catch (err) {
@@ -444,6 +452,16 @@ function Cart({ close }: { close: () => void }) {
             </label>
             <label className="block">
               Miejscowość<input name="city" className={field} required minLength={2} maxLength={80} />
+            </label>
+            <label className="block">
+              Telefon odbiorcy<input
+                name="phone"
+                className={field}
+                required
+                pattern="[0-9+ ]{9,20}"
+                inputMode="tel"
+                placeholder="500 000 000"
+              />
             </label></>}
           </div>
         )}
@@ -560,6 +578,22 @@ function Invoice({d}:{d:Order["documents"][number]}){
  {groups.map(g=>{const rows=v.rows.filter(r=>r.rate===g);return <p key={g}>Razem {g==="zw"?"zw.":g+"%"} · netto {money(rows.reduce((n,r)=>n+r.net,0))} · VAT {money(rows.reduce((n,r)=>n+r.vat,0))} · brutto {money(rows.reduce((n,r)=>n+r.gross,0))}</p>})}
  {v.basis&&<p>Podstawa zwolnienia · {v.basis}</p>}
  <strong>Razem {money(v.total)} · opłacono</strong>
+ <button className="block underline" onClick={async()=>{
+ try{
+ const {PDFDocument,StandardFonts,rgb}=await import("pdf-lib");
+ const doc=await PDFDocument.create();const page=doc.addPage([595,842]);const font=await doc.embedFont(StandardFonts.Helvetica);const bold=await doc.embedFont(StandardFonts.HelveticaBold);
+ let y=800;const line=(t:string,size=11,f=font)=>{page.drawText(t,{x:42,y,size,font:f});y-=size+6};
+ line("Faktura nr "+d.number,20,bold);
+ line("Data wystawienia "+new Date(d.at).toLocaleDateString("pl-PL",{timeZone:"Europe/Warsaw"})+" · Data sprzedaży "+v.sale);
+ line("Sprzedawca: "+v.seller.name+", "+v.seller.address+", NIP "+v.seller.nip);
+ line("Nabywca: "+v.buyer+", "+v.address);
+ y-=6;v.rows.forEach((r,i)=>{line((i+1)+". "+r.name+" · "+r.qty+" szt. × "+money(r.price)+" brutto · netto "+money(r.net)+" · VAT "+(r.rate==="zw"?"zw.":r.rate+"%")+" ("+money(r.vat)+") · brutto "+money(r.gross),9)});
+ y-=6;groups.forEach(g=>{const rows=v.rows.filter(r=>r.rate===g);line("Razem "+(g==="zw"?"zw.":g+"%")+" · netto "+money(rows.reduce((n,r)=>n+r.net,0))+" · VAT "+money(rows.reduce((n,r)=>n+r.vat,0))+" · brutto "+money(rows.reduce((n,r)=>n+r.gross,0)),9)});
+ if(v.basis)line("Podstawa zwolnienia: "+v.basis,9);
+ y-=6;line("Razem "+money(v.total)+" · opłacono",13,bold);
+ const blob=new Blob([new Uint8Array(await doc.save())],{type:"application/pdf"});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="Faktura-"+d.number+".pdf";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+ }catch{toast.error("Nie udało się wygenerować pliku PDF.");}
+ }}>Pobierz PDF (pdf-lib)</button>
  <button className="block underline" onClick={e=>{
  const page=window.open("","_blank");if(!page){toast.error("Zezwól na otwieranie okna wydruku.");return}
  page.opener=null;page.document.title="Faktura "+d.number;
@@ -572,8 +606,10 @@ function Parcel({o}:{o:Order}){
  const index=o.parcel.length;
  const pickup=o.delivery?.pickup??/^odbiór osobisty/i.test(o.delivery?.method||"");
  const next=(pickup?["Przygotowanie","Gotowe do odbioru","Odebrano osobiście"]:parcelSteps)[index];
+ const hasInpost=o.parcel.some(p=>p.carrier==="InPost");
  return <div className="space-y-3">
  {problem&&<p role="alert" className="text-red-300">{problem}</p>}
+ {!pickup&&o.stage==="paid"&&!hasInpost&&<form onSubmit={e=>{e.preventDefault();if(confirm("Zlecić nadanie InPost API? Otrzymasz numer paczki i link do etykiety."))void save("inpost",{id:o.id})}}><button disabled={waiting} className={gold}>Zleć nadanie przez InPost</button></form>}
  {o.delivery&&next&&<form className="space-y-2" onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);if(confirm("Potwierdzić etap „"+next+"”"+(!pickup&&index===2?" i wysłać e-mail o nadaniu?":" bez wysyłania e-maila?")))void save("parcel",{id:o.id,index,carrier:String(f.get("carrier")||""),number:String(f.get("number")||"")})}}>
  {!pickup&&index===2&&<><label>Przewoźnik<input className={field} name="carrier" required maxLength={48}/></label><label>Numer nadania<input className={field} name="number" maxLength={80} required/></label></>}
  <button disabled={waiting} className={gold}>Następny etap · {next}</button></form>}
@@ -607,6 +643,19 @@ function Operator({g,data}:{g:string;data:Settings}){
  <form className="space-y-2" autoComplete="off" onSubmit={e=>{e.preventDefault();const fd=new FormData(e.currentTarget);if(confirm("Połączyć konto produkcyjne i udostępnić operatora przy aktywnej sprzedaży?"))void save("gateway",{g,revision:data.revision,credentials:Object.fromEntries(fd)})}}>
  {Object.entries({pos:"ID punktu płatności (POS)",client:payu?"OAuth client_id":"ID sprzedawcy",a:payu?"OAuth client_secret":"Klucz API",b:payu?"Drugi klucz (MD5)":"CRC"}).map(([k,label])=><label key={k} className="block text-sm">{label}<input required type={["a","b"].includes(k)?"password":"text"} autoComplete="new-password" name={k} className={field}/></label>)}
  <button className={outline} disabled={waiting}>Sprawdź dostęp i połącz</button></form>}
+ </section>;
+}
+function InPostPanel({data}:{data:Settings}){
+ const {waiting,save,problem}=useOfficeAction();
+ const connected=!!data.inpost?.key;
+ return <section className={box}>
+ <h3 className="font-display text-xl">InPost ShipX · {connected?"połączono":"nie skonfigurowano"}</h3>
+ <p className="text-sm">Token API InPost i ID organizacji są przechowywane w sejfie serwera. Po skonfigurowaniu opłacone zamówienia fizyczne otrzymują automatyczne zlecenie nadania.</p>
+ {problem&&<p role="alert" className="text-red-300">{problem}</p>}
+ <form className="space-y-2" autoComplete="off" onSubmit={e=>{e.preventDefault();const fd=new FormData(e.currentTarget);if(confirm("Zapisać token InPost i przetestować połączenie?"))void save("inpostConfig",{token:String(fd.get("token")),organization:String(fd.get("organization")),revision:data.revision,test:true})}}>
+ <label className="block text-sm">Token API InPost<input required type="password" autoComplete="new-password" name="token" className={field} minLength={10}/></label>
+ <label className="block text-sm">ID organizacji InPost<input required name="organization" className={field} placeholder="np. 1234"/></label>
+ <button className={outline} disabled={waiting}>Sprawdź połączenie i zapisz</button></form>
  </section>;
 }
 function exportOrders(orders:Order[]){
@@ -1169,6 +1218,7 @@ export function DeliveryAdmin({products}:{products?:(data:Settings)=>import("rea
           <div className="scroll-mt-28" id="operatorzy"><h3 className="font-display text-2xl">Płatności online</h3><p className="mb-3 text-sm">Wpisz dane produkcyjne. Klucze są przechowywane w sejfie na serwerze. BLIK na telefon ustawisz przy rachunku sprzedawcy.</p>
           <div className="grid gap-4 md:grid-cols-2">{["payu","p24"].map(g=><Operator key={g} g={g} data={data}/>)}</div></div>
 
+          <InPostPanel data={data} />
           <SalesSetup key={JSON.stringify([data.merchant,data.blik,data.sales_open])} data={data} />
           <div className={box} id="dostawy">
             <h3 className="font-display text-xl">Dostawa w Polsce</h3>

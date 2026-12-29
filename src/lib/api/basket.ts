@@ -41,10 +41,10 @@ export type Order = {billing?:{kind:"consumer"|"company"|"receipt";name:string;a
   mail_status: string;
   buyer?: string;
   email?: string;
-  delivery?: { pickup?:boolean; method: string; fee: number; street: string; city: string; code: string; point: string } | null;
+  delivery?: { pickup?:boolean; method: string; fee: number; street: string; city: string; code: string; point: string; phone?: string } | null;
 };
 export type History = { orders: Order[]; full?: boolean };
-export type Settings = History & {billing_config?:{rates?:Record<string,string>;enabled?:boolean;basis?:string};blik:string;gateways:string[];placement:Record<string,LocationInfo>;books:{id:string;title:string}[];
+export type Settings = History & {billing_config?:{rates?:Record<string,string>;enabled?:boolean;basis?:string};blik:string;gateways:string[];inpost?:{key?:string;organization?:string};placement:Record<string,LocationInfo>;books:{id:string;title:string}[];
   merchant: Merchant | null;
   goods: Goods[];
   sales_open: boolean;
