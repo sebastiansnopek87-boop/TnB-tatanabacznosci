@@ -1,10 +1,8 @@
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { FileText, Layers, Plus, Search, User } from "lucide-react";
+import { FileText, Layers, Search, User } from "lucide-react";
 import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
-import { JoinDialog } from "./JoinDialog";
 import { NAV_SECTORS, SECTORS, searchCommunity, sectorCounts, type Sector } from "@/lib/community";
 
 const CODE = [
@@ -24,13 +22,12 @@ const norm = (s: string) => s.toLocaleLowerCase("pl-PL").normalize("NFD").replac
 
 type Props = {
   signedIn: boolean; sector: Sector | null; onSector: (s: Sector | null) => void;
-  onAuthor: (a: string) => void; onNewThread: () => void;
+  onAuthor: (a: string) => void;
 };
 
-export function CommunitySidebar({ signedIn, sector, onSector, onAuthor, onNewThread }: Props) {
+export function CommunitySidebar({ signedIn, sector, onSector, onAuthor }: Props) {
   const [q, setQ] = useState("");
   const [dq, setDq] = useState("");
-  const [join, setJoin] = useState(false);
   useEffect(() => { const t = setTimeout(() => setDq(q.trim()), 300); return () => clearTimeout(t); }, [q]);
 
   const counts = useQuery({ queryKey: ["community", "sector-counts"], queryFn: sectorCounts });
@@ -39,25 +36,12 @@ export function CommunitySidebar({ signedIn, sector, onSector, onAuthor, onNewTh
   const total = counts.data ? Object.values(counts.data).reduce((a, b) => a + b, 0) : null;
   const clear = () => { setQ(""); setDq(""); };
 
-  const item = (key: Sector | null, label: string, n: number | null) => {
-    const active = sector === key;
-    return (
-      <li key={key ?? "all"}>
-        <button type="button" aria-pressed={active} onClick={() => onSector(key)}
-          className={`flex w-full items-center justify-between border-l-2 px-3 py-2 text-left text-sm transition-colors ${active ? "border-gold bg-gold/10 text-gold" : "border-transparent text-foreground/85 hover:bg-card hover:text-foreground"}`}>
-          <span>{label}</span>
-          <span className={`text-xs tabular-nums ${active ? "text-gold" : "text-muted-foreground"}`}>{n ?? "–"}</span>
-        </button>
-      </li>
-    );
-  };
-
   return (
-    <aside aria-label="Nawigacja społeczności" className="space-y-6">
+    <aside aria-label="Nawigacja społeczności" className="grid min-w-0 items-start gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(11rem,35%)]">
       <div className="relative">
         <Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
         <Input type="search" value={q} onChange={(e) => setQ(e.target.value)} maxLength={80} aria-label="Szukaj w społeczności"
-          placeholder="Szukaj wątków, tematów, użytkowników…" className="bg-card/60 pl-9" />
+          placeholder="Szukaj wątków, tematów, użytkowników…" className="h-11 bg-card/60 pl-9 text-base" />
         {dq.length >= 2 && (
           <div role="region" aria-label="Wyniki wyszukiwania" className="mt-2 max-h-96 overflow-auto border border-border/60 bg-card text-sm">
             {hits.isLoading && <p className="px-3 py-3 text-muted-foreground">Szukam…</p>}
@@ -68,7 +52,7 @@ export function CommunitySidebar({ signedIn, sector, onSector, onAuthor, onNewTh
             <ul>
               {sectorHits.map((k) => (
                 <li key={k}><button type="button" onClick={() => { onSector(k); clear(); }} className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-gold/10">
-                  <Layers className="h-4 w-4 shrink-0 text-gold" /><span>Sektor: {SECTORS[k]}</span></button></li>
+                  <Layers className="h-4 w-4 shrink-0 text-gold" /><span>Temat · {SECTORS[k]}</span></button></li>
               ))}
               {hits.data?.filter((h) => h.kind === "user").map((h) => (
                 <li key={`u-${h.label}`}><button type="button" onClick={() => { onAuthor(h.label); clear(); }} className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-gold/10">
@@ -85,23 +69,16 @@ export function CommunitySidebar({ signedIn, sector, onSector, onAuthor, onNewTh
         )}
       </div>
 
-      <Button type="button" className="w-full uppercase tracking-[0.15em]" onClick={() => (signedIn ? onNewThread() : setJoin(true))}>
-        <Plus className="mr-1.5 h-4 w-4" /> Zacznij nowy wątek
-      </Button>
-      <JoinDialog open={join} onOpenChange={setJoin} message="Aby rozpocząć nowy wątek, zaloguj się lub dołącz do społeczności Tata Na Baczności." />
+      <select aria-label="Temat rozmowy" value={sector??""} onChange={e=>{clear();onSector((e.target.value||null) as Sector|null)}} className="min-h-11 w-full min-w-0 rounded-lg border border-gold/30 bg-card px-3 text-base text-gold">
+       <option value="">Wszystkie tematy{total===null?"":" · "+total}</option>
+       {NAV_SECTORS.map(k=><option key={k} value={k}>{SECTORS[k]}{counts.data?" · "+(counts.data[k]??0):""}</option>)}
+      </select>
+    </aside>
+  );
+}
 
-      <nav aria-labelledby="sectors-h" className="border border-border/60 bg-card/40 py-4">
-        <h2 id="sectors-h" className="eyebrow px-3 pb-3 text-gold">Sektory tematyczne</h2>
-        {counts.error && <p role="alert" className="px-3 pb-2 text-xs text-destructive">Nie udało się pobrać liczników.</p>}
-        <ul>
-          {item(null, "Wszystkie wpisy", total)}
-          {NAV_SECTORS.map((k) => item(k, SECTORS[k], counts.data ? counts.data[k] ?? 0 : null))}
-        </ul>
-        <p className="px-3 pt-3 text-[0.7rem] text-muted-foreground">Liczby pokazują wpisy publiczne.</p>
-      </nav>
-
-      <section aria-labelledby="code-h" className="border border-gold/30 bg-card/40 p-4">
-        <h2 id="code-h" className="eyebrow text-gold">Kodeks postępowania</h2>
+export function CommunityCode(){
+ return <div>
         <ol className="mt-3 space-y-2.5 text-[0.8rem] leading-[1.6] text-foreground/80">
           {CODE.map(([t, d], i) => (
             <li key={t} className="flex gap-2">
@@ -110,7 +87,6 @@ export function CommunitySidebar({ signedIn, sector, onSector, onAuthor, onNewTh
             </li>
           ))}
         </ol>
-      </section>
-    </aside>
+    </div>
   );
 }
