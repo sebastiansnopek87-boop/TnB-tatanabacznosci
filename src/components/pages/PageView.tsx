@@ -14,6 +14,7 @@ import type { TextFormat } from "@/lib/rich-text";
 type Props = {
   eyebrow: string; title: string; intro: string; sections: PageSection[];
   imageSrc: (file: string) => string | undefined; preview?: boolean;
+  story?: boolean;
   edit?: EditApi | undefined;
 };
 // Visual Builder hooks: only set inside the admin builder; public rendering is unchanged.
@@ -233,7 +234,7 @@ function memberSection(s: PageSection): PageSection {
   return { ...s, buttons, body, textFormats: formats };
 }
 
-export function PageView({ eyebrow, title, intro, sections: raw, imageSrc, preview, edit }: Props) {
+export function PageView({ eyebrow, title, intro, sections: raw, imageSrc, preview, edit, story }: Props) {
   const { status } = useAuth();
   const all = normalizeSections(raw);
   const visible = all.filter((s) => !s.hidden);
@@ -264,7 +265,12 @@ export function PageView({ eyebrow, title, intro, sections: raw, imageSrc, previ
             </div>
             {edit.zone?.(i + 1)}
           </div>
-        ) : <LayoutBox s={s} key={s.id}><Painted s={s}><Section s={s} first={i === 0 && !hasHero} src={s.image ? imageSrc(s.image) : undefined} imageSrc={imageSrc} /></Painted></LayoutBox>)}
+        ) : story ? <div id={"historia-"+s.id} key={s.id} className="scroll-mt-24"><LayoutBox s={s}><Painted s={s}>
+          {i===0&&s.kind==="hero"?<StoryIntro s={s} sections={sections} imageSrc={imageSrc}/>:
+          <div className="[&_figure_img]:rounded-2xl [&_h2]:font-sans [&_h2]:tracking-tight [&_section]:py-9 md:[&_section]:py-14 [&_a]:rounded-xl">
+            <Section s={s} first={i===0&&!hasHero} src={s.image?imageSrc(s.image):undefined} imageSrc={imageSrc}/>
+          </div>}
+        </Painted></LayoutBox></div> : <LayoutBox s={s} key={s.id}><Painted s={s}><Section s={s} first={i === 0 && !hasHero} src={s.image ? imageSrc(s.image) : undefined} imageSrc={imageSrc} /></Painted></LayoutBox>)}
       </div>
     </PageShell>
     </div>
@@ -276,4 +282,43 @@ export function PageSections({ sections: raw, imageSrc }: { sections: PageSectio
   const {status}=useAuth();
   const sections = normalizeSections(raw).filter((s) => !s.hidden).map(s=>status==="signed-out"?s:memberSection(s));
   return <>{sections.map((s, i) => <LayoutBox key={s.id} s={s}><Painted s={s}><Section s={s} first={i === 0} src={s.image ? imageSrc(s.image) : undefined} imageSrc={imageSrc} /></Painted></LayoutBox>)}</>;
+}
+
+function StoryIntro({s,sections,imageSrc}:Pick<Props,"sections"|"imageSrc">&{s:PageSection}){
+ const chapters=sections.filter(item=>item.kind==="text"&&item.eyebrow);
+ const photos=chapters.filter(item=>item.image&&!item.decorative);
+ const family=photos.find(item=>item.image?.includes("family"))??photos[1]??photos[0];
+ const secondary=photos.find(item=>item!==family);
+ const portrait=s.image?imageSrc(s.image):undefined;
+ return <section className="bg-[radial-gradient(ellipse_at_75%_35%,#b77a2630,transparent_64%)]">
+  <div className="mx-auto grid max-w-6xl items-center gap-x-10 gap-y-5 px-5 py-6 md:grid-cols-2 md:py-12">
+   <div className="min-w-0 md:self-end">
+    <div className="flex items-center gap-3">
+     {portrait&&family&&<img src={portrait} alt={s.decorative?"":s.imageAlt||""} className="size-14 rounded-full object-cover object-[50%_25%] ring-2 ring-gold/40"/>}
+     <Eyebrow t={s.eyebrow} format={s.textFormats?.["eyebrow"]}/>
+    </div>
+    <h1 className="mt-4 break-words font-sans text-4xl font-semibold leading-[1.05] tracking-tight sm:text-5xl lg:text-6xl">
+     <RichText format={s.textFormats?.["heading"]} fallback={s.heading} inline/>
+    </h1>
+   </div>
+   <div className="relative min-w-0 md:col-start-2 md:row-span-2 md:row-start-1">
+    {family?.image?<a className="group block overflow-hidden rounded-3xl" href={"#historia-"+family.id}>
+     <img src={imageSrc(family.image)} alt={family.imageAlt||family.heading} className="aspect-[16/10] w-full object-cover object-[50%_35%] motion-safe:transition-transform motion-safe:duration-500 md:aspect-[4/5] motion-safe:group-hover:scale-105"/>
+     <span className="absolute bottom-3 right-3 max-w-[65%] truncate rounded-full bg-black/75 px-4 py-2 text-sm text-white">{family.eyebrow} ↘</span>
+    </a>:portrait&&<Img s={s} src={portrait} eager className="aspect-[4/3] rounded-3xl object-[50%_25%]"/>}
+    {secondary?.image&&<a href={"#historia-"+secondary.id} className="absolute -bottom-3 -left-2 w-[27%] -rotate-3 rounded-2xl bg-[#ead7aa] p-1 shadow-xl md:-left-5">
+     <img className="aspect-[4/5] w-full rounded-xl object-cover object-top" src={imageSrc(secondary.image)} alt={secondary.imageAlt||secondary.heading}/>
+     <span className="block truncate px-1 py-1 text-center text-xs font-medium text-stone-950">{secondary.eyebrow}</span>
+    </a>}
+   </div>
+   <div className="min-w-0 md:self-start [&_a]:rounded-xl [&_p:first-child]:text-lg [&_p:first-child]:leading-relaxed">
+    <Paragraphs text={s.body} format={s.textFormats?.["body"]}/>
+    {s.caption&&<p className="mt-2 text-sm text-muted-foreground"><RichText format={s.textFormats?.["caption"]} fallback={s.caption}/></p>}
+    <Buttons s={s}/>
+   </div>
+   {!!chapters.length&&<nav aria-label="Rozdziały mojej historii" className="mt-3 flex flex-wrap gap-2 md:col-span-2">
+    {chapters.map((item,i)=><a key={item.id} href={"#historia-"+item.id} className="flex min-h-11 items-center gap-2 rounded-full border border-gold/30 bg-card px-4 text-sm hover:border-gold"><span className="text-gold">{String(i+1).padStart(2,"0")}</span>{item.eyebrow}</a>)}
+   </nav>}
+  </div>
+ </section>
 }
