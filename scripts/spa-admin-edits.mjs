@@ -421,7 +421,9 @@ try {
   const bell=page.getByRole("button",{name:"Powiadomienia, nieprzeczytane: 1",exact:true});
   await bell.waitFor();
   assert.equal(await bell.locator("span").textContent(),"1");
-  await page.locator("#powiadomienia").getByRole("button",{name:"Oznacz jako przeczytane",exact:true}).click();
+  assert.equal(await page.locator("#powiadomienia").count(),0);
+  await bell.click();
+  await page.getByRole("button",{name:"Oznacz jako przeczytane",exact:true}).first().click();
   await page.getByRole("button",{name:"Powiadomienia, nieprzeczytane: 0",exact:true}).waitFor();
   assert.equal(seen,true);
   await page.goto(base+"/admin/asystent-ai");
