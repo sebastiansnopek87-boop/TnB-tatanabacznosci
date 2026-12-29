@@ -45,7 +45,7 @@ export async function listCategories() {
 }
 
 export async function listLibrary(f: { q: string; category: string | null; access: Access | null; kind?: Kind | null; sort?: "newest" | "az" }) {
-  let q = supabase.from("library_items").select(COLS).eq("status", "published");
+  let q = supabase.from("library_items").select(COLS).eq("status", "published").eq("sector","library");
   q = f.sort === "az" ? q.order("title", { ascending: true }).order("id") : q.order("published_at", { ascending: false }).order("id");
   q = q.limit(200);
   if (f.kind) q = q.eq("kind", f.kind);
