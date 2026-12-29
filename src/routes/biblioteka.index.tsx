@@ -73,7 +73,7 @@ function Library() {
       <PageHeading eyebrow="Wiedza dla ojców" title="Biblioteka TNB" intro={DESC} />
 
       <div className="mx-auto max-w-[1200px] px-5 pt-5 pb-10 lg:px-14 lg:pt-6">
-        {!category && !q.trim() && (!access || access === "premium") && (!kind || kind === "pdf") && <ExtraProducts digitalOnly={!!kind} />}
+        {!category && !q.trim() && (!access || access === "premium" || access==="public") && (!kind || kind === "pdf") && <ExtraProducts digitalOnly={!!kind} access={access??""} />}
         <a className="mb-5 inline-block text-sm text-gold underline" href="/sklep">Gadżety i dodatki · Sklep TnB →</a><AiRecommender />
         <div className="space-y-5 border border-border/60 bg-surface-deep p-5 sm:p-6">
           <label className="relative block">
