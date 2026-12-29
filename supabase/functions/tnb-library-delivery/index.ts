@@ -141,9 +141,26 @@ const shipOption = z.object({
   id: z.string().regex(/^[a-z0-9-]{1,48}$/i), name: z.string().trim().min(2).max(65),
   fee: z.number().int().min(0).max(100000), enabled: z.boolean(), point: z.boolean()
 });
+function cleanNumber(v:string){return v.replace(/[\s-]/g,"").replace(/^PL/i,"")}
+function cleanPhone(v:string){return v.replace(/[\s-]/g,"").replace(/^\+48/,"")}
+function sellerIssues(m:{name:string;address:string;email:string;nip:string;account:string;terms:string},phone:string){
+ const errors:Record<string,string>={};
+ const n=cleanNumber(m.nip),a=cleanNumber(m.account);
+ if(m.name.trim().length<4)errors["name"]="Podaj imię i nazwisko lub nazwę firmy (min. 4 znaki).";
+ if(m.address.trim().length<8)errors["address"]="Podaj pełny adres z numerem budynku, kodem i miejscowością (min. 8 znaków).";
+ if(!/^[^\s@<>"]+@[^\s@<>]+\.[a-z]{2,}$/i.test(m.email.trim()))errors["email"]="Podaj poprawny e-mail z nazwą i domeną.";
+ if(!m.terms.trim())errors["terms"]="Wpisz wersję lub datę opublikowanego regulaminu.";
+ if(m.nip.trim()&&!/^\d{10}$/.test(n))errors["nip"]="NIP musi zawierać 10 cyfr. Jeśli Cię nie dotyczy, pozostaw pole puste.";
+ else if(n&&(/^0+$/.test(n)||[6,5,7,2,3,4,5,6,7].reduce((s,w,i)=>s+w*Number(n[i]),0)%11!==Number(n[9])))errors["nip"]="NIP ma błędną cyfrę kontrolną. Porównaj wszystkie 10 cyfr z dokumentem.";
+ if(!/^\d{26}$/.test(a))errors["account"]="Rachunek musi zawierać 26 cyfr. Wpisano "+a.replace(/\D/g,"").length+" cyfr. Dopuszczalny jest prefiks PL.";
+ else if(BigInt(a.slice(2)+"2521"+a.slice(0,2))%BigInt(97)!==BigInt(1))errors["account"]="Nie zgadza się suma kontrolna rachunku. Skopiuj cały numer z bankowości.";
+ if(phone.trim()&&!/^\d{9}$/.test(cleanPhone(phone)))errors["blik"]="Wpisz 9 cyfr telefonu BLIK lub wyczyść pole, aby wyłączyć tę metodę.";
+ for(const [k,v] of Object.entries(m))if(/(?:\btest\b|fikcyjn|example\.)/i.test(v))errors[k]="Zastąp dane przykładowe rzeczywistymi.";
+ return errors;
+}
 const merchantInput=z.object({
  name:z.string().trim().max(120), address:z.string().trim().max(180), email:z.string().trim().max(254),
- account:z.string().transform(s=>s.replace(/\s/g,"").replace(/^PL/i,"")), nip:z.string().trim().max(10),
+ account:z.string().transform(cleanNumber).pipe(z.string().max(26)), nip:z.string().transform(cleanNumber).pipe(z.string().max(10)),
  terms:z.string().trim().max(60)
 });
 const examples:Record<string,string>={
@@ -193,11 +210,7 @@ async function confirmOnline(s:Db,req:Request,url:URL){
 const steps=["Pakowanie","Oczekuje na nadanie","Odebrano od nadawcy","W drodze","W doręczeniu","Doręczono"];
 const placement=z.object({sector:z.enum(["library","shop"]),activity:z.enum(["business","paid"])});
 const stockInput=z.object({description:z.string().trim().max(3000).default(""),image:z.string().regex(/^products\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.jpg$/).or(z.literal("")).default(""),sector:placement.shape.sector.default("library"),activity:placement.shape.activity.default("business"),id:z.string().uuid(),name:z.string().trim().min(2).max(120),price:z.number().int().min(0).max(10000000).refine(n=>n===0||n>=100),stock:z.number().int().min(0).max(100000),enabled:z.boolean()});
-function validMerchant(m:z.infer<typeof merchantInput>){
- if(!m.terms||m.name.length<4||m.address.length<8||!EMAIL.test(m.email)||!/^[0-9]{26}$/.test(m.account)||/test|fikcyjn|example\./i.test(JSON.stringify(m)))return false;
- if(m.nip && (!/^\d{10}$/.test(m.nip)||[6,5,7,2,3,4,5,6,7].reduce((a,v,i)=>a+v*Number(m.nip[i]),0)%11!==Number(m.nip[9])))return false;
- return BigInt(m.account.slice(2)+"2521"+m.account.slice(0,2))%97n===1n;
-}
+
 const fields="id,lines,total,created_at,mail_status,stage,receipt_no,paid_on,seller,payment,parcel,documents,payment_url";
 const officeFields=fields+",buyer,email,delivery,bank_ref,rules";
 type Sale={payment:string;parcel:{label:string;carrier?:string;number?:string}[];id:string;stage:string;receipt_no:number;buyer:string;email:string;seller:z.infer<typeof merchantInput>;total:number;lines:Array<Goods&{qty:number}>;delivery:{method:string;fee:number}|null};
@@ -218,9 +231,10 @@ const cartInput = z.discriminatedUnion("op", [
   z.object({op:z.literal("productImage"),id:z.string().uuid(),image:z.string().min(20).max(2100000)}),
   z.object({op:z.literal("inventory"),goods:z.array(stockInput).max(200),placement:z.record(z.string().uuid(),placement),revision:z.number().int()}),
  z.object({op:z.literal("gateway"),g:processor,revision:z.number().int(),credentials:keys.nullable()}),
+ z.object({op:z.literal("invoice"),id:z.string().uuid(),buyer:z.string().trim().min(3).max(120),address:z.string().trim().min(8).max(180),sale:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),rates:z.array(z.enum(["23","8","5","0","zw"])).min(1).max(31),basis:z.string().trim().max(200),consumer:z.literal(true)}),
  z.object({op:z.literal("document"),id:z.string().uuid(),type:z.enum(["Faktura","Paragon","Korekta"]),number:z.string().trim().min(1).max(90)}),
  z.object({op:z.literal("parcel"),id:z.string().uuid(),index:z.number().int().min(0).max(5),carrier:z.string().trim().max(48),number:z.string().trim().max(80)}),
-  z.object({op:z.literal("merchant"),merchant:merchantInput,blik:z.string().regex(/^(?:[0-9]{9})?$/),placement:z.record(z.string().uuid(),placement),goods:z.array(stockInput).max(200),revision:z.number().int(),active:z.boolean(),ack:z.boolean()}),
+  z.object({op:z.literal("merchant"),merchant:merchantInput,blik:z.string().transform(cleanPhone).pipe(z.string().regex(/^(?:[0-9]{9})?$/)),revision:z.number().int(),active:z.boolean(),ack:z.boolean()}),
   z.object({op:z.literal("settle"),id:z.string().uuid(),expected:z.string(),action:z.enum(["paid","shipped","refunded","cancelled","resend"]),bank:z.string().trim().max(120),total:z.number().int()}),
   z.object({ op:z.literal("file"),token:z.string().max(60).optional(), order:z.string().uuid(), item:z.string().uuid() }),
   z.object({ op: z.literal("catalog") }),
@@ -279,6 +293,30 @@ async function cart(s:Db, req:Request, raw:unknown) {
     const urls=new Map(data?.map(r=>[r.path,r.signedUrl]));
     return items.map(p=>p.image?{...p,imageUrl:urls.get(p.image)}:p);
   }
+  if(cmd.op==="invoice"){
+   if(!admin||!u)throw new HttpError(403,"Wystawienie faktury wymaga uprawnień superadministratora.");
+   const {data:o,error}=await s.from("tnb_cart_orders").select("total,lines,seller,delivery,documents,created_at,stage,paid_on").eq("id",cmd.id).eq("is_test",false).single();
+   if(error||!o)throw new HttpError(409,"Nie odczytano zamówienia. Odśwież listę.");
+   const {total,lines,seller,delivery,documents}=o;
+   if(!["paid","shipped"].includes(o.stage)||!o.paid_on||total<=0)throw new HttpError(409,"Fakturę możesz wystawić po potwierdzeniu wpłaty.");
+   const pl=(date:Date)=>date.toLocaleDateString("sv-SE",{timeZone:"Europe/Warsaw"});
+   const day=new Date(cmd.sale+"T12:00:00Z");
+   if(!Number.isFinite(day.getTime())||pl(day)!==cmd.sale||cmd.sale>pl(new Date())||cmd.sale<pl(new Date(o.created_at)))throw new HttpError(400,"Data sprzedaży musi przypadać między dniem zamówienia a dzisiaj.");
+   if(!seller?.nip||!seller.address||!seller.name||sellerIssues(seller,"")["nip"])throw new HttpError(409,"W zamówieniu brakuje prawidłowych danych sprzedawcy z NIP.");
+   if(cmd.rates.includes("zw")&&!cmd.basis)throw new HttpError(400,"Wpisz podstawę zwolnienia z VAT.");
+   const items=[...lines,...(delivery?.fee?[{name:"Dostawa · "+delivery.method,qty:1,price:delivery.fee}]:[])];
+   if(items.length!==cmd.rates.length)throw new HttpError(400,"Wybierz stawkę VAT dla każdej pozycji i płatnej dostawy.");
+   const rows=items.map(({name,qty,price},i)=>{
+    const gross=qty*price,rate=cmd.rates[i],vat=rate==="zw"?0:Math.round(gross*Number(rate)/(100+Number(rate)));
+    return {name,qty,price,gross,rate,vat,net:gross-vat};
+   });
+   if(rows.reduce((sum,r)=>sum+r.gross,0)!==total)throw new HttpError(409,"Suma pozycji nie zgadza się z wpłatą.");
+   const payload={seller:{name:seller.name,address:seller.address,nip:seller.nip},buyer:cmd.buyer,address:cmd.address,sale:cmd.sale,rows,total,basis:cmd.basis};
+   const result=await s.rpc("tnb_issue_consumer",{p_admin:u.id,p_order:cmd.id,p_payload:payload,p_expected:{total,lines,seller,delivery,documents}});
+   if(result.error)throw new HttpError(503,"Brak potwierdzenia wystawienia. Sprawdź dokumenty zamówienia przed ponowieniem.");
+   if(!result.data)throw new HttpError(409,"Zamówienie zmieniło się lub ma już fakturę. Odśwież listę.");
+   return {ok:true};
+  }
   if(cmd.op==="gateway"||cmd.op==="parcel"||cmd.op==="document"){
    if(!admin||!u)throw new HttpError(403,"Brak uprawnień.");
    if(cmd.op==="gateway"){
@@ -302,6 +340,7 @@ async function cart(s:Db, req:Request, raw:unknown) {
    if(!o||!["paid","shipped","refunded"].includes(o.stage))throw new HttpError(409,"Sprawdź wpłatę.");
    const at=new Date().toISOString();
    if(cmd.op==="document"){
+    if(o.documents.some((d:{type:string;number:string})=>d.type===cmd.type&&(cmd.type!=="Korekta"||d.number===cmd.number)))throw new HttpError(409,"Ten dokument jest już przypisany do zamówienia.");
     const {error}=await s.from("tnb_cart_orders").update({documents:[...o.documents,{type:cmd.type,number:cmd.number,at}]}).eq("id",cmd.id).eq("documents",JSON.stringify(o.documents)).select("id").single();
     if(error)throw new HttpError(409,"Nie zapisano dokumentu.");
     await logEvent(s,{type:"cart_document",actor:u.id,objectKind:"payment",objectId:cmd.id,result:"ok"});
@@ -333,16 +372,20 @@ async function cart(s:Db, req:Request, raw:unknown) {
   if(cmd.op==="merchant"||cmd.op==="settle"){
     if(!admin||!u)throw new HttpError(403,"Brak uprawnień.");
     if(cmd.op==="merchant"){
-      if(cmd.active&&(!cmd.ack||!validMerchant(cmd.merchant)))throw new HttpError(400,"Sprawdź dane sprzedawcy, NIP, numer konta i wersję regulaminu.");
-      if(new Set(cmd.goods.map(g=>g.id)).size!==cmd.goods.length)throw new HttpError(400,"Powtórzony produkt.");
+      const problems=sellerIssues(cmd.merchant,cmd.blik);
+      if(cmd.active&&!cmd.ack)problems["ack"]="Potwierdź dane do sprzedaży.";
+      if(cmd.active&&Object.keys(problems).length)throw new HttpError(400,Object.values(problems).join(" "));
       if(cmd.active){
         const {settings}=await notificationContext(s);
         await loadSmtpFromVault(()=>s.rpc("tnb_smtp_get_config"));
-        if(!smtpConfig().configured||settings?.delivery_mode!=="live"||!EMAIL.test(settings.notification_recipient||"")) throw new HttpError(409,"Skonfiguruj pocztę i adres administratora.");
+        if(!smtpConfig().configured)throw new HttpError(409,"Uzupełnij konfigurację SMTP w ustawieniach poczty.");
+        if(settings?.delivery_mode!=="live")throw new HttpError(409,"Włącz rzeczywistą wysyłkę wiadomości w ustawieniach poczty.");
+        if(!EMAIL.test(settings.notification_recipient||""))throw new HttpError(409,"Podaj poprawny adres odbiorcy powiadomień administratora.");
       }
       const {data,error}=await s.from("tnb_cart_settings").update({blik:cmd.blik,merchant:cmd.merchant,sales_open:cmd.active,revision:cmd.revision+1})
         .eq("id",true).eq("revision",cmd.revision).select("revision").maybeSingle();
-      if(error||!data)throw new HttpError(409,"Zmieniono stan produktów. Odśwież dane.");
+      if(error)throw new HttpError(503,"Baza nie potwierdziła zapisu danych sprzedawcy. Odśwież i sprawdź stan przed ponowieniem.");
+      if(!data)throw new HttpError(409,"Ustawienia zmieniły się podczas edycji. Odśwież dane i porównaj zmiany.");
       return data;
     }
     const transition:Record<string,string[]>={paid:["pending"],cancelled:["pending"],shipped:["paid"],refunded:["paid","shipped"]};
@@ -607,7 +650,8 @@ Deno.serve(async (req: Request) => {
     return json(await handle(s, req, body));
   } catch (error) {
     const status = error instanceof HttpError ? error.status : error instanceof z.ZodError ? 400 : 500;
-    const message = error instanceof Error ? error.message : "Wystąpił błąd serwera.";
+    const labels:Record<string,string>={buyer:"Imię i nazwisko (min. 3 znaki dla faktury)",rates:"Stawka VAT",sale:"Data sprzedaży",basis:"Podstawa zwolnienia",consumer:"Potwierdzenie sprzedaży konsumenckiej",email:"Adres e-mail",street:"Ulica i numer",city:"Miejscowość",code:"Kod pocztowy (00-000)",point:"Punkt odbioru",qty:"Liczba sztuk (1–20)",price:"Cena w groszach",name:"Nazwa",stock:"Liczba dostępnych sztuk",fee:"Koszt dostawy",blik:"Telefon BLIK (9 cyfr)",nip:"NIP (10 cyfr)",account:"Rachunek (26 cyfr)",number:"Numer dokumentu lub przesyłki",terms:"Wersja regulaminu",address:"Adres",credentials:"Dane operatora",methods:"Dostawy",goods:"Produkty",revision:"Wersja ustawień",lines:"Pozycje",merchant:"Sprzedawca",accept:"Akceptacja regulaminu"};
+    const message = error instanceof z.ZodError ? error.issues.slice(0,6).map(i=>i.path.map(p=>typeof p==="number"?String(p+1):labels[String(p)]||String(p)).join(" · ")+" — "+(i.code==="too_big"?"przekroczono limit "+String(i.maximum):i.code==="too_small"?"wymagane minimum "+String(i.minimum):"uzupełnij lub popraw format")+".").join(" ") : error instanceof Error ? error.message : "Wystąpił błąd serwera.";
     if (status >= 500) console.error("tnb-library-delivery:", message);
     return json({ message }, status);
   }
