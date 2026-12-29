@@ -517,23 +517,57 @@ const methodsPL:Record<string,string>={free:"Bezpłatnie",bank:"Przelew tradycyj
 const parcelSteps=["Pakowanie","Oczekuje na nadanie","Odebrano od nadawcy","W drodze","W doręczeniu","Doręczono"];
 function useOfficeAction(){
  const qc=useQueryClient();
+ const [problem,report]=useState("");
  const [waiting,set]=useState(false);
  const save=async(op:string,args:Record<string,unknown>)=>{
- if(waiting)return;set(true);
+ if(waiting)return;set(true);report("");
  try{const r=await operation(op,args);if(r.mailed===false)toast.error("Zapisano zmianę. Sprawdź pocztę.");else toast.success("Zapisano.");
  await Promise.all(["cart-settings","cart-catalog","basket-history"].map(k=>qc.invalidateQueries({queryKey:[k]})));}
- catch(e){toast.error(e instanceof Error?e.message:"Błąd zapisu");}finally{set(false)}
+ catch(e){report(e instanceof Error?e.message:"Błąd zapisu");}finally{set(false)}
  };
- return {waiting,save};
+ return {waiting,save,problem};
+}
+function Invoice({d}:{d:Order["documents"][number]}){
+ const v=d.invoice;
+ if(!v)return <p>{d.type} · {d.number}</p>;
+ const groups=Array.from(new Set(v.rows.map(r=>r.rate)));
+ return <details><summary className="text-gold cursor-pointer">Faktura {d.number} · Otwórz i drukuj</summary>
+ <div className="space-y-3 bg-white text-black p-4 break-words">
+ <h2>Faktura nr {d.number}</h2><p>Data wystawienia {new Date(d.at).toLocaleDateString("pl-PL",{timeZone:"Europe/Warsaw"})} · Data sprzedaży {v.sale}</p>
+ <p>Sprzedawca · {v.seller.name}, {v.seller.address}, NIP {v.seller.nip}</p>
+ <p>Nabywca · {v.buyer}, {v.address}</p>
+ {v.rows.map((r,i)=><p key={i}>{i+1}. {r.name} · {r.qty} szt. × {money(r.price)} brutto · netto {money(r.net)} · VAT {r.rate==="zw"?"zw.":r.rate+"%"} ({money(r.vat)}) · brutto {money(r.gross)}</p>)}
+ {groups.map(g=>{const rows=v.rows.filter(r=>r.rate===g);return <p key={g}>Razem {g==="zw"?"zw.":g+"%"} · netto {money(rows.reduce((n,r)=>n+r.net,0))} · VAT {money(rows.reduce((n,r)=>n+r.vat,0))} · brutto {money(rows.reduce((n,r)=>n+r.gross,0))}</p>})}
+ {v.basis&&<p>Podstawa zwolnienia · {v.basis}</p>}
+ <strong>Razem {money(v.total)} · opłacono</strong>
+ <button className="block underline" onClick={e=>{
+ const page=window.open("","_blank");if(!page){toast.error("Zezwól na otwieranie okna wydruku.");return}
+ page.opener=null;page.document.title="Faktura "+d.number;
+ const copy=e.currentTarget.parentElement!.cloneNode(true) as HTMLElement;
+ copy.querySelector("button")?.remove();page.document.body.append(copy);page.print()
+ }}>Drukuj lub zapisz PDF</button></div></details>;
 }
 function Parcel({o}:{o:Order}){
- const {waiting,save}=useOfficeAction();
+ const {waiting,save,problem}=useOfficeAction();
  const index=o.parcel.length;
  const next=parcelSteps[index];
  return <div className="space-y-3">
+ {problem&&<p role="alert" className="text-red-300">{problem}</p>}
  {o.delivery&&next&&<form className="space-y-2" onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);if(confirm("Potwierdzić etap „"+next+"” i powiadomić kupującego?"))void save("parcel",{id:o.id,index,carrier:String(f.get("carrier")||""),number:String(f.get("number")||"")})}}>
  {index===2&&<><label>Przewoźnik lub odbiór osobisty<input className={field} name="carrier" required maxLength={48}/></label><label>Numer nadania lub odbioru<input className={field} name="number" maxLength={80} required/></label></>}
  <button disabled={waiting} className={gold}>Następny etap · {next}</button></form>}
+ {o.total>0&&!o.documents.some(d=>d.type==="Faktura")&&<details><summary className="cursor-pointer text-gold">Wystaw fakturę dla osoby prywatnej</summary>
+ <form className="space-y-3" onSubmit={e=>{e.preventDefault();const fd=new FormData(e.currentTarget);
+ if(confirm("Wystawić fakturę konsumencką na "+money(o.total)+"? Otrzyma trwały numer i będzie widoczna przy zamówieniu."))void save("invoice",{id:o.id,buyer:fd.get("buyer"),address:fd.get("address"),rates:fd.getAll("rate"),sale:fd.get("sale"),basis:fd.get("basis"),consumer:fd.has("consumer")})}}>
+ <p>Sprzedawca · {o.seller.name}, {o.seller.address} · NIP {o.seller.nip||"brak"}</p>
+ <label className="block">Imię i nazwisko nabywcy<input required minLength={3} maxLength={120} className={field} name="buyer" defaultValue={o.buyer}/></label>
+ <label className="block">Pełny adres nabywcy<input required minLength={8} maxLength={180} className={field} name="address" defaultValue={o.delivery?[o.delivery.street,o.delivery.code,o.delivery.city].join(" "):""}/></label>
+ <label className="block">Data sprzedaży<input type="date" name="sale" className={field} required/></label>
+ {[...o.lines,...(o.delivery?.fee?[{name:"Dostawa",qty:1,price:o.delivery.fee}]:[])].map((r,i)=><label className="block" key={i}>{r.name} · {money(r.price*r.qty)} brutto<select name="rate" required className={field}><option value="">Wybierz stawkę VAT</option>{["23","8","5","0","zw"].map(g=><option key={g} value={g}>{g==="zw"?"Zwolnienie":g+"%"}</option>)}</select></label>)}
+ <label className="block">Podstawa zwolnienia (dla zw.)<input className={field} name="basis" maxLength={200}/></label>
+ <label className="block"><input type="checkbox" required name="consumer"/> Potwierdzam sprzedaż osobie prywatnej, dane stron i stawki VAT. Faktura powstanie poza KSeF.</label>
+ <button disabled={waiting} className={gold}>Wystaw fakturę · {money(o.total)}</button></form></details>}
+ <p>Brak połączenia z kasą fiskalną. Wpisanie numeru paragonu nie fiskalizuje sprzedaży.</p>
  <details><summary className="cursor-pointer text-gold">Zarejestruj wystawiony dokument</summary>
  <form onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);void save("document",{id:o.id,type:f.get("type"),number:f.get("number")})}}>
  <p>Wpisz numer z systemu księgowego lub kasy. Zobaczy go kupujący.</p>
@@ -543,10 +577,11 @@ function Parcel({o}:{o:Order}){
  </div>;
 }
 function Operator({g,data}:{g:string;data:Settings}){
- const {waiting,save}=useOfficeAction();
+ const {waiting,save,problem}=useOfficeAction();
  const enabled=data.gateways.includes(g),payu=g==="payu";
  return <section className={box}>
  <h3 className="font-display text-xl">{methodsPL[g]} · {enabled?"połączono":"wyłączony"}</h3>
+ {problem&&<p role="alert" className="text-red-300">{problem}</p>}
  {enabled?<button className={outline} disabled={waiting} onClick={()=>{if(confirm("Wyłączyć dla kolejnych zakupów?"))void save("gateway",{g,revision:data.revision,credentials:null})}}>Wyłącz dla nowych zamówień</button>:
  <form className="space-y-2" autoComplete="off" onSubmit={e=>{e.preventDefault();const fd=new FormData(e.currentTarget);if(confirm("Połączyć konto produkcyjne i udostępnić operatora przy aktywnej sprzedaży?"))void save("gateway",{g,revision:data.revision,credentials:Object.fromEntries(fd)})}}>
  {Object.entries({pos:"ID punktu płatności (POS)",client:payu?"OAuth client_id":"ID sprzedawcy",a:payu?"OAuth client_secret":"Klucz API",b:payu?"Drugi klucz (MD5)":"CRC"}).map(([k,label])=><label key={k} className="block text-sm">{label}<input required type={["a","b"].includes(k)?"password":"text"} autoComplete="new-password" name={k} className={field}/></label>)}
@@ -629,7 +664,7 @@ function Orders({ orders, token = "", office = false }: { orders: Order[]; token
           <p>{new Date(o.created_at).toLocaleString("pl-PL")} · {o.total===0&&o.stage==="paid"?"Przyjęte do realizacji":labels[o.stage]}</p>
           <p>{methodsPL[o.payment]}</p>
           {o.stage==="pending"&&["payu","p24"].includes(o.payment)&&!o.payment_url&&<p role="alert">Brak linku do płatności. {office?"Sprawdź transakcję u operatora przed anulowaniem.":"Skontaktuj się ze sprzedawcą i podaj numer zamówienia."}</p>}
-          {o.documents.map((d,i)=><p key={i}>{d.type} · {d.number}</p>)}
+          {o.documents.map((d,i)=><Invoice key={i} d={d}/>)}
           {!!o.parcel.length&&<ol className="border-l border-gold pl-3">{o.parcel.map((e,i)=><li key={i} className={i===o.parcel.length-1?"text-gold":"text-muted-foreground"}>{e.label} · {new Date(e.at).toLocaleString("pl-PL")}</li>)}</ol>}
           {o.parcel.at(-1)?.number&&<p>Przewoźnik i numer nadania · {o.parcel.at(-1)?.carrier} · <b className="select-all">{o.parcel.at(-1)?.number}</b></p>}
           {office&&["paid","shipped"].includes(o.stage)&&<Parcel o={o}/>}
@@ -922,80 +957,66 @@ export function StockEditor({data,selected,close}:{data:Settings;selected:Goods;
     </div>
   </form>
 }
-function SalesSetup({ data }: { data: Settings }) {
-  const qc = useQueryClient();
-
-  const [busy, lock] = useState(false);
-  const [active, toggle] = useState(data.sales_open);
-  const fields = {
-    name: "Imię i nazwisko lub pełna nazwa firmy",
-    address: "Adres sprzedawcy",
-    email: "E-mail do kontaktu",
-    nip: "NIP (jeśli dotyczy)",
-    account: "Rachunek do przelewów w PLN · 26 cyfr",
-    terms: "Wersja lub data regulaminu sprzedaży",
-  };
-
-  return (
-    <form
-      className={box}
-      onSubmit={async (e) => {
-        e.preventDefault();
-        if (busy) return;
-        const f = new FormData(e.currentTarget);
-        const seller = Object.fromEntries(Object.keys(fields).map((k) => [k, String(f.get(k) || "").trim()]));
-        if (
-          active && !data.sales_open &&
-          !confirm("Uruchomić sprzedaż przelewem na rachunek " + seller["account"] + "?")
-        ) return;
-        lock(true);
-        try {
-          await merchant({ merchant: seller,blik:String(f.get("blik")||"").replace(/\s/g,""),placement:data.placement, goods:data.goods, revision: data.revision, active, ack: f.has("ack") });
-          await Promise.all(
-            ["cart-settings", "cart-catalog"].map((key) => qc.invalidateQueries({ queryKey: [key] })),
-          );
-          toast.success(active ? "Zapisano. Sprzedaż jest włączona." : "Zapisano. Sprzedaż pozostaje zamknięta.");
-        } catch (e) {
-          toast.error(e instanceof Error ? e.message : "Błąd zapisu");
-        } finally {
-          lock(false);
-        }
-      }}
-    >
-      <h3 id="sprzedawca" className="scroll-mt-24 font-display text-xl text-gold">Sprzedawca i przelewy</h3>
-      <div className="grid gap-3 md:grid-cols-2">
-        {(Object.keys(fields) as (keyof typeof fields)[]).map((k) => (
-          <label key={k}>
-            {fields[k]}
-            <input
-              className={field}
-              name={k}
-              type={k === "email" ? "email" : "text"}
-              required={active && k !== "nip"}
-              defaultValue={data.merchant?.[k] ?? ""}
-            />
-          </label>
-        ))}
-      </div>
-      <label className="block">Przelew BLIK na telefon · 9 cyfr, puste pole wyłącza metodę<input name="blik" inputMode="tel" className={field} defaultValue={data.blik}/></label>
-      <p className="text-sm text-muted-foreground">Taki przelew sprawdzisz w banku. BLIK u operatora rozlicza się automatycznie po potwierdzeniu płatności.</p>
-
-      <label className="block">
-        <input type="checkbox" checked={active} onChange={(e) => toggle(e.target.checked)} />{" "}
-        Przyjmuj zamówienia · przelew i włączone metody
-      </label>
-      {active && (
-        <label className="block">
-          <input type="checkbox" required name="ack" />{" "}
-          Potwierdzam poprawność rachunku, danych sprzedawcy, cen, metod dostawy i opublikowanych warunków
-          sprzedaży.
-        </label>
-      )}
-      <button className={gold} disabled={busy}>
-        {active ? "Zapisz i włącz sprzedaż" : "Zapisz przy zamkniętej sprzedaży"}
-      </button>
-    </form>
-  );
+function cleanNumber(v:string){return v.replace(/[\s-]/g,"").replace(/^PL/i,"")}
+function cleanPhone(v:string){return v.replace(/[\s-]/g,"").replace(/^\+48/,"")}
+function sellerIssues(m:{name:string;address:string;email:string;nip:string;account:string;terms:string},phone:string){
+ const errors:Record<string,string>={};
+ const n=cleanNumber(m.nip),a=cleanNumber(m.account);
+ if(m.name.trim().length<4)errors["name"]="Podaj imię i nazwisko lub nazwę firmy (min. 4 znaki).";
+ if(m.address.trim().length<8)errors["address"]="Podaj pełny adres z numerem budynku, kodem i miejscowością (min. 8 znaków).";
+ if(!/^[^\s@<>"]+@[^\s@<>]+\.[a-z]{2,}$/i.test(m.email.trim()))errors["email"]="Podaj poprawny e-mail z nazwą i domeną.";
+ if(!m.terms.trim())errors["terms"]="Wpisz wersję lub datę opublikowanego regulaminu.";
+ if(m.nip.trim()&&!/^\d{10}$/.test(n))errors["nip"]="NIP musi zawierać 10 cyfr. Jeśli Cię nie dotyczy, pozostaw pole puste.";
+ else if(n&&(/^0+$/.test(n)||[6,5,7,2,3,4,5,6,7].reduce((s,w,i)=>s+w*Number(n[i]),0)%11!==Number(n[9])))errors["nip"]="NIP ma błędną cyfrę kontrolną. Porównaj wszystkie 10 cyfr z dokumentem.";
+ if(!/^\d{26}$/.test(a))errors["account"]="Rachunek musi zawierać 26 cyfr. Wpisano "+a.replace(/\D/g,"").length+" cyfr. Dopuszczalny jest prefiks PL.";
+ else if(BigInt(a.slice(2)+"2521"+a.slice(0,2))%BigInt(97)!==BigInt(1))errors["account"]="Nie zgadza się suma kontrolna rachunku. Skopiuj cały numer z bankowości.";
+ if(phone.trim()&&!/^\d{9}$/.test(cleanPhone(phone)))errors["blik"]="Wpisz 9 cyfr telefonu BLIK lub wyczyść pole, aby wyłączyć tę metodę.";
+ for(const [k,v] of Object.entries(m))if(/(?:\btest\b|fikcyjn|example\.)/i.test(v))errors[k]="Zastąp dane przykładowe rzeczywistymi.";
+ return errors;
+}
+function SalesSetup({data}:{data:Settings}){
+ const qc=useQueryClient();
+ const fields={name:"Imię i nazwisko lub pełna nazwa firmy",address:"Adres sprzedawcy",email:"E-mail do kontaktu",nip:"NIP (jeśli dotyczy)",account:"Rachunek do przelewów w PLN · 26 cyfr",terms:"Wersja lub data regulaminu sprzedaży",blik:"Przelew BLIK na telefon · 9 cyfr"};
+ const limits={name:120,address:180,email:254,nip:24,account:60,terms:60,blik:22};
+ const [values,set]=useState({...data.merchant??{name:"",address:"",email:"",nip:"",account:"",terms:""},blik:data.blik||""});
+ const [busy,lock]=useState(false),[ack,confirmData]=useState(false),[show,reveal]=useState(!!data.merchant);
+ const [message,report]=useState(""),[failed,fail]=useState(false);
+ const {blik,...seller}=values;
+ const errors=sellerIssues(seller,blik);
+ const keys=Object.keys(fields) as (keyof typeof fields)[];
+ const invalid=keys.filter(k=>errors[k]);
+ async function save(active:boolean){
+  if(busy)return;
+  reveal(true);fail(true);
+  if(active&&(invalid.length||!ack)){
+   report(invalid.length?"Popraw pola przed włączeniem sprzedaży. "+invalid.map(k=>fields[k]).join(", "):"Potwierdź poprawność danych poniżej.");
+   document.getElementById("seller-"+(invalid[0]||"ack"))?.focus();return;
+  }
+  if(active&&!confirm("Potwierdzić przyjmowanie zamówień na rachunek kończący się na "+cleanNumber(values.account).slice(-4)+"?"))return;
+  if(!active&&data.sales_open&&!confirm("Wstrzymać sprzedaż i zapisać bieżące dane?"))return;
+  lock(true);report("");
+  try{
+   const saved=await merchant({merchant:seller,blik,revision:data.revision,active,ack});
+   if(saved.revision!==data.revision+1)throw new Error("Brak potwierdzenia zapisu. Sprawdź stan po odświeżeniu.");
+   const msg=active?"Zapisano dane. Sprzedaż jest włączona.":"Zapisano szkic. Sprzedaż jest wyłączona.";
+   fail(false);report(msg);toast.success(msg);confirmData(false);
+   await Promise.all(["cart-settings","cart-catalog"].map(key=>qc.invalidateQueries({queryKey:[key]})));
+  }catch(e){report(e instanceof Error?e.message:"Brak potwierdzenia zapisu. Sprawdź połączenie i odśwież dane.");}
+  finally{lock(false)}
+ }
+ return <form className={box} noValidate onSubmit={e=>{e.preventDefault();void save(data.sales_open)}}>
+ <h3 id="sprzedawca" className="scroll-mt-24 font-display text-xl text-gold">Sprzedawca i przelewy</h3>
+ <p>{data.sales_open?"Sprzedaż włączona":"Sprzedaż wyłączona · możesz zapisać niepełne dane jako szkic."}</p>
+ <div className="grid gap-3 md:grid-cols-2">{keys.map(k=><label key={k} className="min-w-0">{fields[k]}
+ <input id={"seller-"+k} className={field+" scroll-mt-32"} disabled={busy} name={k} maxLength={limits[k]} type={k==="email"?"email":"text"} inputMode={k==="blik"?"tel":k==="account"||k==="nip"?"numeric":"text"} value={values[k]} aria-invalid={!!(show&&errors[k])} aria-describedby={"help-"+k} onBlur={()=>reveal(true)} onChange={e=>{set({...values,[k]:e.target.value});report("");confirmData(false)}}/>
+ <span id={"help-"+k} className="block text-sm">{show&&errors[k]?<span className="text-red-300">{errors[k]}</span>:k==="address"?"Ulica, numer, kod pocztowy i miejscowość.":k==="blik"?"Puste pole wyłącza BLIK na telefon. Wpłatę potwierdzasz w banku.":""}</span></label>)}</div>
+ <label className="block"><input id="seller-ack" type="checkbox" name="ack" checked={ack} disabled={busy} onChange={e=>{confirmData(e.target.checked);report("")}}/> Potwierdzam poprawność rachunku, danych sprzedawcy, cen, metod dostawy i opublikowanych warunków sprzedaży.</label>
+ {message&&<p role={failed?"alert":"status"} className={failed?"text-red-300":"text-gold"}>{message}</p>}
+ <div className="flex flex-wrap gap-3">
+ {!data.sales_open&&<button type="submit" className={outline} disabled={busy}>Zapisz szkic</button>}
+ <button type="button" className={gold} disabled={busy} onClick={()=>void save(true)}>{data.sales_open?"Zapisz zmiany":"Zapisz i włącz sprzedaż"}</button>
+ {data.sales_open&&<button type="button" className={outline} disabled={busy} onClick={()=>void save(false)}>Zapisz i wstrzymaj sprzedaż</button>}
+ </div></form>
 }
 export function DeliveryAdmin({products}:{products?:(data:Settings)=>import("react").ReactNode}={}) {
   const { user } = useAuth();
