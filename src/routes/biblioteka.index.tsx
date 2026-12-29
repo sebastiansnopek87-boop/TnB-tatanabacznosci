@@ -71,7 +71,7 @@ function Library() {
       </section>}
       <div className="mx-auto max-w-[1200px] px-4 pt-4 pb-10 lg:px-14 lg:pt-6">
         <header className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <h1 className="font-display text-3xl font-semibold sm:text-4xl">Biblioteka <span className="text-gold">TnB</span></h1>
+          <h1 className="font-display text-3xl font-semibold sm:text-4xl">Biblioteka <span className="text-gold">TNB</span></h1>
           <a className="py-2 text-sm text-gold" href="/sklep">Sklep TnB →</a>
         </header>
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
