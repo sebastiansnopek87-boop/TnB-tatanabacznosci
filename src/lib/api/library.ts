@@ -4,6 +4,7 @@ import { INVALID_ANSWER, LibraryApiError, isRecord, isSignedFileUrl, libraryErro
 type Input = { data: Record<string, unknown> };
 
 type LibraryListItem = {
+  sector?:"library"|"shop"; activity?:"paid"|"business";
   deleted_at?: string | null;
   id: string;
   slug: string;
