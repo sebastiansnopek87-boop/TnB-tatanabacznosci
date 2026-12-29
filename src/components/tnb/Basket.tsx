@@ -1,4 +1,4 @@
-import { useLibraryTrash } from "@/components/admin/useLibraryTrash";
+import { ProductOffer } from "@/components/admin/ProductOffer";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -6,7 +6,7 @@ import { BookOpen, Minus, Package, Plus, ShoppingBag, Trash2, X } from "lucide-r
 import { useAuth } from "@/hooks/use-auth";
 import { toast } from "sonner";
 import {
-  catalog, operation, type LocationInfo,
+  catalog, operation, 
   checkout,
   configure,
   type Delivery,
@@ -80,10 +80,10 @@ export function AddProduct({ product: p }: { product: Product }) {
     </div>
   );
 }
-export function ExtraProducts({ digitalOnly,shop=false }: { digitalOnly: boolean;shop?:boolean }) {
+export function ExtraProducts({ digitalOnly,shop=false,access="" }: { digitalOnly: boolean;access?:string;shop?:boolean }) {
   const { user } = useAuth();
   const q = useQuery({ queryKey: ["cart-catalog", user?.id], queryFn: catalog });
-  const rows = q.data?.products.filter((p) => (shop?p.sector==="shop":p.sector!=="shop"&&(p.physical||p.extra))&&(!digitalOnly||!p.physical));
+  const rows = q.data?.products.filter((p) => (shop?p.sector==="shop":p.sector!=="shop"&&(p.physical||p.extra))&&(!digitalOnly||!p.physical)&&(!access||(p.price?"premium":"public")===access));
   if (!rows?.length) return shop?<p className={box}>{q.isLoading?"Wczytuję produkty…":q.isError?"Nie udało się pobrać oferty.":"Brak dostępnych produktów."}</p>:null;
   return (
     <section className="mb-8 space-y-4">
@@ -102,8 +102,8 @@ export function ExtraProducts({ digitalOnly,shop=false }: { digitalOnly: boolean
             <h3 className="break-words font-display text-xl">{p.name}</h3>
             {p.description&&<p className="whitespace-pre-line break-words text-sm text-muted-foreground">{p.description}</p>}
             {p.slug&&<a href={"/biblioteka/"+p.slug} className="block text-gold underline">Zobacz pełny opis</a>}
-            <b>{money(p.price)}</b>
-            <AddProduct product={p} />
+            <b>{p.price?money(p.price):"Bezpłatnie"}</b>
+            {p.slug&&!p.price?<a className={gold+" ml-2"} href={"/biblioteka/"+p.slug}>Otwórz materiał</a>:<AddProduct product={p} />}
           </article>
         ))}
       </div>
@@ -227,7 +227,7 @@ function Cart({ close }: { close: () => void }) {
       <div className={box} role="status">
         <h3 className="font-display text-xl text-gold">Zamówienie przyjęte</h3>
         <b>{result.ref} · {money(result.total)}</b>
-        {["payu","p24"].includes(result.payment)?result.redirect?<a className={gold} href={result.redirect}>Zapłać przez {methodsPL[result.payment]} →</a>:<p role="alert">Nie udało się rozpocząć płatności. Zachowaj numer zamówienia i skontaktuj się ze sprzedawcą.</p>:<><p>{methodsPL[result.payment]}</p><p>W tytule przelewu wpisz {result.ref}. Po potwierdzeniu wpłaty otrzymasz e-mail.</p>
+        {result.total===0?<p>Za to zamówienie nic nie płacisz. Przekazaliśmy je do realizacji.</p>:["payu","p24"].includes(result.payment)?result.redirect?<a className={gold} href={result.redirect}>Zapłać przez {methodsPL[result.payment]} →</a>:<p role="alert">Nie udało się rozpocząć płatności. Zachowaj numer zamówienia i skontaktuj się ze sprzedawcą.</p>:<><p>{methodsPL[result.payment]}</p><p>W tytule przelewu wpisz {result.ref}. Po potwierdzeniu wpłaty otrzymasz e-mail.</p>
         <p className="break-all">{result.name} · {result.account}</p></>}
         <p>
           {result.mailed
@@ -267,7 +267,7 @@ function Cart({ close }: { close: () => void }) {
             buyer: val("buyer"),
             email: val("email"),
             accept: fd.has("accept"),
-            payment: val("payment"),instant: fd.has("instant"),
+            payment: total===0?"free":val("payment"),instant: fd.has("instant"),
             revision: q.data.revision,
             total,
             address: physical
@@ -451,11 +451,11 @@ function Cart({ close }: { close: () => void }) {
         {q.data?.active && seller
           ? (
             <>
-              <div className="text-sm">
+              {total===0?<p>Bezpłatnie · płatność nie jest wymagana.</p>:<div className="text-sm">
                 <b>Wybierz płatność</b>
                 {q.data.options.map(m=><label key={m} className="my-2 flex items-center gap-2 rounded-lg border p-3"><input type="radio" name="payment" value={m} required defaultChecked={q.data?.options.length===1}/>{methodsPL[m]} · {["bank","blik"].includes(m)?"potwierdzenie przez sprzedawcę":"online"}</label>)}
                 {digital && "Link do pliku wyślemy po potwierdzeniu wpłaty."}
-              </div>
+              </div>}
               <details className="text-sm">
                 <summary className="cursor-pointer text-gold">Sprzedawca i kontakt</summary>
                 <p className="break-words pt-2">
@@ -498,7 +498,7 @@ function Cart({ close }: { close: () => void }) {
               auth.status === "loading"}
             className={gold + " w-full"}
           >
-            {busy ? "Zapisywanie…" : "Zamawiam z obowiązkiem zapłaty"}
+            {busy ? "Zapisywanie…" : total===0?"Zamawiam bezpłatnie":"Zamawiam z obowiązkiem zapłaty"}
           </button>
         )}
       </fieldset>
@@ -513,7 +513,7 @@ const labels: Record<string, string> = {
   refunded: "Zwrócono",
   shipped: "Nadano",
 };
-const methodsPL:Record<string,string>={bank:"Przelew tradycyjny",blik:"Przelew BLIK na telefon",payu:"PayU",p24:"Przelewy24"};
+const methodsPL:Record<string,string>={free:"Bezpłatnie",bank:"Przelew tradycyjny",blik:"Przelew BLIK na telefon",payu:"PayU",p24:"Przelewy24"};
 const parcelSteps=["Pakowanie","Oczekuje na nadanie","Odebrano od nadawcy","W drodze","W doręczeniu","Doręczono"];
 function useOfficeAction(){
  const qc=useQueryClient();
@@ -552,10 +552,6 @@ function Operator({g,data}:{g:string;data:Settings}){
  {Object.entries({pos:"ID punktu płatności (POS)",client:payu?"OAuth client_id":"ID sprzedawcy",a:payu?"OAuth client_secret":"Klucz API",b:payu?"Drugi klucz (MD5)":"CRC"}).map(([k,label])=><label key={k} className="block text-sm">{label}<input required type={["a","b"].includes(k)?"password":"text"} autoComplete="new-password" name={k} className={field}/></label>)}
  <button className={outline} disabled={waiting}>Sprawdź dostęp i połącz</button></form>}
  </section>;
-}
-function Place({value,onChange}:{value:LocationInfo;onChange:(v:LocationInfo)=>void}){
- return <><label>Miejsce<select className={field} value={value.sector} onChange={e=>onChange({activity:value.activity,sector:e.target.value==="shop"?"shop":"library"})}><option value="library">Biblioteka TnB</option><option value="shop">Sklep TnB</option></select></label>
- <label>Działalność<select className={field} value={value.activity} onChange={e=>onChange({sector:value.sector,activity:e.target.value==="paid"?"paid":"business"})}><option value="business">Gospodarcza</option><option value="paid">Odpłatna</option></select></label></>;
 }
 function exportOrders(orders:Order[]){
  const rows=[["Numer","Data zamówienia","Metoda","Status","Data wpłaty","Działalność","Miejsce","Pozycja","Ilość","Brutto PLN","Dokumenty"]];
@@ -630,7 +626,7 @@ function Orders({ orders, token = "", office = false }: { orders: Order[]; token
       {orders.map((o) => (
         <article key={o.id} className={box + " break-words text-sm"}>
           <b className="text-gold">TNB-{o.receipt_no} · {money(o.total)}</b>
-          <p>{new Date(o.created_at).toLocaleString("pl-PL")} · {labels[o.stage]}</p>
+          <p>{new Date(o.created_at).toLocaleString("pl-PL")} · {o.total===0&&o.stage==="paid"?"Przyjęte do realizacji":labels[o.stage]}</p>
           <p>{methodsPL[o.payment]}</p>
           {o.stage==="pending"&&["payu","p24"].includes(o.payment)&&!o.payment_url&&<p role="alert">Brak linku do płatności. {office?"Sprawdź transakcję u operatora przed anulowaniem.":"Skontaktuj się ze sprzedawcą i podaj numer zamówienia."}</p>}
           {o.documents.map((d,i)=><p key={i}>{d.type} · {d.number}</p>)}
@@ -679,7 +675,7 @@ function Orders({ orders, token = "", office = false }: { orders: Order[]; token
     </div>
   );
 }
-export function BasketHistory({ token = "" }: { token?: string }) {
+export function BasketHistory({ token = "",downloads=false }: { token?: string;downloads?:boolean }) {
   const { user } = useAuth();
   const q = useQuery({
     queryKey: ["basket-history", user?.id, token],
@@ -695,8 +691,12 @@ export function BasketHistory({ token = "" }: { token?: string }) {
       </p>
     );
   }
+  if(downloads){
+    const files=q.data?.orders.filter(o=>["paid","shipped"].includes(o.stage)).flatMap(o=>o.lines.filter(l=>!l.physical).map(l=>({o,l})))??[];
+    return <div className="space-y-2">{files.map(({o,l})=><div key={o.id+l.id} className={box+" flex flex-wrap items-center justify-between gap-2"}><span className="break-words">{l.name}</span><button className={outline} onClick={()=>void download(o,l,token)}>Pobierz plik</button></div>)}</div>;
+  }
   if (!q.data?.orders.length) {
-    return token ? <p>{q.isLoading ? "Wczytuję…" : "Link jest nieprawidłowy lub wygasł."}</p> : null;
+    return token ? <p>{q.isLoading ? "Wczytuję…" : "Link jest nieprawidłowy lub wygasł."}</p> : <p>{q.isLoading?"Wczytuję zamówienia…":"Nie masz jeszcze zamówień."}</p>;
   }
   return (
     <div className="mb-5">
@@ -815,16 +815,19 @@ async function photo(file:File){
     return image;
   }finally{URL.revokeObjectURL(src)}
 }
-function Inventory({data}:{data:Settings}){
+export function StockEditor({data,selected,close}:{data:Settings;selected:Goods;close:()=>void}){
+  const [price,setPrice]=useState(selected.price?String(selected.price/100).replace(".",","):"");
+  const [free,freeMode]=useState(selected.price===0&&data.goods.some(g=>g.id===selected.id));
+  const isNew=!data.goods.some(g=>g.id===selected.id);
   const qc=useQueryClient();
   const [busy,lock]=useState(false);
   const [error,warn]=useState("");
   const [epoch,reset]=useState(0);
-  const trash=useLibraryTrash();
-  const [draft,edit]=useState<Settings|null>(null);
+
+  const [draft,edit]=useState<Settings|null>(()=>isNew?{...data,goods:[...data.goods,selected]}:null);
   const base=draft??data;
   const {goods,placement:places}=base;
-  const place=(placement:Settings["placement"])=>edit({...base,placement});
+
   const removed=useRef(new Map<string,Goods>());
   function undo(item:Goods){
     const order=data.goods.map(p=>p.id);
@@ -843,26 +846,25 @@ function Inventory({data}:{data:Settings}){
     window.addEventListener("beforeunload",pending);
     return ()=>window.removeEventListener("beforeunload",pending);
   },[draft]);
-  return <form id="magazyn" className={box+" scroll-mt-24"} onSubmit={async e=>{
+  return <form className={box+" scroll-mt-24"} onSubmit={async e=>{
     e.preventDefault();
     if(busy||!draft)return;
+    if(!free&&goods.some(g=>g.id===selected.id)&&(!/^\d{1,6}([.,]\d{1,2})?$/.test(price)||Number(price.replace(",","."))<1||Number(price.replace(",","."))>100000)){warn("Podaj cenę od 1 do 100 000 zł.");return}
     lock(true);warn("");
     try{
       await inventory(base.revision,goods,places);
       await Promise.all(["cart-settings","cart-catalog","library"].map(key=>qc.invalidateQueries({queryKey:[key]})));
-      removed.current.clear();edit(null);toast.success("Zapisano produkty i ich miejsce w ofercie.");
+      removed.current.clear();edit(null);close();toast.success("Zapisano zmiany w katalogu.");
     }catch(err){fail(err)}finally{lock(false)}
   }}>
-    <h2 className="font-display text-2xl text-gold">Produkty i magazyn</h2>
-    <p>Wybierz miejsce publikacji. Ceny i stany zapiszesz niezależnie od ustawień płatności.</p>
-    <fieldset key={epoch} disabled={busy||trash.busy} className="min-w-0 space-y-4">
-      <h3 className="font-display text-xl">Pliki z Biblioteki</h3>
-      <a className="text-gold underline" href="/admin/biblioteka">Dodaj plik lub zmień cenę e-booka →</a>
-      {data.books.map(book=><div key={book.id} className="grid gap-3 md:grid-cols-3"><div><b className="block break-words">{book.title}</b><button type="button" className="min-h-11 text-red-400 underline disabled:opacity-50" disabled={trash.busy} onClick={()=>trash.move(book.id,book.title)}>Usuń materiał</button></div><Place value={places[book.id]??{sector:"library",activity:"business"}} onChange={v=>place({...places,[book.id]:v})}/></div>)}
-      <h3 className="font-display text-xl">Magazyn i dodatkowe pliki</h3>
-      <p className="text-sm">Podaj dostępny stan i zaznacz „W ofercie”. Pliki TXT są dostępne bez limitu.</p>
-      {goods.map((p) => (
+    <button className={outline} type="button" disabled={busy} onClick={()=>{if(!draft||confirm("Porzucić zmiany?"))close()}}>← Wróć do listy</button>
+    <h2 className="font-display text-2xl text-gold">{isNew?"Nowy produkt fizyczny":"Edycja produktu"}</h2>
+    <fieldset key={epoch} disabled={busy} className="min-w-0 space-y-4">
+      {goods.filter(g=>g.id===selected.id).map((p) => (
         <div key={p.id} className="grid items-end gap-3 rounded-xl border border-gold/25 bg-background/40 p-4 sm:grid-cols-2 lg:grid-cols-4">
+          <ProductOffer value={p} change={v=>change(p.id,v)} price={price} legacy={["d34d94c1-3a39-4540-a991-58ca6082a104","d34d94c1-3a39-4540-a991-58ca6082a105"].includes(p.id)}
+            mode={free?"public":"premium"} setMode={m=>{freeMode(m==="public");change(p.id,{price:m==="public"?0:Math.round(Number(price.replace(",","."))*100)})}}
+            setPrice={v=>{setPrice(v);change(p.id,{price:Math.round(Number(v.replace(",","."))*100)})}}/>
           <label>
             Nazwa i wariant<input
               className={field}
@@ -871,17 +873,7 @@ function Inventory({data}:{data:Settings}){
               onChange={(e) => change(p.id, { name: e.target.value })}
             />
           </label>
-          <label>
-            Cena w zł<input
-              className={field}
-              type="number"
-              min={1} max={100000}
-              step="0.01"
-              required
-              defaultValue={p.price ? p.price / 100 : ""}
-              onChange={(e) => change(p.id, { price: Math.round(Number(e.target.value) * 100) })}
-            />
-          </label>
+
           <label>
             {["d34d94c1-3a39-4540-a991-58ca6082a104","d34d94c1-3a39-4540-a991-58ca6082a105"].includes(p.id)?"Plik cyfrowy":"Stan magazynu"}<input
               type="number"
@@ -908,8 +900,8 @@ function Inventory({data}:{data:Settings}){
             </label>
             {p.image&&<button type="button" className={outline} onClick={()=>change(p.id,{image:"",imageUrl:""})}>Usuń zdjęcie</button>}
           </div>
-          <Place value={p} onChange={v=>change(p.id,v)}/>
-          <button type="button" className={outline} onClick={()=>{if(confirm("Usunąć „"+(p.name||"Nowy produkt")+"”? Zatwierdź zmianę przyciskiem „Zapisz produkty”.")){removed.current.set(p.id,p);set(goods.filter(x=>x.id!==p.id));warn("")}}}>Usuń produkt</button>
+
+          <button type="button" className={outline} onClick={()=>{if(confirm("Usunąć „"+(p.name||"Nowy produkt")+"”? Zatwierdź zmianę przyciskiem „Zapisz produkty”.")){if(isNew){close();return}removed.current.set(p.id,p);set(goods.filter(x=>x.id!==p.id));warn("")}}}>Usuń produkt</button>
           <label className="py-3">
             <input
               type="checkbox"
@@ -920,19 +912,13 @@ function Inventory({data}:{data:Settings}){
           </label>
         </div>
       ))}
-      <button
-        type="button"
-        className={outline}
-        onClick={() => set([...goods, { id: crypto.randomUUID(), enabled: false, price: 0, stock: 0, name: "",sector:"shop",activity:"business" }])}
-      >
-        Dodaj produkt fizyczny
-      </button>
+
     </fieldset>
     <div className="sticky bottom-0 flex flex-wrap items-center gap-2 border-t border-border bg-card py-3">
       {data.goods.filter(g=>!goods.some(item=>item.id===g.id)).map(g=><div key={g.id} className="w-full break-words text-sm">Do usunięcia po zapisie · {g.name} <button type="button" className="min-h-11 text-gold underline" disabled={busy} onClick={()=>undo(g)}>Cofnij usunięcie</button></div>)}
       {error&&<p role="alert" className="w-full text-destructive">{error}</p>}
       <button className={gold} type="submit" disabled={busy||!draft}>{busy?"Trwa zapis…":"Zapisz produkty"}</button>
-      {draft&&<button className={outline} type="button" disabled={busy} onClick={()=>{if(confirm("Porzucić zmiany w produktach?")){removed.current.clear();edit(null);reset(epoch+1);warn("");void qc.invalidateQueries({queryKey:["cart-settings"]})}}}>Porzuć zmiany</button>}
+      {draft&&<button className={outline} type="button" disabled={busy} onClick={()=>{if(confirm("Porzucić zmiany w produktach?")){removed.current.clear();edit(null);reset(epoch+1);close();warn("");void qc.invalidateQueries({queryKey:["cart-settings"]})}}}>Porzuć zmiany</button>}
     </div>
   </form>
 }
@@ -1011,7 +997,7 @@ function SalesSetup({ data }: { data: Settings }) {
     </form>
   );
 }
-export function DeliveryAdmin() {
+export function DeliveryAdmin({products}:{products?:(data:Settings)=>import("react").ReactNode}={}) {
   const { user } = useAuth();
   const [record, focus] = useState(() => location.hash.match(/^#sprzedaz-([0-9a-f-]{36})$/)?.[1]);
   const q = useQuery({
@@ -1043,6 +1029,7 @@ export function DeliveryAdmin() {
            <a className={outline} href="#magazyn">Produkty i magazyn</a> <a className={outline} href="#sprzedawca">Sprzedawca</a>
            <a className={outline} href="#operatorzy">Operatorzy</a><a className={outline} href="#dostawy">Dostawy</a>
           </nav>
+          <div id="magazyn" className="scroll-mt-24">{products?.(data)}</div>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             {Object.entries({
               pending: "Do zapłaty",
@@ -1082,7 +1069,7 @@ export function DeliveryAdmin() {
           </details>
           <div className="scroll-mt-28" id="operatorzy"><h3 className="font-display text-2xl">Płatności online</h3><p className="mb-3 text-sm">Wpisz dane produkcyjne. Klucze są przechowywane w sejfie na serwerze. BLIK na telefon ustawisz przy rachunku sprzedawcy.</p>
           <div className="grid gap-4 md:grid-cols-2">{["payu","p24"].map(g=><Operator key={g} g={g} data={data}/>)}</div></div>
-          <Inventory data={data}/>
+
           <SalesSetup key={JSON.stringify([data.merchant,data.blik,data.sales_open])} data={data} />
           <div className={box} id="dostawy">
             <h3 className="font-display text-xl">Dostawa w Polsce</h3>
