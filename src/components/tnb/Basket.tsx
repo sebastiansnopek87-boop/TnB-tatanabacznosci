@@ -1,3 +1,4 @@
+import { GuestChoice } from "@/components/tnb/EpisodeOpinions";
 import { ProductOffer } from "@/components/admin/ProductOffer";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
@@ -83,30 +84,33 @@ export function AddProduct({ product: p }: { product: Product }) {
 export function ExtraProducts({ digitalOnly,shop=false,access="",search="" }: { digitalOnly: boolean;search?:string;access?:string;shop?:boolean }) {
   const { user } = useAuth();
   const q = useQuery({ queryKey: ["cart-catalog", user?.id], queryFn: catalog });
+  const modes=["Galeria","Lista","Tabela"];
+  const [view,setView]=useState(()=>{try{const mode=localStorage.getItem("tnb-product-layout")||"";if(modes.includes(mode))return mode}catch{/* Bez dostępu do pamięci przeglądarki działa stan lokalny. */}return "Galeria"});
   const rows = q.data?.products.filter((p) => [p.name,p.description].join(" ").toLowerCase().includes(search.trim().toLowerCase())&&(shop?p.sector==="shop":p.sector!=="shop"&&(p.physical||p.extra))&&(!digitalOnly||!p.physical)&&(!access||(p.price?"premium":"public")===access));
   if (!rows?.length) return shop?<p className={box}>{q.isLoading?"Wczytuję produkty…":q.isError?"Nie udało się pobrać oferty.":"Brak dostępnych produktów."}</p>:null;
   return (
     <section className="mb-8 space-y-4">
       <h2 className="font-display text-2xl">{shop?"Oferta sklepu":"Książki i materiały"}</h2>
-      <p className="text-sm text-muted-foreground">
-        Wspólny koszyk dla Sklepu i Biblioteki.
-      </p>
-      <div className="grid gap-3 sm:grid-cols-2">
-        {rows.map((p) => (
-          <article key={p.id} className={box}>
-            <div className="flex items-center gap-2 text-xs uppercase tracking-widest text-gold">
-              {p.physical ? <Package /> : <BookOpen />}
-              {p.physical ? "Produkt fizyczny" : p.extra?"Plik TXT":"Materiał cyfrowy"}
-            </div>
-            {p.imageUrl&&<img src={p.imageUrl} alt={p.name} loading="lazy" className="h-56 w-full rounded-lg object-contain"/>}
-            <h3 className="break-words font-display text-xl">{p.name}</h3>
-            {p.description&&<p className="whitespace-pre-line break-words text-sm text-muted-foreground">{p.description}</p>}
-            {p.slug&&!!p.price&&<a href={"/biblioteka/"+p.slug} className="block text-gold underline">Zobacz pełny opis</a>}
-            <b>{p.price?money(p.price):"Bezpłatnie"}</b>
-            {p.slug&&!p.price?<a className={gold+" ml-2"} href={"/biblioteka/"+p.slug}>Otwórz materiał</a>:<AddProduct product={p} />}
-          </article>
-        ))}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-muted-foreground">Wspólny koszyk dla Sklepu i Biblioteki.</p>
+        <div role="group" aria-label="Widok produktów" className="flex flex-wrap gap-1">{modes.map(m=><button type="button" className={"min-h-11 rounded-lg border px-3 text-sm "+(view===m?"bg-gold text-black border-gold":"border-gold/30")} key={m} aria-pressed={view===m} onClick={()=>{setView(m);try{localStorage.setItem("tnb-product-layout",m)}catch{/* Bez dostępu do pamięci przeglądarki działa stan lokalny. */}}}>{m}</button>)}</div>
       </div>
+      {view==="Tabela"?<div className="overflow-x-auto"><table className="w-full text-left text-sm">
+       <thead><tr>{["Produkt","Rodzaj","Cena","Zakup"].map(h=><th className="p-2 text-gold" key={h}>{h}</th>)}</tr></thead>
+       <tbody>{rows.map(p=><tr key={p.id} className="border-t border-gold/20"><th className="p-2 break-words">{p.slug?<a className="underline" href={"/biblioteka/"+p.slug}>{p.name}</a>:p.name}{p.description&&<details className="font-normal"><summary>Opis</summary>{p.description}</details>}</th>
+       <td className="p-2">{p.physical?"Fizyczny":"Cyfrowy"}</td><td className="p-2">{p.price?money(p.price):"Bezpłatnie"}</td><td className="p-2">{p.slug&&!p.price?<a className={gold} href={"/biblioteka/"+p.slug}>Otwórz</a>:<AddProduct product={p}/>}</td></tr>)}</tbody></table></div>:
+      <div className={view==="Galeria"?"grid grid-cols-[repeat(auto-fill,minmax(min(100%,14rem),1fr))] gap-3":"space-y-2"}>
+        {rows.map(p=><article key={p.id} className={"rounded-xl border border-gold/20 bg-card p-3 "+(view==="Lista"?"flex flex-wrap items-center gap-3":"flex flex-col gap-2")}>
+         {p.imageUrl&&<img src={p.imageUrl} alt={p.name} loading="lazy" className={"rounded-lg object-contain "+(view==="Lista"?"h-20 w-20":"h-36 w-full")}/>}
+         <div className="min-w-0 flex-1 space-y-1">
+          <div className="flex items-center gap-2 text-xs text-gold">{p.physical?<Package size={16}/>:<BookOpen size={16}/>}{p.physical?"Produkt fizyczny":p.extra?"Plik TXT":"Materiał cyfrowy"}</div>
+          <h3 className="break-words font-display text-xl">{p.name}</h3>
+          {p.description&&<details className="text-sm text-muted-foreground"><summary className="cursor-pointer">Opis produktu</summary><p className="whitespace-pre-line break-words">{p.description}</p></details>}
+          {p.slug&&!!p.price&&<a href={"/biblioteka/"+p.slug} className="block text-gold underline">Zobacz pełny opis</a>}
+         </div><b>{p.price?money(p.price):"Bezpłatnie"}</b>
+         {p.slug&&!p.price?<a className={gold} href={"/biblioteka/"+p.slug}>Otwórz materiał</a>:<AddProduct product={p}/>}
+        </article>)}
+      </div>}
     </section>
   );
 }
@@ -209,6 +213,7 @@ function Cart({ close }: { close: () => void }) {
     staleTime: 0,
     refetchOnMount: "always",
   });
+  const [doc,selectDoc]=useState("");
   const [method, choose] = useState(""), [busy, lock] = useState(false), [error, fail] = useState("");
   const [result, done] = useState<Awaited<ReturnType<typeof checkout>>>();
   const request = useRef("");
@@ -234,6 +239,7 @@ function Cart({ close }: { close: () => void }) {
             ? "Wysłaliśmy potwierdzenie e-mailem. Link działa przez 7 dni."
             : "Brak potwierdzenia wysyłki e-maila. Zapisz numer zamówienia."}
         </p>
+        {result.accountRequested&&<p>Sprawdź pocztę, aby ustawić hasło. Jeśli masz już konto, zaloguj się.</p>}
         {auth.user && <a href="/moje-tnb#moje-materialy" className={gold}>Moje materiały</a>}
         <button className={outline} onClick={close}>Zamknij</button>
       </div>
@@ -262,7 +268,8 @@ function Cart({ close }: { close: () => void }) {
         try {
           request.current ||= crypto.randomUUID();
           const r = await checkout({
-            request: request.current,
+            request: request.current,createAccount:!auth.user&&fd.has("createAccount"),
+            billing:total>0&&doc?{kind:doc,name:val("billName"),address:val("billAddress"),nip:val("billNip")}:null,
             lines: rows.map(({ id, qty, price }) => ({ id, qty, price })),
             buyer: val("buyer"),
             email: val("email"),
@@ -379,6 +386,18 @@ function Cart({ close }: { close: () => void }) {
             defaultValue={auth.user?.email ?? ""}
           />
         </label>
+        {!auth.user&&<GuestChoice/>}
+        {total>0&&<div className={box}>
+         <label>Dokument sprzedaży<select name="documentKind" className={field} value={doc} onChange={e=>selectDoc(e.target.value)}>
+          <option value="">Bez dodatkowego zgłoszenia</option><option value="receipt">Potwierdzenie zakupu (niefiskalne)</option><option value="consumer">Faktura imienna</option><option value="company">Dane do faktury firmowej (projekt)</option>
+         </select></label>
+         {doc&&doc!=="receipt"&&<>
+          <label className="block">{doc==="company"?"Pełna nazwa firmy":"Imię i nazwisko do faktury"}<input name="billName" className={field} required minLength={3} maxLength={120}/></label>
+          {doc==="company"&&<label className="block">NIP firmy<input name="billNip" className={field} required maxLength={22}/></label>}
+          <label className="block">Adres do faktury z kodem i miejscowością<input name="billAddress" className={field} required minLength={8} maxLength={180}/></label>
+         </>}
+         {doc&&<p className="text-sm">Po opłaceniu zamówienia status dokumentu znajdziesz w szczegółach zakupu.</p>}
+        </div>}
         {physical && (
           <div className={box}>
             <h3 className="font-display text-xl">Dostawa w Polsce</h3>
@@ -399,6 +418,7 @@ function Cart({ close }: { close: () => void }) {
             {q.data && !methods.length && (
               <p role="alert">Brak dostępnej dostawy. Usuń produkty fizyczne lub wróć później.</p>
             )}
+            {(shipping?.pickup??shipping?.id==="pickup")?<p>Odbiór osobisty · bez wysyłki. Status sprawdzisz w zamówieniu.</p>:<>
             {shipping?.point && (
               <label className="block">
                 Numer lub nazwa punktu<input name="point" required className={field} maxLength={120} />
@@ -424,7 +444,7 @@ function Cart({ close }: { close: () => void }) {
             </label>
             <label className="block">
               Miejscowość<input name="city" className={field} required minLength={2} maxLength={80} />
-            </label>
+            </label></>}
           </div>
         )}
       </fieldset>
@@ -550,24 +570,25 @@ function Invoice({d}:{d:Order["documents"][number]}){
 function Parcel({o}:{o:Order}){
  const {waiting,save,problem}=useOfficeAction();
  const index=o.parcel.length;
- const next=parcelSteps[index];
+ const pickup=o.delivery?.pickup??/^odbiór osobisty/i.test(o.delivery?.method||"");
+ const next=(pickup?["Przygotowanie","Gotowe do odbioru","Odebrano osobiście"]:parcelSteps)[index];
  return <div className="space-y-3">
  {problem&&<p role="alert" className="text-red-300">{problem}</p>}
- {o.delivery&&next&&<form className="space-y-2" onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);if(confirm("Potwierdzić etap „"+next+"” i powiadomić kupującego?"))void save("parcel",{id:o.id,index,carrier:String(f.get("carrier")||""),number:String(f.get("number")||"")})}}>
- {index===2&&<><label>Przewoźnik lub odbiór osobisty<input className={field} name="carrier" required maxLength={48}/></label><label>Numer nadania lub odbioru<input className={field} name="number" maxLength={80} required/></label></>}
+ {o.delivery&&next&&<form className="space-y-2" onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);if(confirm("Potwierdzić etap „"+next+"”"+(!pickup&&index===2?" i wysłać e-mail o nadaniu?":" bez wysyłania e-maila?")))void save("parcel",{id:o.id,index,carrier:String(f.get("carrier")||""),number:String(f.get("number")||"")})}}>
+ {!pickup&&index===2&&<><label>Przewoźnik<input className={field} name="carrier" required maxLength={48}/></label><label>Numer nadania<input className={field} name="number" maxLength={80} required/></label></>}
  <button disabled={waiting} className={gold}>Następny etap · {next}</button></form>}
- {o.total>0&&!o.documents.some(d=>d.type==="Faktura")&&<details><summary className="cursor-pointer text-gold">Wystaw fakturę dla osoby prywatnej</summary>
+ {o.billing?.kind!=="company"&&o.total>0&&!o.documents.some(d=>d.type==="Faktura")&&<details><summary className="cursor-pointer text-gold">Wystaw fakturę dla osoby prywatnej</summary>
  <form className="space-y-3" onSubmit={e=>{e.preventDefault();const fd=new FormData(e.currentTarget);
  if(confirm("Wystawić fakturę konsumencką na "+money(o.total)+"? Otrzyma trwały numer i będzie widoczna przy zamówieniu."))void save("invoice",{id:o.id,buyer:fd.get("buyer"),address:fd.get("address"),rates:fd.getAll("rate"),sale:fd.get("sale"),basis:fd.get("basis"),consumer:fd.has("consumer")})}}>
  <p>Sprzedawca · {o.seller.name}, {o.seller.address} · NIP {o.seller.nip||"brak"}</p>
- <label className="block">Imię i nazwisko nabywcy<input required minLength={3} maxLength={120} className={field} name="buyer" defaultValue={o.buyer}/></label>
- <label className="block">Pełny adres nabywcy<input required minLength={8} maxLength={180} className={field} name="address" defaultValue={o.delivery?[o.delivery.street,o.delivery.code,o.delivery.city].join(" "):""}/></label>
+ <label className="block">Imię i nazwisko nabywcy<input required minLength={3} maxLength={120} className={field} name="buyer" defaultValue={o.billing?.name||o.buyer}/></label>
+ <label className="block">Pełny adres nabywcy<input required minLength={8} maxLength={180} className={field} name="address" defaultValue={o.billing?.address||(o.delivery?[o.delivery.street,o.delivery.code,o.delivery.city].join(" "):"")}/></label>
  <label className="block">Data sprzedaży<input type="date" name="sale" className={field} required/></label>
  {[...o.lines,...(o.delivery?.fee?[{name:"Dostawa",qty:1,price:o.delivery.fee}]:[])].map((r,i)=><label className="block" key={i}>{r.name} · {money(r.price*r.qty)} brutto<select name="rate" required className={field}><option value="">Wybierz stawkę VAT</option>{["23","8","5","0","zw"].map(g=><option key={g} value={g}>{g==="zw"?"Zwolnienie":g+"%"}</option>)}</select></label>)}
  <label className="block">Podstawa zwolnienia (dla zw.)<input className={field} name="basis" maxLength={200}/></label>
  <label className="block"><input type="checkbox" required name="consumer"/> Potwierdzam sprzedaż osobie prywatnej, dane stron i stawki VAT. Faktura powstanie poza KSeF.</label>
  <button disabled={waiting} className={gold}>Wystaw fakturę · {money(o.total)}</button></form></details>}
- <p>Brak połączenia z kasą fiskalną. Wpisanie numeru paragonu nie fiskalizuje sprzedaży.</p>
+
  <details><summary className="cursor-pointer text-gold">Zarejestruj wystawiony dokument</summary>
  <form onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);void save("document",{id:o.id,type:f.get("type"),number:f.get("number")})}}>
  <p>Wpisz numer z systemu księgowego lub kasy. Zobaczy go kupujący.</p>
@@ -594,7 +615,7 @@ function exportOrders(orders:Order[]){
  const add=(name:string,amount:number,qty:number,activity:string,place:string)=>rows.push(["TNB-"+o.receipt_no,o.created_at,methodsPL[o.payment]||"",o.total===0&&o.stage==="paid"?"Przyjęte bezpłatnie":labels[o.stage]||"",o.paid_on||"",activity,place,name,String(qty),(amount/100).toFixed(2).replace(".",","),o.documents.map(d=>d.type+" "+d.number).join(", ")]);
  for(const x of o.lines)add(x.name,x.price*x.qty,x.qty,x.price===0?"Nieodpłatna":x.activity==="paid"?"Odpłatna":"Gospodarcza",x.sector==="shop"?"Sklep":"Biblioteka");
  if(o.delivery)add(o.delivery.method,o.delivery.fee,1,"Dostawa","");}
- const csv=rows.map(row=>row.map(x=>'"'+x.replace(/^[\s=+@-]/,"' function ManageOrder").replaceAll('"','""')+'"').join(";")).join("\r\n");
+ const csv=rows.map(row=>row.map(x=>'"'+x.replace(/^[\s=+@-]/,"'$&").replaceAll('"','""')+'"').join(";")).join("\r\n");
  const url=URL.createObjectURL(new Blob(["\uFEFF"+csv],{type:"text/csv;charset=utf-8"}));
  const a=document.createElement("a");a.href=url;a.download="Zamowienia-TnB.csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),20000);
 }
@@ -644,7 +665,7 @@ function ManageOrder({ o }: { o: Order }) {
       {o.total>0&&["paid", "shipped"].includes(o.stage) && (
         <button className={outline} onClick={() => void act("refunded")}>Zarejestruj zwrot</button>
       )}
-      <button className={outline} onClick={() => void act("resend")}>Wyślij ponownie</button>
+      <button className={outline} onClick={() => void act("resend")}>Wyślij ponownie na prośbę klienta</button>
     </fieldset>
   );
 }
@@ -664,7 +685,22 @@ function Orders({ orders, token = "", office = false }: { orders: Order[]; token
           <p>{new Date(o.created_at).toLocaleString("pl-PL")} · {o.total===0&&o.stage==="paid"?"Przyjęte do realizacji":labels[o.stage]}</p>
           <p>{methodsPL[o.payment]}</p>
           {o.stage==="pending"&&["payu","p24"].includes(o.payment)&&!o.payment_url&&<p role="alert">Brak linku do płatności. {office?"Sprawdź transakcję u operatora przed anulowaniem.":"Skontaktuj się ze sprzedawcą i podaj numer zamówienia."}</p>}
-          {o.documents.map((d,i)=><Invoice key={i} d={d}/>)}
+          {o.billing&&<div className="rounded-lg border border-gold/30 p-3">
+           <b>{o.billing.kind==="company"?"Projekt faktury firmowej":o.billing.kind==="consumer"?"Faktura imienna":"Potwierdzenie zakupu"}</b>
+           {office&&o.billing.name&&<p>{o.billing.name} · {o.billing.address} {o.billing.nip&&" · NIP "+o.billing.nip}</p>}
+           {!o.documents.some(d=>d.internal||d.type===(o.billing?.kind==="receipt"?"Paragon":"Faktura"))&&<p>{o.stage==="pending"?"Oczekuje na płatność":["paid","shipped"].includes(o.stage)?office?"Do wystawienia · "+(o.billing.kind==="receipt"?"potwierdzenie zakupu":o.billing.kind==="company"?"obsługa faktury firmowej":"sprawdź dane i stawki VAT"):"W trakcie obsługi":"Zamówienie zamknięte"}</p>}
+          </div>}
+          {o.documents.map((d,i)=>d.internal?<details key={i} className="rounded-lg border border-gold/20 p-3"><summary className="cursor-pointer text-gold">{d.type} · {d.number}</summary>
+          <div className="space-y-2 bg-white p-4 text-black"><h3>{d.type} · {d.number}</h3>
+          <p>Dokument wewnętrzny TnB · nie jest paragonem fiskalnym ani fakturą.</p>
+          <p>TNB-{o.receipt_no} · {new Date(d.at).toLocaleDateString("pl-PL")}</p>
+          <p>Sprzedawca · {o.seller.name}, {o.seller.address} {o.seller.nip}</p>
+          {o.billing?.name&&<p>Nabywca · {o.billing.name}, {o.billing.address} {o.billing.nip}</p>}
+          {o.lines.map(l=><p key={l.id}>{l.name} · {l.qty} × {money(l.price)} = {money(l.qty*l.price)}</p>)}
+          {!!d.delivery&&<p>Dostawa · {money(d.delivery)}</p>}
+          <strong>Wpłata · {money(o.total)}</strong>
+          <button className="block underline" onClick={e=>{const page=window.open("","_blank");if(!page){toast.error("Zezwól na wyświetlenie wydruku.");return}
+          page.opener=null;page.document.title=d.number;const copy=e.currentTarget.parentElement!.cloneNode(true) as HTMLElement;copy.querySelector("button")?.remove();page.document.body.append(copy);page.print()}}>Drukuj lub zapisz PDF</button></div></details>:<Invoice key={i} d={d}/>)} 
           {!!o.parcel.length&&<ol className="border-l border-gold pl-3">{o.parcel.map((e,i)=><li key={i} className={i===o.parcel.length-1?"text-gold":"text-muted-foreground"}>{e.label} · {new Date(e.at).toLocaleString("pl-PL")}</li>)}</ol>}
           {o.parcel.at(-1)?.number&&<p>Przewoźnik i numer nadania · {o.parcel.at(-1)?.carrier} · <b className="select-all">{o.parcel.at(-1)?.number}</b></p>}
           {office&&["paid","shipped"].includes(o.stage)&&<Parcel o={o}/>}
@@ -802,11 +838,12 @@ function Editor({ initial, revision }: { initial: Delivery[]; revision: number }
             <label>
               <input
                 type="checkbox"
-                checked={m.point}
+                checked={m.point} disabled={m.pickup??m.id==="pickup"}
                 onChange={(e) => patch(m.id, { point: e.target.checked })}
               />{" "}
               Wymaga punktu odbioru
             </label>
+            <label><input type="checkbox" checked={m.pickup??m.id==="pickup"} onChange={e=>patch(m.id,{pickup:e.target.checked,point:false})}/> Odbiór osobisty bez wysyłki</label>
             <button type="button" className={outline} onClick={() => set(rows.filter((x) => x.id !== m.id))}>
               Usuń
             </button>
@@ -1018,6 +1055,45 @@ function SalesSetup({data}:{data:Settings}){
  {data.sales_open&&<button type="button" className={outline} disabled={busy} onClick={()=>void save(false)}>Zapisz i wstrzymaj sprzedaż</button>}
  </div></form>
 }
+function Ledger(){
+ const [month,select]=useState(new Date().toLocaleDateString("sv-SE",{timeZone:"Europe/Warsaw"}).slice(0,7));
+ const [status,report]=useState("");
+ const [busy,lock]=useState(false);
+ return <div className={box}><h3 className="text-xl text-gold">Ewidencja wpłat i zwrotów</h3>
+ <p className="text-sm">Obejmuje operacje od uruchomienia rejestru. Pobierz miesiąc według daty operacji w Polsce.</p>
+ <label>Miesiąc<input className={field} type="month" disabled={busy} value={month} onChange={e=>{select(e.target.value);report("")}}/></label>
+ <button className={outline} disabled={busy||!month} onClick={async()=>{
+ lock(true);report("");
+ try{
+ const {entries}=await operation("ledger",{month});
+ if(!entries?.length){report("Brak operacji w tym miesiącu.");return}
+ const rows=entries.map(e=>[e.date,e.ref,e.type==="paid"?"Wpłata":"Zwrot",e.payment,(e.amount/100).toFixed(2).replace(".",","),e.documents||""]);
+ const csv=rows.map(row=>row.map((v,i)=>'"'+(i!==4&&/^[=+@\s-]/.test(v)?"'":"")+v.replaceAll('"','""')+'"').join(";")).join("\r\n");
+ const url=URL.createObjectURL(new Blob(["\uFEFFData;Zamówienie;Operacja;Metoda;Brutto PLN;Dokumenty\r\n"+csv],{type:"text/csv;charset=utf-8"}));
+ const a=document.createElement("a");a.href=url;a.download="TnB-"+month+".csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),20000);
+ report("Liczba operacji "+entries.length+" · saldo "+money(entries.reduce((n,e)=>n+e.amount,0)));
+ }catch(e){report(e instanceof Error?e.message:"Błąd pobrania ewidencji.")}finally{lock(false)}
+ }}>Pobierz ewidencję CSV</button><p role="status">{status}</p></div>
+}
+function Taxes({data}:{data:Settings}){
+ const {save,waiting,problem}=useOfficeAction();
+ const cfg=data.billing_config;
+ const products=[...data.goods,...(data.books||[]).map(b=>({id:b.id,name:b.title})),{id:"shipping",name:"Dostawa płatna"}];
+ return <details className={box} id="dokumenty">
+ <summary className="text-gold cursor-pointer">Dokumenty i VAT · automatyczne faktury imienne {cfg?.enabled?"włączone":"wyłączone"}</summary>
+ <form className="space-y-3" onSubmit={e=>{e.preventDefault();const fd=new FormData(e.currentTarget);
+ const enabled=fd.has("enabled");
+ if(enabled&&!confirm("Potwierdzasz stawki i stosowanie daty wpłaty jako daty sprzedaży dla nowych faktur imiennych?"))return;
+ void save("taxSetup",{revision:data.revision,enabled,basis:String(fd.get("basis")||""),rates:Object.fromEntries(products.map(p=>[p.id,fd.get(p.id)]))})}}>
+ <p>Wybierz stawki dla produktów i dostawy. Brak stawki na dowolnej pozycji oznacza ręczne wystawienie całej faktury. Ustawienia obowiązują dla nowych zamówień.</p>
+ <div className="grid gap-3 md:grid-cols-2">{products.map(p=><label key={p.id} className="min-w-0 break-words">{p.name}<select name={p.id} className={field} defaultValue={cfg?.rates?.[p.id]||""}>
+ <option value="">Weryfikacja ręczna</option>{["23","8","5","0","zw"].map(r=><option key={r} value={r}>{r==="zw"?"Zwolnienie":r+"%"}</option>)}</select></label>)}</div>
+ <label className="block">Podstawa zwolnienia dla pozycji zw.<input className={field} name="basis" maxLength={200} defaultValue={cfg?.basis||""}/></label>
+ <label className="block"><input type="checkbox" name="enabled" defaultChecked={!!cfg?.enabled}/> Wystawiaj faktury imienne po wpłacie. Data sprzedaży będzie datą wpłaty.</label>
+ <p className="text-sm">Potwierdzenia niefiskalne i projekty dla firm powstają w TnB po zapłacie. Nie są przekazywane do zewnętrznych systemów.</p>
+ {problem&&<p role="alert" className="text-red-300">{problem}</p>}
+ <button className={gold} disabled={waiting}>Zapisz ustawienia dokumentów</button></form></details>
+}
 export function DeliveryAdmin({products}:{products?:(data:Settings)=>import("react").ReactNode}={}) {
   const { user } = useAuth();
   const [record, focus] = useState(() => location.hash.match(/^#sprzedaz-([0-9a-f-]{36})$/)?.[1]);
@@ -1048,7 +1124,7 @@ export function DeliveryAdmin({products}:{products?:(data:Settings)=>import("rea
           <nav aria-label="Obsługa sprzedaży" className="flex flex-wrap gap-2">
            <a className={outline} href="#ostatnie-zamowienia" onClick={()=>document.getElementById("ostatnie-zamowienia")?.setAttribute("open","")}>Zamówienia i wysyłka</a>
            <a className={outline} href="#magazyn">Produkty i magazyn</a> <a className={outline} href="#sprzedawca">Sprzedawca</a>
-           <a className={outline} href="#operatorzy">Operatorzy</a><a className={outline} href="#dostawy">Dostawy</a>
+           <a className={outline} href="#dokumenty">Dokumenty i VAT</a><a className={outline} href="#operatorzy">Operatorzy</a><a className={outline} href="#dostawy">Dostawy</a>
           </nav>
           <div id="magazyn" className="scroll-mt-24">{products?.(data)}</div>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -1064,6 +1140,8 @@ export function DeliveryAdmin({products}:{products?:(data:Settings)=>import("rea
               </div>
             ))}
           </div>
+          <Ledger/>
+          <Taxes key={data.revision} data={data}/>
           <button className={outline} onClick={()=>exportOrders(data.orders)}>Eksport CSV · widoczne zamówienia ({data.orders.length}, maks. 200)</button>
           <details
             open={!!record||location.hash==="#ostatnie-zamowienia"}
