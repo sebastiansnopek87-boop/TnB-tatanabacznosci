@@ -5,7 +5,7 @@ const routes = [
   ["Artykuły", "/artykuly", /Artykuły/i],
   ["Biblioteka", "/biblioteka", /Biblioteka TNB/i],
   ["Głos TNB", "/podcast", /Głos TNB/i],
-  ["Rozmowy", "/spolecznosc", /Przy wspólnym ognisku/i],
+  ["Rozmowy", "/spolecznosc", /^Rozmowy TnB$/i],
   ["Spotkania", "/spotkania", /Spotkania TNB/i],
 ];
 const browser = await chromium.launch({ headless: true });
@@ -70,7 +70,9 @@ try {
     for (let i = 0; i < 3; i++) await cycle();
     const after = await heap();
     await page.goBack();
-    await page.getByRole("heading", { name: /Przy wspólnym ognisku/i, level: 1 }).waitFor({ timeout: 15000 });
+    await page.getByRole("heading", { name: /^Rozmowy TnB$/i, level: 1 }).waitFor({ timeout: 15000 });
+    await page.getByRole("combobox",{name:"Temat rozmowy",exact:true}).waitFor({timeout:5000});
+    await page.getByRole("button",{name:/Nowy wątek/i}).waitFor({timeout:5000});
     await page.goForward();
     await page.getByRole("heading", { name: /Spotkania TNB/i, level: 1 }).waitFor({ timeout: 15000 });
     await page.waitForTimeout(1500);
