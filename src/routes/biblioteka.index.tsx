@@ -69,7 +69,7 @@ function Library() {
         <h1 className="font-display text-3xl text-gold">Powrót z płatności</h1>
         <p>Potwierdzenie od operatora może zająć chwilę. Sprawdź najnowszą wiadomość od TnB. Po zaksięgowaniu wpłaty otrzymasz e-mail z dostępem do zamówienia.</p>
         <p>Nie płać ponownie za to samo zamówienie. Jeśli pieniądze zeszły z konta i brakuje potwierdzenia, podaj nam numer zamówienia w wiadomości.</p>
-        <div className="flex flex-wrap gap-4 text-gold underline">{user&&<a href="/moje-tnb#moje-materialy">Moje zamówienia</a>}<a href="/kontakt">Kontakt</a><button onClick={()=>showReturn(false)}>Zamknij</button></div>
+        <div className="flex flex-wrap gap-4 text-gold underline">{user&&<a href="/moje-tnb#zamowienia">Moje zamówienia</a>}<a href="/kontakt">Kontakt</a><button onClick={()=>showReturn(false)}>Zamknij</button></div>
       </section>}
       <PageHeading eyebrow="Wiedza dla ojców" title="Biblioteka TNB" intro={DESC} />
 
