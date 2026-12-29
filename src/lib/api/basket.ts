@@ -28,7 +28,7 @@ export type Catalog = {options:string[];
   methods: Delivery[];
   revision: number;
 };
-export type Order = {billing?:{kind:"consumer"|"company"|"receipt";name:string;address:string;nip:string}|null;payment:string;payment_url?:string;parcel:{at:string;label:string;carrier?:string;number?:string}[];documents:{invoice?:{seller:{name:string;address:string;nip:string};buyer:string;address:string;sale:string;basis:string;total:number;rows:{name:string;qty:number;price:number;rate:string;net:number;vat:number;gross:number}[]};at:string;number:string;type:string}[];
+export type Order = {billing?:{kind:"consumer"|"company"|"receipt";name:string;address:string;nip:string}|null;payment:string;payment_url?:string;parcel:{at:string;label:string;carrier?:string;number?:string}[];documents:{internal?:boolean;delivery?:number;invoice?:{seller:{name:string;address:string;nip:string};buyer:string;address:string;sale:string;basis:string;total:number;rows:{name:string;qty:number;price:number;rate:string;net:number;vat:number;gross:number}[]};at:string;number:string;type:string}[];
   receipt_no: number;
   stage: string;
   seller: Merchant;
@@ -90,7 +90,7 @@ export const configure = (revision: number, methods: Delivery[]) =>
   basket<{ revision: number }>("configure", { revision, methods });
 export const historyFor = (token: string) => basket<History>(token ? "receipt" : "mine", token ? { token } : {});
 export async function checkout(input: Record<string, unknown>) {
-  const r = await basket<{ payment:string;redirect:string;ref: string; name: string; account: string; mailed: boolean; total: number }>(
+  const r = await basket<{ accountRequested?:boolean;payment:string;redirect:string;ref: string; name: string; account: string; mailed: boolean; total: number }>(
     "checkout",
     input,
   );
@@ -109,3 +109,5 @@ export async function openBook(order: string, item: string, token: string) {
 
 export const productImage=(id:string,image:string)=>basket<{image:string;imageUrl:string}>("productImage",{id,image});
 export const inventory=(revision:number,goods:Goods[],placement:Settings["placement"])=>basket<{revision:number}>("inventory",{revision,goods,placement});
+
+export const opinions=(episode:string|undefined,state:string)=>basket<{items:{id:string;signature:string;stars:number|null;body:string;created_at:string;podcast_episodes?:{title:string}}[]}>(episode?"opinions":"opinionAdmin",episode?{episode}:{state});
