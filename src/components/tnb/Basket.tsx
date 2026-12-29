@@ -84,7 +84,7 @@ export function ExtraProducts({ digitalOnly,shop=false,access="",search="" }: { 
   const { user } = useAuth();
   const q = useQuery({ queryKey: ["cart-catalog", user?.id], queryFn: catalog });
   const modes=["Galeria","Lista","Tabela"];
-  const [view,setView]=useState(()=>{try{const mode=localStorage.getItem("tnb-product-layout")||"";if(modes.includes(mode))return mode}catch{}return "Galeria"});
+  const [view,setView]=useState(()=>{try{const mode=localStorage.getItem("tnb-product-layout")||"";if(modes.includes(mode))return mode}catch{/* Bez dostępu do pamięci przeglądarki działa stan lokalny. */}return "Galeria"});
   const rows = q.data?.products.filter((p) => [p.name,p.description].join(" ").toLowerCase().includes(search.trim().toLowerCase())&&(shop?p.sector==="shop":p.sector!=="shop"&&(p.physical||p.extra))&&(!digitalOnly||!p.physical)&&(!access||(p.price?"premium":"public")===access));
   if (!rows?.length) return shop?<p className={box}>{q.isLoading?"Wczytuję produkty…":q.isError?"Nie udało się pobrać oferty.":"Brak dostępnych produktów."}</p>:null;
   return (
@@ -92,7 +92,7 @@ export function ExtraProducts({ digitalOnly,shop=false,access="",search="" }: { 
       <h2 className="font-display text-2xl">{shop?"Oferta sklepu":"Książki i materiały"}</h2>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">Wspólny koszyk dla Sklepu i Biblioteki.</p>
-        <div role="group" aria-label="Widok produktów" className="flex flex-wrap gap-1">{modes.map(m=><button type="button" className={"min-h-11 rounded-lg border px-3 text-sm "+(view===m?"bg-gold text-black border-gold":"border-gold/30")} key={m} aria-pressed={view===m} onClick={()=>{setView(m);try{localStorage.setItem("tnb-product-layout",m)}catch{}}}>{m}</button>)}</div>
+        <div role="group" aria-label="Widok produktów" className="flex flex-wrap gap-1">{modes.map(m=><button type="button" className={"min-h-11 rounded-lg border px-3 text-sm "+(view===m?"bg-gold text-black border-gold":"border-gold/30")} key={m} aria-pressed={view===m} onClick={()=>{setView(m);try{localStorage.setItem("tnb-product-layout",m)}catch{/* Bez dostępu do pamięci przeglądarki działa stan lokalny. */}}}>{m}</button>)}</div>
       </div>
       {view==="Tabela"?<div className="overflow-x-auto"><table className="w-full text-left text-sm">
        <thead><tr>{["Produkt","Rodzaj","Cena","Zakup"].map(h=><th className="p-2 text-gold" key={h}>{h}</th>)}</tr></thead>
