@@ -139,7 +139,7 @@ async function member(s: Db, req: Request) {
 
 const shipOption = z.object({
   id: z.string().regex(/^[a-z0-9-]{1,48}$/i), name: z.string().trim().min(2).max(65),
-  fee: z.number().int().min(0).max(100000), enabled: z.boolean(), point: z.boolean()
+  fee: z.number().int().min(0).max(100000), enabled: z.boolean(), point: z.boolean(), pickup:z.boolean().optional()
 });
 function cleanNumber(v:string){return v.replace(/[\s-]/g,"").replace(/^PL/i,"")}
 function cleanPhone(v:string){return v.replace(/[\s-]/g,"").replace(/^\+48/,"")}
@@ -201,17 +201,17 @@ async function confirmOnline(s:Db,req:Request,url:URL){
  if(n.outcome==="pending"||o.gateway_event===n.eventId)return api.ack();
  const paid=n.outcome==="paid";
  const token=createFreeMaterialToken();
- const {data}=await s.from("tnb_cart_orders").update({stage:paid?"paid":"cancelled",operator_id:null,bank_ref:paid?n.eventId:null,gateway_event:n.eventId,paid_on:paid?new Date().toISOString():null,token_hash:await hashFreeMaterialToken(token),token_until:new Date(Date.now()+604800000).toISOString(),mail_status:"pending",payment_url:null})
+ const {data}=await s.from("tnb_cart_orders").update({stage:paid?"paid":"cancelled",operator_id:null,bank_ref:paid?n.eventId:null,gateway_event:n.eventId,paid_on:paid?new Date().toISOString():null,token_hash:await hashFreeMaterialToken(token),token_until:new Date(Date.now()+604800000).toISOString(),mail_status:paid?"pending":"skipped",payment_url:null})
  .eq("id",id).eq("stage","pending").eq("gateway_ref",n.providerRef).select(officeFields).maybeSingle();
  if(!data)return json({},503);
- await sendOrder(s,data as unknown as Sale,token,paid?"paid":"cancelled");
+ if(paid)await sendOrder(s,data as unknown as Sale,token,"paid");
  return api.ack();
 }
 const steps=["Pakowanie","Oczekuje na nadanie","Odebrano od nadawcy","W drodze","W doręczeniu","Doręczono"];
 const placement=z.object({sector:z.enum(["library","shop"]),activity:z.enum(["business","paid"])});
 const stockInput=z.object({description:z.string().trim().max(3000).default(""),image:z.string().regex(/^products\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.jpg$/).or(z.literal("")).default(""),sector:placement.shape.sector.default("library"),activity:placement.shape.activity.default("business"),id:z.string().uuid(),name:z.string().trim().min(2).max(120),price:z.number().int().min(0).max(10000000).refine(n=>n===0||n>=100),stock:z.number().int().min(0).max(100000),enabled:z.boolean()});
 
-const fields="id,lines,total,created_at,mail_status,stage,receipt_no,paid_on,seller,payment,parcel,documents,payment_url";
+const fields="billing,id,lines,total,created_at,mail_status,stage,receipt_no,paid_on,seller,payment,parcel,documents,payment_url";
 const officeFields=fields+",buyer,email,delivery,bank_ref,rules";
 type Sale={payment:string;parcel:{label:string;carrier?:string;number?:string}[];id:string;stage:string;receipt_no:number;buyer:string;email:string;seller:z.infer<typeof merchantInput>;total:number;lines:Array<Goods&{qty:number}>;delivery:{method:string;fee:number}|null};
 async function sendOrder(s:Db,o:Sale,token:string,dispatch:string) {
@@ -219,8 +219,8 @@ async function sendOrder(s:Db,o:Sale,token:string,dispatch:string) {
  const state:Record<string,string>={pending:["payu","p24"].includes(o.payment)?"Oczekujemy na płatność online":"Oczekujemy na przelew",paid:o.payment==="free"?"Zamówienie bezpłatne":"Wpłata potwierdzona",shipped:"Przesyłka nadana",cancelled:"Zamówienie anulowane",refunded:"Zwrot potwierdzony"};
  const last=o.parcel?.at(-1);
  const pay=o.stage!=="pending"?"":o.payment==="blik"?" Przelew BLIK na telefon "+o.seller.account+". Tytuł "+ref:o.payment!=="bank"?" Płatność online przez "+o.payment+".":o.stage==="pending"?" Przelew na rachunek "+o.seller.account+". Tytuł przelewu "+ref+".":"";
- const title=ref+" · "+(last&&o.stage!=="refunded"?last.label:state[o.stage])+(last?.number?" · "+last.carrier+" "+last.number:"");
- const summary=o.lines.map(l=>l.qty+" × "+l.name).join(", ")+(o.delivery?" · "+o.delivery.method+" "+(o.delivery.fee/100).toFixed(2)+" zł":"")+" · Razem "+(o.total/100).toFixed(2)+" zł. "+o.seller.name+", "+o.seller.address+", "+o.seller.email+"."+pay;
+ const title=ref+" · "+(dispatch==="first"?"Przyjęto zamówienie":o.stage==="shipped"?"Przesyłka nadana":state[o.stage])+(last?.number?" · "+last.carrier+" "+last.number:"");
+ const summary=(dispatch==="first"?state[o.stage]+". ":"")+o.lines.map(l=>l.qty+" × "+l.name).join(", ")+(o.delivery?" · "+o.delivery.method+" "+(o.delivery.fee/100).toFixed(2)+" zł":"")+" · Razem "+(o.total/100).toFixed(2)+" zł. "+o.seller.name+", "+o.seller.address+", "+o.seller.email+"."+pay;
  const send=(admin:boolean)=>dispatchFreeMaterial(s,{admin,cart:true,id:o.id,to:o.email,firstName:o.buyer,operation:o.stage,dispatch,
    title,summary,link:"https://tatanabacznosci.pl/biblioteka#odbior="+token}).catch(()=>({status:"failed"}));
  const [buyer,office]=await Promise.all([send(false),send(true)]);
@@ -231,6 +231,8 @@ const cartInput = z.discriminatedUnion("op", [
   z.object({op:z.literal("productImage"),id:z.string().uuid(),image:z.string().min(20).max(2100000)}),
   z.object({op:z.literal("inventory"),goods:z.array(stockInput).max(200),placement:z.record(z.string().uuid(),placement),revision:z.number().int()}),
  z.object({op:z.literal("gateway"),g:processor,revision:z.number().int(),credentials:keys.nullable()}),
+ z.object({op:z.literal("ledger"),month:z.string().regex(/^20\d\d-(0[1-9]|1[012])$/)}),
+ z.object({op:z.literal("taxSetup"),enabled:z.boolean(),revision:z.number().int(),basis:z.string().trim().max(200),rates:z.record(z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/),z.enum(["23","8","5","0","zw",""]))}),
  z.object({op:z.literal("invoice"),id:z.string().uuid(),buyer:z.string().trim().min(3).max(120),address:z.string().trim().min(8).max(180),sale:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),rates:z.array(z.enum(["23","8","5","0","zw"])).min(1).max(31),basis:z.string().trim().max(200),consumer:z.literal(true)}),
  z.object({op:z.literal("document"),id:z.string().uuid(),type:z.enum(["Faktura","Paragon","Korekta"]),number:z.string().trim().min(1).max(90)}),
  z.object({op:z.literal("parcel"),id:z.string().uuid(),index:z.number().int().min(0).max(5),carrier:z.string().trim().max(48),number:z.string().trim().max(80)}),
@@ -242,12 +244,12 @@ const cartInput = z.discriminatedUnion("op", [
   z.object({ op: z.literal("configure"), revision: z.number().int(), methods: z.array(shipOption).max(30) }),
   z.object({ op: z.literal("mine") }),
   z.object({ op: z.literal("receipt"), token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }),
-  z.object({ op: z.literal("checkout"),payment:z.enum(["bank","blik","p24","payu","free"]).default("bank"), instant:z.boolean(), request: z.string().uuid(), buyer: z.string().trim().min(2).max(100),
+  z.object({ op: z.literal("checkout"),billing:z.object({kind:z.enum(["consumer","company","receipt"]),name:z.string().trim().max(120),address:z.string().trim().max(180),nip:z.string().transform(cleanNumber)}).nullable().optional(),payment:z.enum(["bank","blik","p24","payu","free"]).default("bank"), instant:z.boolean(), request: z.string().uuid(), buyer: z.string().trim().min(2).max(100),
     email: z.string().trim().toLowerCase().email().max(254), accept: z.literal(true),
     lines: z.array(z.object({id:z.string().min(1).max(80), qty:z.number().int().min(1).max(20), price:z.number().int().nonnegative()})).min(1).max(30),
     revision: z.number().int(), total: z.number().int().nonnegative(),
-    address: z.object({method:z.string(), street:z.string().trim().min(3).max(130), city:z.string().trim().min(2).max(80),
-      code:z.string().regex(/^\d{2}-\d{3}$/), point:z.string().trim().max(120)}).nullable()
+    address: z.object({method:z.string(), street:z.string().trim().max(130), city:z.string().trim().max(80),
+      code:z.string().max(6), point:z.string().trim().max(120)}).nullable()
   })
 ]);
 type Goods = {access?:string;description?:string;image?:string;slug?:string;imageUrl?:string;sector?:string;activity?:string;extra?:boolean;id:string; name:string; price:number; physical:boolean; stock:number; sample:boolean};
@@ -293,10 +295,25 @@ async function cart(s:Db, req:Request, raw:unknown) {
     const urls=new Map(data?.map(r=>[r.path,r.signedUrl]));
     return items.map(p=>p.image?{...p,imageUrl:urls.get(p.image)}:p);
   }
+  if(cmd.op==="ledger"){
+   if(!admin||!u)throw new HttpError(403,"Brak uprawnień do ewidencji.");
+   const {data,error}=await s.rpc("tnb_sales_month",{period_pl:cmd.month});
+   if(error||!Array.isArray(data))throw new HttpError(503,"Nie odczytano ewidencji sprzedaży.");
+   return {entries:data};
+  }
+  if(cmd.op==="taxSetup"){
+   if(!admin||!u)throw new HttpError(403,"Brak uprawnień do konfiguracji faktur.");
+   if(cmd.enabled&&!Object.values(cmd.rates).some(Boolean))throw new HttpError(400,"Wybierz stawki VAT produktów.");
+   if(cmd.enabled&&Object.values(cmd.rates).includes("zw")&&!cmd.basis)throw new HttpError(400,"Wpisz podstawę zwolnienia z VAT.");
+   const {data,error}=await s.from("tnb_cart_settings").update({billing_config:{enabled:cmd.enabled,rates:cmd.rates,basis:cmd.basis,approvedBy:u.id},revision:cmd.revision+1}).eq("id",true).eq("revision",cmd.revision).select("revision").maybeSingle();
+   if(error||!data)throw new HttpError(409,"Nie zapisano stawek. Odśwież ustawienia i sprawdź wersję.");
+   return data;
+  }
   if(cmd.op==="invoice"){
    if(!admin||!u)throw new HttpError(403,"Wystawienie faktury wymaga uprawnień superadministratora.");
-   const {data:o,error}=await s.from("tnb_cart_orders").select("total,lines,seller,delivery,documents,created_at,stage,paid_on").eq("id",cmd.id).eq("is_test",false).single();
+   const {data:o,error}=await s.from("tnb_cart_orders").select("billing,total,lines,seller,delivery,documents,created_at,stage,paid_on").eq("id",cmd.id).eq("is_test",false).single();
    if(error||!o)throw new HttpError(409,"Nie odczytano zamówienia. Odśwież listę.");
+   if(o.billing?.kind==="company")throw new HttpError(409,"Zamówienie firmowe wymaga faktury dla firmy.");
    const {total,lines,seller,delivery,documents}=o;
    if(!["paid","shipped"].includes(o.stage)||!o.paid_on||total<=0)throw new HttpError(409,"Fakturę możesz wystawić po potwierdzeniu wpłaty.");
    const pl=(date:Date)=>date.toLocaleDateString("sv-SE",{timeZone:"Europe/Warsaw"});
@@ -346,14 +363,17 @@ async function cart(s:Db, req:Request, raw:unknown) {
     await logEvent(s,{type:"cart_document",actor:u.id,objectKind:"payment",objectId:cmd.id,result:"ok"});
     return {ok:true};
    }
-   if(!o.delivery||o.stage==="refunded"||cmd.index!==o.parcel.length||!steps[cmd.index])throw new HttpError(409,"Odśwież status przesyłki.");
-   const {carrier,number}=cmd.index===2?cmd:o.parcel.at(-1)??{};
-   if(cmd.index===2&&(!carrier||!number))throw new HttpError(400,"Podaj przewoźnika i numer.");
+   const pickup=o.delivery?.pickup??/^odbiór osobisty/i.test(o.delivery?.method||"");
+   const phases=pickup?["Przygotowanie","Gotowe do odbioru","Odebrano osobiście"]:steps;
+   const notify=!pickup&&cmd.index===2;
+   if(!o.delivery||o.stage==="refunded"||cmd.index!==o.parcel.length||!phases[cmd.index])throw new HttpError(409,"Odśwież status przesyłki.");
+   const {carrier,number}=notify?cmd:o.parcel.at(-1)??{};
+   if(notify&&(!carrier||!number))throw new HttpError(400,"Podaj przewoźnika i numer.");
    const token=createFreeMaterialToken();
-   const {data}=await s.from("tnb_cart_orders").update({operator_id:u.id,parcel:[...o.parcel,{at,label:steps[cmd.index],carrier,number}],...(cmd.index===2?{stage:"shipped"}:{}),token_hash:await hashFreeMaterialToken(token),token_until:new Date(Date.now()+604800000).toISOString(),mail_status:"pending"})
+   const {data}=await s.from("tnb_cart_orders").update({operator_id:u.id,parcel:[...o.parcel,{at,label:phases[cmd.index],carrier,number}],...(notify?{stage:"shipped",token_hash:await hashFreeMaterialToken(token),token_until:new Date(Date.now()+604800000).toISOString(),mail_status:"pending"}:{})})
     .eq("id",cmd.id).eq("stage",o.stage).eq("parcel",JSON.stringify(o.parcel)).select(officeFields).single();
    if(!data)throw new HttpError(409,"Nie zapisano zmiany.");
-   return sendOrder(s,data as unknown as Sale,token,"parcel-"+cmd.index);
+   return notify?sendOrder(s,data as unknown as Sale,token,"shipped"):{ok:true};
   }
   if(cmd.op==="file"){
     let query=s.from("tnb_cart_orders").select("lines").eq("id",cmd.order).eq("is_test",false).in("stage",["paid","shipped"]);
@@ -392,7 +412,7 @@ async function cart(s:Db, req:Request, raw:unknown) {
     if(cmd.action!=="resend"&&!transition[cmd.action]?.includes(cmd.expected))throw new HttpError(409,"Nieprawidłowa zmiana statusu.");
     if(cmd.action==="paid"&&cmd.bank.length<4)throw new HttpError(400,"Podaj numer operacji z banku.");
     const token=createFreeMaterialToken();
-    const update={operator_id:u.id,token_hash:await hashFreeMaterialToken(token),token_until:new Date(Date.now()+604800000).toISOString(),mail_status:"pending",
+    const update={operator_id:u.id,...(cmd.action==="paid"||cmd.action==="resend"?{token_hash:await hashFreeMaterialToken(token),token_until:new Date(Date.now()+604800000).toISOString(),mail_status:"pending"}:{}),
       ...(cmd.action==="resend"?{}:{stage:cmd.action}),...(cmd.action==="paid"?{paid_on:new Date().toISOString(),bank_ref:cmd.bank}:{})};
     let order=s.from("tnb_cart_orders").update(update).eq("id",cmd.id).eq("total",cmd.total).eq("is_test",false).eq("stage",cmd.expected);
     if(cmd.action==="shipped")throw new HttpError(409,"Zmień status paczki.");
@@ -400,11 +420,12 @@ async function cart(s:Db, req:Request, raw:unknown) {
     if(cmd.action==="cancelled")order=order.is("gateway_ref",null);
     const {data,error}=await order.select(officeFields).maybeSingle();
     if(error||!data)throw new HttpError(409,"Nie zapisano. Sprawdź status, kwotę i unikalny numer operacji.");
-    return sendOrder(s,data as unknown as Sale,token,crypto.randomUUID());
+    return cmd.action==="paid"||cmd.action==="resend"?sendOrder(s,data as unknown as Sale,token,cmd.action==="paid"?"paid":crypto.randomUUID()):{ok:true};
   }
   if (cmd.op==="configure" || cmd.op==="manage") {
     if(!admin) throw new HttpError(403,"Brak uprawnień.");
     if(cmd.op==="configure") {
+      if(cmd.methods.some(m=>m.point&&(m.pickup??m.id==="pickup")))throw new HttpError(400,"Odbiór osobisty nie wymaga numeru punktu. Wyłącz jedną z tych opcji.");
       if(new Set(cmd.methods.map(m=>m.id)).size!==cmd.methods.length) throw new HttpError(400,"Powtórzona metoda.");
       const {data,error}=await s.from("tnb_cart_settings").update({methods:cmd.methods,revision:cmd.revision+1})
         .eq("id",true).eq("revision",cmd.revision).select("revision").maybeSingle();
@@ -412,7 +433,7 @@ async function cart(s:Db, req:Request, raw:unknown) {
       return data;
     }
   }
-  const {data:cfg}=await s.from("tnb_cart_settings").select("methods,revision,merchant,goods,sales_open,blik,gateways,placement").eq("id",true).single();
+  const {data:cfg}=await s.from("tnb_cart_settings").select("methods,revision,merchant,goods,sales_open,blik,gateways,placement,billing_config").eq("id",true).single();
   if(!cfg) throw new HttpError(503,"Nie można odczytać dostaw.");
   if(cmd.op==="manage"){
     let query=s.from("tnb_cart_orders").select(officeFields).eq("is_test",false).order("created_at",{ascending:false});
@@ -454,9 +475,22 @@ async function cart(s:Db, req:Request, raw:unknown) {
   const method=methods.find(m=>m.id===cmd.address?.method);
   if(physical && (!cmd.address || !method || cfg.revision!==cmd.revision || (method.point && !cmd.address.point)))
     throw new HttpError(409,"Sprawdź adres i aktualną metodę dostawy.");
-  const delivery=physical && method ? {...cmd.address,method:method.name,fee:method.fee} : null;
+  const pickup=method?.pickup??method?.id==="pickup";
+  if(physical&&!pickup&&cmd.address){
+    if(cmd.address.street.length<3)throw new HttpError(400,"Uzupełnij ulicę i numer budynku.");
+    if(!/^\d{2}-\d{3}$/.test(cmd.address.code))throw new HttpError(400,"Kod pocztowy wpisz w formacie 00-000.");
+    if(cmd.address.city.length<2)throw new HttpError(400,"Uzupełnij miejscowość.");
+  }
+  const delivery=physical && method ? {...(pickup?{street:"",code:"",city:"",point:""}:cmd.address),pickup,method:method.name,fee:method.fee} : null;
   const total=lines.reduce((v,l)=>v+l.price*l.qty,0)+(delivery?.fee??0);
   if((total===0)!==(cmd.payment==="free")||total===0&&lines.some(l=>!l.physical)||cmd.total!==total || total>100000000) throw new HttpError(409,"Sprawdź sumę koszyka.");
+  const billing=total>0?cmd.billing??null:null;
+  if(billing&&billing.kind!=="receipt"){
+   if(billing.name.length<3)throw new HttpError(400,"Podaj pełną nazwę nabywcy do faktury.");
+   if(billing.address.length<8)throw new HttpError(400,"Uzupełnij adres nabywcy do faktury.");
+   if(billing.kind==="company"&&(!billing.nip||sellerIssues({...cfg.merchant,nip:billing.nip},"")["nip"]))throw new HttpError(400,"Sprawdź NIP firmy i jego cyfrę kontrolną.");
+   if(billing.kind==="consumer"&&billing.nip)throw new HttpError(400,"Dla faktury z NIP wybierz firmę.");
+  }
   const ip=await hashIp(req.headers.get("cf-connecting-ip") || req.headers.get("x-forwarded-for")?.split(",")[0] || null);
   const recent=()=>s.from("tnb_cart_orders").select("id",{count:"exact",head:true}).gte("created_at",new Date(Date.now()-3600000).toISOString());
   for(const check of [recent().eq("email",cmd.email),...(ip?[recent().eq("ip_hash",ip)]:[])]){
@@ -467,7 +501,7 @@ async function cart(s:Db, req:Request, raw:unknown) {
   const {data:o,error:err}=await s.from("tnb_cart_orders").insert({request_id:cmd.request,user_id:u?.id??null,
     email:cmd.email,buyer:cmd.buyer,delivery,total,lines,ip_hash:ip,token_hash:await hashFreeMaterialToken(token),
     token_until:new Date(Date.now()+604800000).toISOString(),payment:cmd.payment,gateway_key:online?cfg.gateways[online]:null,is_test:false,stage:"pending",seller:cfg.merchant,config_version:cfg.revision,
-    rules:{terms:cfg.merchant.terms,accepted:true,instant:cmd.instant,at:new Date().toISOString()}}).select(officeFields).single();
+    billing,rules:{billing:cfg.billing_config,terms:cfg.merchant.terms,accepted:true,instant:cmd.instant,at:new Date().toISOString()}}).select(officeFields).single();
   if(err||!o) throw new HttpError(409,"Sprawdź poprzednie potwierdzenie i dostępność produktów. Nie ponowiono zamówienia.");
   const sale=o as unknown as Sale;
   let redirect="";
