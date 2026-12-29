@@ -22,7 +22,6 @@ import {
   settings,
   settle,
 } from "@/lib/api/basket";
-import { createLibraryOrder, type CreateOrderInput } from "@/lib/api/orders";
 
 const gold =
   "inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-gold px-4 py-2 text-sm font-bold text-black disabled:opacity-50";
@@ -268,30 +267,21 @@ function Cart({ close }: { close: () => void }) {
         fail("");
         try {
           request.current ||= crypto.randomUUID();
-          const orderData: CreateOrderInput = {
-            lines: rows.map(({ slug, id, qty }) => slug ? { slug, qty } : { id, qty }).filter((l) => l.slug || l.id),
-            name: val("buyer"),
+          const r = await checkout({
+            request: request.current,createAccount:!auth.user&&fd.has("createAccount"),
+            billing:total>0&&doc?{kind:doc,name:val("billName"),address:val("billAddress"),nip:val("billNip")}:null,
+            lines: rows.map(({ id, qty, price }) => ({ id, qty, price })),
+            buyer: val("buyer"),
             email: val("email"),
-            phone: val("phone"),
-            method: total === 0 ? "p24" : (val("payment") as "p24" | "tpay" | "payu"),
-            consent: true,
-            idempotencyKey: request.current,
-            createAccount: !auth.user && fd.has("createAccount"),
-            deliveryFee: 0,
-          };
-          if (physical) orderData.shippingAddress = {
-            street: val("street"), city: val("city"), code: val("code"),
-            phone: val("phone"), ...(val("point") ? { point: val("point") } : {}),
-          };
-          orderData.billingKind = doc === "company" || doc === "receipt" ? doc : "consumer";
-          if (val("billNip")) orderData.buyerNip = val("billNip");
-          if (val("billName")) orderData.billingName = val("billName");
-          if (val("billAddress")) orderData.billingAddress = val("billAddress");
-          if (method) orderData.deliveryMethodId = method;
-          const r = await createLibraryOrder({ data: orderData });
-          if ("error" in r) throw new Error(r.error);
-          done({ payment: r.redirectUrl ? val("payment") : "free", redirect: r.redirectUrl ?? "", ref: "", name: val("buyer"), account: "", mailed: false, total } as Awaited<ReturnType<typeof checkout>>);
-          if (r.redirectUrl) { window.location.href = r.redirectUrl; return; }
+            accept: fd.has("accept"),
+            payment: total===0?"free":val("payment"),instant: fd.has("instant"),
+            revision: q.data.revision,
+            total,
+            address: physical
+              ? { method, street: val("street"), city: val("city"), code: val("code"), point: val("point"), phone: val("phone") }
+              : null,
+          });
+          done(r);
           if (items === rows) update([]);
           void cache.invalidateQueries({ queryKey: ["basket-history"] });
         } catch (err) {
@@ -580,22 +570,6 @@ function Invoice({d}:{d:Order["documents"][number]}){
  {groups.map(g=>{const rows=v.rows.filter(r=>r.rate===g);return <p key={g}>Razem {g==="zw"?"zw.":g+"%"} · netto {money(rows.reduce((n,r)=>n+r.net,0))} · VAT {money(rows.reduce((n,r)=>n+r.vat,0))} · brutto {money(rows.reduce((n,r)=>n+r.gross,0))}</p>})}
  {v.basis&&<p>Podstawa zwolnienia · {v.basis}</p>}
  <strong>Razem {money(v.total)} · opłacono</strong>
- <button className="block underline" onClick={async()=>{
- try{
- const {PDFDocument,StandardFonts,rgb}=await import("pdf-lib");
- const doc=await PDFDocument.create();const page=doc.addPage([595,842]);const font=await doc.embedFont(StandardFonts.Helvetica);const bold=await doc.embedFont(StandardFonts.HelveticaBold);
- let y=800;const line=(t:string,size=11,f=font)=>{page.drawText(t,{x:42,y,size,font:f});y-=size+6};
- line("Faktura nr "+d.number,20,bold);
- line("Data wystawienia "+new Date(d.at).toLocaleDateString("pl-PL",{timeZone:"Europe/Warsaw"})+" · Data sprzedaży "+v.sale);
- line("Sprzedawca: "+v.seller.name+", "+v.seller.address+", NIP "+v.seller.nip);
- line("Nabywca: "+v.buyer+", "+v.address);
- y-=6;v.rows.forEach((r,i)=>{line((i+1)+". "+r.name+" · "+r.qty+" szt. × "+money(r.price)+" brutto · netto "+money(r.net)+" · VAT "+(r.rate==="zw"?"zw.":r.rate+"%")+" ("+money(r.vat)+") · brutto "+money(r.gross),9)});
- y-=6;groups.forEach(g=>{const rows=v.rows.filter(r=>r.rate===g);line("Razem "+(g==="zw"?"zw.":g+"%")+" · netto "+money(rows.reduce((n,r)=>n+r.net,0))+" · VAT "+money(rows.reduce((n,r)=>n+r.vat,0))+" · brutto "+money(rows.reduce((n,r)=>n+r.gross,0)),9)});
- if(v.basis)line("Podstawa zwolnienia: "+v.basis,9);
- y-=6;line("Razem "+money(v.total)+" · opłacono",13,bold);
- const blob=new Blob([new Uint8Array(await doc.save())],{type:"application/pdf"});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="Faktura-"+d.number+".pdf";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
- }catch{toast.error("Nie udało się wygenerować pliku PDF.");}
- }}>Pobierz PDF (pdf-lib)</button>
  <button className="block underline" onClick={e=>{
  const page=window.open("","_blank");if(!page){toast.error("Zezwól na otwieranie okna wydruku.");return}
  page.opener=null;page.document.title="Faktura "+d.number;
