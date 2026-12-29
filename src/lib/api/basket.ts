@@ -2,7 +2,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { isSignedFileUrl, libraryError } from "@/lib/library-files";
 
 export type LocationInfo={sector:"library"|"shop";activity:"business"|"paid"};
-export type Product = {description?:string;imageUrl?:string;slug?:string;sector?:string;extra?:boolean;activity?:string;
+export type Product = {access?:string;description?:string;imageUrl?:string;slug?:string;sector?:string;extra?:boolean;activity?:string;
   id: string;
   name: string;
   price: number;
