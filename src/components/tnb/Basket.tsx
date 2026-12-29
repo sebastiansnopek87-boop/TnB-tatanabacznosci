@@ -285,6 +285,8 @@ function Cart({ close }: { close: () => void }) {
           };
           orderData.billingKind = doc === "company" || doc === "receipt" ? doc : "consumer";
           if (val("billNip")) orderData.buyerNip = val("billNip");
+          if (val("billName")) orderData.billingName = val("billName");
+          if (val("billAddress")) orderData.billingAddress = val("billAddress");
           if (method) orderData.deliveryMethodId = method;
           const r = await createLibraryOrder({ data: orderData });
           if ("error" in r) throw new Error(r.error);

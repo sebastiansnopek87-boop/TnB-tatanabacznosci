@@ -405,7 +405,7 @@ async function processOrderInvoice(db: Db, orderId: string): Promise<DispatchRes
     }
 
     const { data: order } = await db.from("library_orders")
-      .select("id, order_number, buyer_email, buyer_name, buyer_nip, billing_kind, amount, currency, paid_at, shipping_address, delivery_fee, library_items(title)")
+      .select("id, order_number, buyer_email, buyer_name, buyer_nip, billing_kind, billing_name, billing_address, amount, currency, paid_at, shipping_address, delivery_fee, library_items(title)")
       .eq("id", orderId).maybeSingle();
     if (!order) return { status: "skipped", reason: "order_not_found" };
     if (!order.paid_at) return { status: "skipped", reason: "order_not_paid" };
@@ -429,11 +429,13 @@ async function processOrderInvoice(db: Db, orderId: string): Promise<DispatchRes
       email: settings?.contact_email ?? "",
     };
     const buyer = {
-      name: order.buyer_name ?? "",
+      name: order.billing_name ?? order.buyer_name ?? "",
       email: order.buyer_email,
       nip: order.buyer_nip ?? "",
       kind: order.billing_kind ?? "consumer",
-      address: order.shipping_address ?? null,
+      address: order.billing_address ?? (typeof order.shipping_address === "object" && order.shipping_address
+        ? [order.shipping_address.street, order.shipping_address.code, order.shipping_address.city].filter(Boolean).join(", ")
+        : null),
     };
 
     // Oblicz kwoty VAT
@@ -955,6 +957,8 @@ const actionSchema = z.discriminatedUnion("action", [
     }).optional(),
     billingKind: z.enum(["consumer", "company", "receipt"]).default("consumer"),
     buyerNip: z.string().trim().max(20).optional(),
+    billingName: z.string().trim().max(180).optional(),
+    billingAddress: z.string().trim().max(300).optional(),
     deliveryMethodId: z.string().trim().max(50).optional(),
     deliveryFee: z.number().int().min(0).default(0),
   }) }),
@@ -1118,6 +1122,8 @@ async function createLibraryOrder(db: Db, req: Request, data: z.infer<typeof act
     shipping_address: input.shippingAddress ?? null,
     billing_kind: input.billingKind,
     buyer_nip: input.buyerNip || null,
+    billing_name: input.billingName || null,
+    billing_address: input.billingAddress || null,
     delivery_method_id: input.deliveryMethodId || null,
     delivery_fee: deliveryFee,
   }).select("id, access_token, order_number").single();

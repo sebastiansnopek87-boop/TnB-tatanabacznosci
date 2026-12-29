@@ -15,6 +15,8 @@ export type CreateOrderInput = {
   shippingAddress?: { street: string; city: string; code: string; phone: string; point?: string };
   billingKind?: "consumer" | "company" | "receipt";
   buyerNip?: string;
+  billingName?: string;
+  billingAddress?: string;
   deliveryMethodId?: string;
   deliveryFee?: number;
 };

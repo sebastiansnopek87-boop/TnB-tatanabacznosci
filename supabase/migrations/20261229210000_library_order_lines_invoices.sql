@@ -33,6 +33,8 @@ ALTER TABLE public.library_orders
   ADD COLUMN IF NOT EXISTS shipping_address jsonb,
   ADD COLUMN IF NOT EXISTS billing_kind text NOT NULL DEFAULT 'consumer' CHECK (billing_kind IN ('consumer','company','receipt')),
   ADD COLUMN IF NOT EXISTS buyer_nip text,
+  ADD COLUMN IF NOT EXISTS billing_name text,
+  ADD COLUMN IF NOT EXISTS billing_address text,
   ADD COLUMN IF NOT EXISTS delivery_method_id text,
   ADD COLUMN IF NOT EXISTS delivery_fee integer NOT NULL DEFAULT 0;
 
