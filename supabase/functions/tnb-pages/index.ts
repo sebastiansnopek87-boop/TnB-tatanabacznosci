@@ -77,6 +77,7 @@ const RequestSchema = z.discriminatedUnion("action", [
 
 const ALLOWED_ORIGINS = new Set([
   "https://tatanabacznosci.pl", "https://www.tatanabacznosci.pl",
+  "https://codemindai.online",
   "http://localhost:5173", "http://127.0.0.1:5173",
 ]);
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
