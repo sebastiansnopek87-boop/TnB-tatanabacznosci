@@ -1,25 +1,34 @@
+# Tata Na Baczności — reguły hostingu statycznego dla Apache/LiteSpeed
+# Plik jest kopiowany do dist/.htaccess przez Vite (include-hidden-files) i sprawdzany przez scripts/check-static-hosting.mjs
+
 RewriteEngine On
-RewriteBase /
-RewriteRule ^api/public/instagram/callback/?$ https://pmdfiipontreuclfumdh.supabase.co/functions/v1/tnb-voice [R=302,L,QSA,NE]
+
+# Ochrona przed pętlą fallbacku: jeśli to już index.html, nie przepisuj dalej.
 RewriteRule ^index\.html$ - [L]
 
-# Fingerprinted build files never change under the same name: cache them long.
-RewriteRule ^assets/ - [E=TNB_IMMUTABLE:1]
-# A missing build file is a real 404, never the application shell. Otherwise a
-# stale page would receive HTML where it expects JavaScript or CSS.
+# Prawdziwe 404 dla brakujących plików builda — musi stać PRZED fallbackiem SPA.
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteRule ^assets/ - [R=404,L]
 
+# Oznacz istniejące pliki /assets/ do długiego cache'u (tylko pliki z odciskiem w nazwie).
+RewriteCond %{REQUEST_FILENAME} -f
+RewriteRule ^assets/ - [E=TNB_STATIC_ASSET:1,L]
+
+# Callback Instagrama trafia do SPA z zachowaniem query stringu.
+RewriteRule ^api/public/instagram/callback/?$ /index.html [L]
+
+# Fallback tras SPA: wszystko, co nie jest plikiem ani katalogiem, trafia do index.html.
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteCond %{REQUEST_FILENAME} !-d
 RewriteRule . /index.html [L]
 
-<IfModule mod_headers.c>
-  Header set X-Content-Type-Options "nosniff"
-  Header set Cache-Control "public, max-age=31536000, immutable" env=TNB_IMMUTABLE
-  # The shell must be revalidated so a new release is picked up immediately.
-  <FilesMatch "^index\.html$">
-    Header set Cache-Control "no-cache"
-  </FilesMatch>
-</IfModule>
-AddType application/manifest+json .webmanifest
+# index.html zawsze rewalidowany — nowe wydanie jest widoczne od razu.
+<Files "index.html">
+  Header set Cache-Control "no-cache"
+</Files>
+
+# Pliki z odciskiem w /assets/ trzymane w pamięci podręcznej przez rok.
+Header set Cache-Control "public, max-age=31536000, immutable" env=TNB_STATIC_ASSET
+
+# Przeglądarka nie zgaduje typu pliku.
+Header set X-Content-Type-Options "nosniff"

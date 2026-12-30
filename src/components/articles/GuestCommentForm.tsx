@@ -26,8 +26,8 @@ export function GuestCommentForm({ a }: { a: Article }) {
     try {
       await submitGuestComment({ data: { articleId: a.id, ...f, rules: true, elapsedMs: Date.now() - started.current } });
       setDone(true);
-    } catch (x: any) {
-      let m = String(x?.message ?? "");
+    } catch (x: unknown) {
+      let m = String(x !== null && typeof x === "object" && "message" in x ? (x as { message?: unknown }).message ?? "" : "");
       try { const p = JSON.parse(m); if (Array.isArray(p)) m = p[0]?.message ?? m; } catch { /* plain message */ }
       setErr(m && m.length < 200 ? m : "Nie udało się wysłać komentarza. Spróbuj ponownie.");
     } finally { setSending(false); }

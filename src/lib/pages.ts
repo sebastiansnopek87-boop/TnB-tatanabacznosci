@@ -81,8 +81,11 @@ const cleanButton = (raw: Record<string, unknown>): PageButton =>
 // damaged row may carry wrong types. Well-formed sections come back unchanged (same keys and values,
 // so legal digests stay stable); anything else is repaired to a safe default instead of crashing a page.
 export const normalizeSections = (raw: unknown): PageSection[] => {
+  const sections = (Array.isArray(raw) ? raw : []).filter(isRecord);
   const ids = new Set<string>();
-  return (Array.isArray(raw) ? raw : []).filter(isRecord).map((s, index) => {
+  // Reserve ids already present in the data so a generated id never collides with another section.
+  const reserved = new Set(sections.map((s) => s["id"]).filter((id): id is string => typeof id === "string" && id !== ""));
+  return sections.map((s, index) => {
     const kind = (typeof s["kind"] === "string" && KNOWN_KINDS.has(s["kind"]) ? s["kind"] : "text") as SectionKind;
     const out: Record<string, unknown> = {
       ...newSection(kind), ...s, kind,
@@ -90,7 +93,11 @@ export const normalizeSections = (raw: unknown): PageSection[] => {
       buttons: Array.isArray(s["buttons"]) ? s["buttons"].filter(isRecord).map(cleanButton) : [],
     };
     // A missing or repeated id would give React unstable or duplicate keys.
-    if (typeof s["id"] !== "string" || !s["id"] || ids.has(s["id"])) out["id"] = `auto${index}`;
+    if (typeof s["id"] !== "string" || !s["id"] || ids.has(s["id"])) {
+      let id = `auto${index}`;
+      for (let n = 1; reserved.has(id) || ids.has(id); n++) id = `auto${index}-${n}`;
+      out["id"] = id;
+    }
     ids.add(out["id"] as string);
     for (const k of TEXT_FIELDS) if (typeof out[k] !== "string") out[k] = "";
     if (out["layout"] !== "left" && out["layout"] !== "right") out["layout"] = "right";

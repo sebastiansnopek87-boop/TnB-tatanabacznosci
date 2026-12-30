@@ -20,7 +20,7 @@ export function elementOnly(s: PageSection, el: string): PageSection {
   const m = /^(item|button)-(\d+)$/.exec(el);
   if (m) { const k = Number(m[2]); return m[1] === "item" ? { ...base, items: s.items[k] ? [structuredClone(s.items[k]!)] : [] } : { ...base, buttons: s.buttons[k] ? [{ ...s.buttons[k]! }] : [] }; }
   if (el === "image") return { ...base, image: s.image, imageAlt: s.imageAlt, caption: s.caption };
-  if (el in base) return { ...base, [el]: (s as any)[el] };
+  if (el in base) return { ...base, [el]: s[el as keyof PageSection] };
   return structuredClone(s);
 }
 
