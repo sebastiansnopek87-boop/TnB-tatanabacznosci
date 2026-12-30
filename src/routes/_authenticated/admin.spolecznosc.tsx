@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
-import { listCommunity, listReports, moderateCommunity, resolveReport } from "@/lib/api/admin";
+import { listCommunity, listReports, moderateCommunity, resolveReport, type ModerationInput } from "@/lib/api/admin";
 import { fmtDate, errMsg } from "@/components/admin/format";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -12,7 +12,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 export const Route = createFileRoute("/_authenticated/admin/spolecznosc")({ component: Moderation });
 
 type F = "all" | "published" | "hidden";
-type Action = "hide" | "restore" | "delete_post" | "delete_comment" | "set_visibility";
 
 function Moderation() {
   const list = listCommunity;
@@ -21,7 +20,7 @@ function Moderation() {
   const [status, setStatus] = useState<F>("all");
   const { data, isLoading, error } = useQuery({ queryKey: ["admin-community", status], queryFn: () => list({ data: { status } }) });
   const m = useMutation({
-    mutationFn: (v: { action: Action; id: string; visibility?: "public" | "community" }) => mod({ data: v as any }),
+    mutationFn: (v: ModerationInput) => mod({ data: v }),
     onSuccess: (_r, v) => {
       toast.success({ hide: "Post ukryty.", restore: "Post przywrócony.", delete_post: "Post usunięty.", delete_comment: "Komentarz usunięty.", set_visibility: "Widoczność zmieniona." }[v.action]);
       qc.invalidateQueries({ queryKey: ["admin-community"] }); qc.invalidateQueries({ queryKey: ["community"] });

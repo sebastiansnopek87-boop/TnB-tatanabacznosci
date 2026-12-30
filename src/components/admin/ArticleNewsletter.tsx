@@ -21,27 +21,27 @@ export function ArticleNewsletter({ articleId, dirty }: { articleId: string; dir
     test = sendArticleNewsletterTest, send = sendArticleNewsletter, unmark = unmarkArticleNewsletter;
   const q = useQuery({ queryKey: ["article-nl", articleId], queryFn: () => get({ data: { articleId } }) });
   const [c, setC] = useState<C | null>(null), [edited, setEdited] = useState(false), [busy, setBusy] = useState<string | null>(null), [confirm, setConfirm] = useState(false);
-  const nl: any = q.data?.newsletter;
+  const nl = q.data?.newsletter;
   useEffect(() => { if (nl) { setC({ subject: nl.subject, preheader: nl.preheader, intro: nl.intro, teaser: nl.teaser, outro: nl.outro }); setEdited(false); } }, [nl?.updated_at]);
   if (q.isLoading) return null;
   if (q.error) return <p className="text-sm text-destructive">{errMsg(q.error)}</p>;
   const d = q.data!;
   const status = nl?.status ?? "none";
-  const run = async (k: string, fn: () => Promise<any>, ok: (r: any) => string) => {
+  const run = async <T,>(k: string, fn: () => Promise<T>, ok: (r: T) => string) => {
     setBusy(k); try { const r = await fn(); toast.success(ok(r)); await q.refetch(); } catch (e) { toast.error(errMsg(e)); } finally { setBusy(null); }
   };
   const modeLabel = d.mode === "live" ? "WYSYŁKA RZECZYWISTA" : "WYSYŁKA TESTOWA";
   const editable = ["prepared", "pending_approval", "approved", "failed"].includes(status);
-  const o: any = d.origin;
+  const o = d.origin;
 
   return (
     <>
       {o && <div className="space-y-1 border border-gold/40 p-4 text-sm">
         <h2 className="font-display text-lg font-semibold uppercase">Pochodzenie: Asystent AI</h2>
         <p className="text-muted-foreground">Przygotowano przy pomocy Asystenta AI · materiał {o.material_id?.slice(0, 8) ?? "—"} · wersja {o.version_n ?? "—"} · przekazano {new Date(o.handed_off_at).toLocaleString("pl-PL")}. Widoczne tylko w panelu.</p>
-        {o.tags?.length > 0 && <p>Tagi: {o.tags.join(", ")}</p>}
+        {(o.tags ?? []).length > 0 && <p>Tagi: {(o.tags ?? []).join(", ")}</p>}
         {o.cta && <p>Propozycja CTA: {o.cta}</p>}
-        <p>Źródła AI: {(o.sources ?? []).length ? (o.sources as any[]).map((s) => s.title).join("; ") : "brak"}</p>
+        <p>Źródła AI: {(o.sources ?? []).length ? (o.sources ?? []).map((s) => s.title).join("; ") : "brak"}</p>
       </div>}
 
       <div className="space-y-3 border border-border/60 p-4">

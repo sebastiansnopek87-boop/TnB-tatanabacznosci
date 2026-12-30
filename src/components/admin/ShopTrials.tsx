@@ -42,26 +42,38 @@ function download(blob: Blob, name: string) {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
-async function pdf(o: Order) {
-  const { PDFDocument, StandardFonts, rgb } = await import("pdf-lib");
-  const d = await PDFDocument.create(), page = d.addPage(), font = await d.embedFont(StandardFonts.Helvetica);
-  const rows = [
+const winAnsi = new TextDecoder("windows-1252").decode(Uint8Array.from({ length: 256 }, (_, i) => i));
+function pdf(o: Order) {
+  const hex = (s: string) =>
+    Array.from(s, (c) => {
+      const b = winAnsi.indexOf(c);
+      if (b < 0) throw new Error("Nie można pobrać PDF.");
+      return b.toString(16).padStart(2, "0");
+    }).join("");
+  const lines = [
     "TnB   /   TEST PDF",
     o.number,
     "Przykladowy material do testu dostawy.",
     "Pytanie na dzis: co chcesz zrobic razem z dzieckiem?",
     "Plik testowy. Bez wartosci handlowej.",
   ];
-  rows.forEach((r, i) =>
-    page.drawText(r, {
-      font,
-      x: 42,
-      y: 740 - i * 66,
-      size: i ? 14 : 28,
-      color: i ? rgb(.1, .1, .1) : rgb(.55, .36, .1),
-    })
-  );
-  download(new Blob([new Uint8Array(await d.save())], { type: "application/pdf" }), o.number + ".pdf");
+  let content = "";
+  lines.forEach((line, i) => { content += `BT /F1 12 Tf 50 ${790 - i * 18} Td <${hex(line)}> Tj ET\n`; });
+  const objs = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+    `<< /Length ${content.length} >>\nstream\n${content}endstream`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+  ];
+  let pdfStr = "%PDF-1.4\n";
+  const offsets: number[] = [];
+  for (let i = 0; i < objs.length; i++) { offsets.push(pdfStr.length); pdfStr += `${i + 1} 0 obj\n${objs[i]}\nendobj\n`; }
+  const xref = pdfStr.length;
+  pdfStr += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n`;
+  for (const off of offsets) pdfStr += `${String(off).padStart(10, "0")} 00000 n \n`;
+  pdfStr += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+  download(new Blob([pdfStr], { type: "application/pdf" }), o.number + ".pdf");
 }
 function receipt(o: Order) {
   download(
@@ -609,7 +621,7 @@ export function ShopTrials({ library = false, itemId }: { library?: boolean; ite
                         {o.digital && o.lines.some(l => l.kind === "Pakiet" || (l.kind === "PDF" && !books[l.id])) && (
                           <button
                             className={primary}
-                            onClick={() => void pdf(o).catch(() => fail("Nie można pobrać PDF."))}
+                            onClick={() => { try { pdf(o); } catch { fail("Nie można pobrać PDF."); } }}
                           >
                             Pobierz próbny PDF
                           </button>

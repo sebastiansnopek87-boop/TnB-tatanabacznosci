@@ -59,7 +59,7 @@ export const emailSettingsSchema = z.object({
   newsletter_double_opt_in: z.boolean(),
 });
 
-type ModerationInput =
+export type ModerationInput =
   | { action: "hide" | "restore" | "delete_post"; id: string }
   | { action: "set_visibility"; id: string; visibility: "public" | "community" }
   | { action: "delete_comment"; id: string };
