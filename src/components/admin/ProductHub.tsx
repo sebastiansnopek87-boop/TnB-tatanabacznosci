@@ -151,6 +151,8 @@ function Editor({ id, cats, onClose, onSaved }: { id: string | null; cats: { slu
   const [f, setF] = useState<Form>(EMPTY);
   const [slugTouched, setSlugTouched] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  type Errs = { title?: string; slug?: string; category?: string; author_name?: string; price?: string; external_url?: string; publish?: string };
+  const [errors, setErrors] = useState<Errs>({});
   const [uploading, setUploading] = useState<"cover" | "file" | null>(null);
   const cur = useQuery({ queryKey: ["admin-library-item", id], queryFn: () => getFn({ data: { id: id! } }), enabled: !!id });
   const cover=useQuery({queryKey:["library-preview-cover",id,cur.data?.item.cover_url],queryFn:()=>adminLibraryCoverUrl({data:{id}}),enabled:!!id&&!!cur.data?.item.cover_url,staleTime:60000});
@@ -165,14 +167,43 @@ function Editor({ id, cats, onClose, onSaved }: { id: string | null; cats: { slu
 
   const set = <K extends keyof Form>(k: K, v: Form[K]) => { setDirty(true); setF((p) => ({ ...p, [k]: v, ...(k === "title" && !slugTouched ? { slug: slugify(String(v)) } : {}) })); };
 
+  function validate(status: Status): Errs {
+    const e: Errs = {};
+    if (f.title.trim().length < 2) e.title = "Wpisz tytuł (min. 2 znaki).";
+    if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(f.slug)) e.slug = "Adres może zawierać tylko małe litery bez polskich znaków, cyfry i łączniki.";
+    if (!f.category) e.category = "Wybierz kategorię.";
+    if (!f.author_name.trim()) e.author_name = "Podaj autora lub redaktora.";
+    if (f.access === "premium" && f.purchasable) {
+      if (!/^\d{1,6}([.,]\d{1,2})?$/.test(f.price) || Number(f.price.replace(",",".")) < 1 || Number(f.price.replace(",",".")) > 100000)
+        e.price = "Wpisz cenę od 1 do 100 000 zł (np. 49,99).";
+    }
+    const needsUrl = f.kind === "link" || f.kind === "video" || f.kind === "audio";
+    if (needsUrl && f.external_url && !/^https:\/\/\S+$/.test(f.external_url))
+      e.external_url = "Adres musi zaczynać się od https://";
+    if (status === "published") {
+      const c = cur.data?.content;
+      const fn = (c?.file_name ?? "").toLowerCase();
+      const hasMatchingMediaFile = f.kind === "audio"
+        ? !!(c?.file_path && /\.(mp3|m4a|wav)$/.test(fn))
+        : f.kind === "video"
+          ? !!(c?.file_path && /\.(mp4|webm)$/.test(fn))
+          : !!c?.file_path;
+      if (f.kind === "pdf" && (!c?.file_path || c?.watermark_status !== "ready"))
+        e.publish = "Do publikacji PDF potrzebny jest gotowy plik. Zapisz szkic, dodaj plik i dokończ przetwarzanie.";
+      if (f.kind === "link" && !f.external_url)
+        e.publish = "Do publikacji linku podaj adres zewnętrzny (https://).";
+      if ((f.kind === "video" || f.kind === "audio") && !f.external_url && !hasMatchingMediaFile)
+        e.publish = "Do publikacji dodaj plik materiału (MP3/M4A/WAV dla audio, MP4/WEBM dla wideo) lub podaj adres zewnętrzny (https://).";
+    }
+    return e;
+  }
   const save = useMutation({
     mutationFn: async (status: Status) => {
-      if(f.title.trim().length<2||!f.category||!f.author_name.trim())throw new Error("Wpisz tytuł, wybierz kategorię i podaj autora.");
-      if(!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(f.slug))throw new Error("Sprawdź adres materiału. Użyj małych liter bez polskich znaków, cyfr i łączników.");
-      if(f.access==="premium"&&f.purchasable&&(!/^\d{1,6}([.,]\d{1,2})?$/.test(f.price)||Number(f.price.replace(",","."))<1||Number(f.price.replace(",","."))>100000))throw new Error("Wpisz cenę od 1 do 100 000 zł.");
+      const e = validate(status);
+      if (Object.keys(e).length) { setErrors(e); throw new Error("Uzupełnij wymagane pola i popraw błędy."); }
       return saveFn({ data: { ...f, status } });
     },
-    onSuccess: (r, st) => { setDirty(false);
+    onSuccess: (r, st) => { setDirty(false); setErrors({});
       setErr(null); toast.success(st === "published" ? "Materiał opublikowany." : st === "draft" ? "Szkic zapisany." : "Zapisano.");
       qc.invalidateQueries({ queryKey: ["admin-library"] }); ["library","library-item","cart-settings","cart-catalog","library-preview-cover"].forEach(key=>qc.invalidateQueries({queryKey:[key]}));
       qc.invalidateQueries({ queryKey: ["admin-library-item", r.id] });
@@ -233,12 +264,12 @@ function Editor({ id, cats, onClose, onSaved }: { id: string | null; cats: { slu
       </div>
 
       <div className="mt-6 space-y-5">
-        <ProductOffer digital value={f} mode={f.access} price={f.price} setPrice={value=>set("price",value)}
+        <ProductOffer digital value={f} mode={f.access} price={f.price} setPrice={value=>set("price",value)} priceError={errors.price}
           change={v=>{setDirty(true);setF(prev=>({...prev,...v}))}}
           setMode={mode=>{setDirty(true);setF(prev=>({...prev,access:mode as Access,purchasable:mode==="premium",price:mode==="premium"?prev.price:""}))}}/>
-        <div><Label htmlFor="lt">Tytuł</Label><Input id="lt" value={f.title} onChange={(e) => set("title", e.target.value)} maxLength={200} /></div>
-        <div><Label htmlFor="ls">Adres (slug)</Label><Input id="ls" value={f.slug} onChange={(e) => { setSlugTouched(true); set("slug", e.target.value.toLowerCase()); }} maxLength={120} />
-          <p className="mt-1 text-xs text-muted-foreground">/biblioteka/{f.slug || "…"}</p></div>
+        <div><Label htmlFor="lt">Tytuł</Label><Input id="lt" value={f.title} onChange={(e) => set("title", e.target.value)} maxLength={200} aria-invalid={!!errors.title} aria-describedby={errors.title?"lt-err":undefined} />{errors.title&&<p id="lt-err" className="mt-1 text-sm text-destructive">{errors.title}</p>}</div>
+        <div><Label htmlFor="ls">Adres (slug)</Label><Input id="ls" value={f.slug} onChange={(e) => { setSlugTouched(true); set("slug", e.target.value.toLowerCase()); }} maxLength={120} aria-invalid={!!errors.slug} aria-describedby={errors.slug?"ls-err":undefined} />
+          <p className="mt-1 text-xs text-muted-foreground">/biblioteka/{f.slug || "…"}</p>{errors.slug&&<p id="ls-err" className="text-sm text-destructive">{errors.slug}</p>}</div>
         <div><Label htmlFor="lsum">Krótki opis (widoczny dla wszystkich)</Label><Textarea id="lsum" rows={3} value={f.summary} onChange={(e) => set("summary", e.target.value)} maxLength={600} /></div>
         <div><Label htmlFor="subtitle">Podtytuł</Label><Textarea id="subtitle" rows={1} value={f.subtitle} maxLength={200} onChange={e=>set("subtitle",e.target.value)} /></div>
         <div><Label htmlFor="sales_description">Pełny opis produktu</Label><Textarea id="sales_description" rows={6} value={f.sales_description} maxLength={6000} onChange={e=>set("sales_description",e.target.value)} /></div>
@@ -246,8 +277,8 @@ function Editor({ id, cats, onClose, onSaved }: { id: string | null; cats: { slu
         <div><Label htmlFor="reader_value">Co zyska czytelnik?</Label><Textarea id="reader_value" rows={2} value={f.reader_value} maxLength={1500} onChange={e=>set("reader_value",e.target.value)} /></div>
         <div className="grid gap-4 sm:grid-cols-3">
           <div><Label>Kategoria</Label>
-            <Select value={f.category} onValueChange={(v) => set("category", v)}><SelectTrigger><SelectValue placeholder="Wybierz" /></SelectTrigger>
-              <SelectContent>{cats.map((c) => <SelectItem key={c.slug} value={c.slug}>{c.name}</SelectItem>)}</SelectContent></Select></div>
+            <Select value={f.category} onValueChange={(v) => set("category", v)}><SelectTrigger aria-invalid={!!errors.category}><SelectValue placeholder="Wybierz" /></SelectTrigger>
+              <SelectContent>{cats.map((c) => <SelectItem key={c.slug} value={c.slug}>{c.name}</SelectItem>)}</SelectContent></Select>{errors.category&&<p className="mt-1 text-sm text-destructive">{errors.category}</p>}</div>
           <div><Label>Typ</Label>
             <Select value={f.kind} onValueChange={(v) => set("kind", v as Kind)}><SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>{(Object.keys(KINDS) as Kind[]).map((k) => <SelectItem key={k} value={k}>{KINDS[k]}</SelectItem>)}</SelectContent></Select></div>
@@ -273,7 +304,7 @@ function Editor({ id, cats, onClose, onSaved }: { id: string | null; cats: { slu
           <Textarea id="lb" rows={14} value={f.body} onChange={(e) => set("body", e.target.value)} maxLength={100000} />
           <p className="mt-1 text-xs text-muted-foreground">Akapity oddziel pustą linią. Treść widzą tylko osoby z odpowiednim dostępem.</p></div>
         {(needsUrl) && (
-          <div><Label htmlFor="lu">Adres zewnętrzny (https://)</Label><Input id="lu" value={f.external_url} onChange={(e) => set("external_url", e.target.value)} maxLength={2000} placeholder="https://" /></div>
+          <div><Label htmlFor="lu">Adres zewnętrzny (https://)</Label><Input id="lu" value={f.external_url} onChange={(e) => set("external_url", e.target.value)} maxLength={2000} placeholder="https://" aria-invalid={!!errors.external_url} aria-describedby={errors.external_url?"lu-err":undefined} />{errors.external_url&&<p id="lu-err" className="mt-1 text-sm text-destructive">{errors.external_url}</p>}</div>
         )}
 
         <div className="space-y-4 border border-border/60 p-4">
@@ -301,7 +332,6 @@ function Editor({ id, cats, onClose, onSaved }: { id: string | null; cats: { slu
                 {c?.pdf_generated_at && <p className="mt-1 text-xs text-muted-foreground">Wersja PDF z {fmtDate(c.pdf_generated_at)}{c.body_updated_at ? ` · treść zmieniona ${fmtDate(c.body_updated_at)}` : ""}</p>}
                 {stale && <p className="mt-1 text-sm text-destructive">Uwaga: treść edytowalna zmieniła się po wygenerowaniu PDF — plik może być nieaktualny.</p>}
                 <div className="mt-2 flex flex-wrap gap-2">
-                  {f.slug && <Button size="sm" variant="outline" asChild><a href={`/biblioteka/${f.slug}?podglad=1`} target="_blank" rel="noopener">Podgląd karty</a></Button>}
                   {c?.file_path && wm === "ready" && <Button size="sm" variant="outline" title="Wersja ze znakiem wodnym — tę otrzymują czytelnicy." onClick={() => openUrl("final", false)}>Podgląd PDF (wersja dla czytelników)</Button>}
                   {c?.file_path && <Button size="sm" variant="outline" onClick={() => openUrl("final", true)}>Pobierz do kontroli</Button>}
                   {c?.original_path && <Button size="sm" variant="outline" title="Plik źródłowy bez znaku wodnego. Dostępny tylko dla administratora, nigdy dla czytelników." onClick={() => openUrl("original", true)}>Oryginał bez znaku (tylko administrator)</Button>}
@@ -318,7 +348,8 @@ function Editor({ id, cats, onClose, onSaved }: { id: string | null; cats: { slu
           </>)}
         </div>
 
-        {err && <p className="text-sm text-destructive">{err}</p>}
+        {errors.publish && <p role="alert" className="text-sm text-destructive">{errors.publish}</p>}
+        {err && <p role="alert" className="text-sm text-destructive">{err}</p>}
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" disabled={save.isPending||!!uploading} onClick={() => save.mutate(f.status === "published" ? "published" : f.status === "archived" ? "archived" : "draft")}>
             {f.status === "published" ? "Zapisz zmiany" : f.status === "archived" ? "Zapisz (archiwalny)" : "Zapisz szkic"}
@@ -327,6 +358,7 @@ function Editor({ id, cats, onClose, onSaved }: { id: string | null; cats: { slu
           {f.status === "published" && <Button variant="outline" disabled={save.isPending||!!uploading} onClick={() => save.mutate("draft")}>Cofnij do szkicu</Button>}
           {f.id && f.status !== "archived" && <Button variant="outline" disabled={save.isPending||!!uploading} onClick={() => save.mutate("archived")}>Archiwizuj</Button>}
           {f.id && <Button variant="outline" className="min-h-11 text-red-400" disabled={working} onClick={()=>trash.move(f.id!,f.title)}>Usuń materiał</Button>}
+          {f.id && (() => { const ps = cur.data?.item.slug ?? f.slug; return ps ? <Button size="sm" variant="outline" asChild><a href={`/biblioteka/${ps}?podglad=1`} target="_blank" rel="noopener">Podgląd karty</a></Button> : null; })()}
         </div>
       </div>
       {dirty && <p className="sticky bottom-0 border-t border-gold/40 bg-background py-2 text-sm text-gold" role="status">Niezapisane zmiany formularza</p>}

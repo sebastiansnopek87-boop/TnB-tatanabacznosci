@@ -119,6 +119,8 @@ function Editor({ id, onClose, onSaved }: { id: string | null; onClose: () => vo
   const qc = useQueryClient();
   const [dirty, setDirty] = useState(false);
   const [f, setF] = useState<Form>(EMPTY); const [slugTouched, setSlugTouched] = useState(!!id);
+  type Errs = { title?: string; slug?: string; starts?: string; ends?: string; capacity?: string; registration?: string; map_url?: string; recording_url?: string };
+  const [errors, setErrors] = useState<Errs>({});
   const cur = useQuery({ queryKey: ["admin-meeting", id], queryFn: () => adminGetMeeting({ data: { id: id! } }), enabled: !!id });
   useEffect(() => {
     if (dirty) return;
@@ -133,9 +135,29 @@ function Editor({ id, onClose, onSaved }: { id: string | null; onClose: () => vo
   }, [cur.data]);
   const set = <K extends keyof Form>(k: K, v: Form[K]) => { setDirty(true); setF((p) => ({ ...p, [k]: v })); };
 
+  function validate(): Errs {
+    const e: Errs = {};
+    if (!f.title.trim()) e.title = "Podaj tytuł spotkania.";
+    if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(f.slug)) e.slug = "Adres może zawierać tylko małe litery bez polskich znaków, cyfry i łączniki.";
+    if (!f.starts) e.starts = "Podaj datę i godzinę rozpoczęcia.";
+    if (f.starts && f.ends) {
+      const s = new Date(f.starts).getTime(); const en = new Date(f.ends).getTime();
+      if (!Number.isNaN(s) && !Number.isNaN(en) && en <= s) e.ends = "Zakończenie musi być po rozpoczęciu.";
+    }
+    const cap = f.capacity.trim() ? Number(f.capacity) : null;
+    if (cap !== null && (!Number.isInteger(cap) || cap < 1)) e.capacity = "Limit musi być liczbą całkowitą większą od zera.";
+    if (f.from && f.until) {
+      const fr = new Date(f.from).getTime(); const un = new Date(f.until).getTime();
+      if (!Number.isNaN(fr) && !Number.isNaN(un) && un < fr) e.registration = "Zapisy muszą kończyć się nie wcześniej niż się zaczynają.";
+    }
+    if (f.map_url && !/^https:\/\/\S+$/.test(f.map_url)) e.map_url = "Link do mapy musi zaczynać się od https://";
+    if (f.recording_url && !/^https:\/\/\S+$/.test(f.recording_url)) e.recording_url = "Link do nagrania musi zaczynać się od https://";
+    return e;
+  }
   const save = useMutation({
     mutationFn: () => {
-      if (!f.starts) throw new Error("Podaj datę i godzinę rozpoczęcia.");
+      const e = validate();
+      if (Object.keys(e).length) { setErrors(e); throw new Error("Uzupełnij wymagane pola i popraw błędy."); }
       const cap = f.capacity.trim() ? Number(f.capacity) : null;
       if (cap !== null && (!Number.isInteger(cap) || cap < 1)) throw new Error("Limit uczestników musi być liczbą całkowitą większą od zera.");
       return adminSaveMeeting({ data: {
@@ -151,7 +173,7 @@ function Editor({ id, onClose, onSaved }: { id: string | null; onClose: () => vo
         user_can_cancel: f.user_can_cancel, recording_url: f.recording_url, recording_access: f.recording_access,
       } });
     },
-    onSuccess: (r) => { setDirty(false); toast.success("Zapisano."); qc.invalidateQueries({ queryKey: ["admin-meetings"] }); qc.invalidateQueries({ queryKey: ["admin-meeting", r.id] }); qc.invalidateQueries({ queryKey: ["meetings"] }); onSaved(r.id); },
+    onSuccess: (r) => { setDirty(false); setErrors({}); toast.success("Zapisano."); qc.invalidateQueries({ queryKey: ["admin-meetings"] }); qc.invalidateQueries({ queryKey: ["admin-meeting", r.id] }); qc.invalidateQueries({ queryKey: ["meetings"] }); onSaved(r.id); },
     onError: (e) => toast.error(errMsg(e)),
   });
   const upload = useMutation({
@@ -174,21 +196,21 @@ function Editor({ id, onClose, onSaved }: { id: string | null; onClose: () => vo
         <Button variant="outline" onClick={() => { if (!dirty || confirm("Porzucić niezapisane zmiany?")) onClose(); }}>← Wróć do listy</Button>
       </div>
       {cur.data && <p className="text-xs text-muted-foreground">Status: {MEETING_STATUS[cur.data.status as MeetingStatus]} · publikację zmienisz na liście spotkań.</p>}
-      <Label className="grid gap-1.5"><span>Tytuł *</span><Input value={f.title} maxLength={200} onChange={(e) => { set("title", e.target.value); if (!slugTouched) set("slug", slugify(e.target.value)); }} /></Label>
-      <Label className="grid gap-1.5"><span>Adres (/spotkania/…) *</span><Input value={f.slug} maxLength={120} onChange={(e) => { setSlugTouched(true); set("slug", e.target.value); }} /></Label>
+      <Label className="grid gap-1.5"><span>Tytuł *</span><Input value={f.title} maxLength={200} onChange={(e) => { set("title", e.target.value); if (!slugTouched) set("slug", slugify(e.target.value)); }} aria-invalid={!!errors.title} aria-describedby={errors.title?"t-err":undefined} />{errors.title&&<p id="t-err" className="text-sm text-destructive">{errors.title}</p>}</Label>
+      <Label className="grid gap-1.5"><span>Adres (/spotkania/…) *</span><Input value={f.slug} maxLength={120} onChange={(e) => { setSlugTouched(true); set("slug", e.target.value); }} aria-invalid={!!errors.slug} aria-describedby={errors.slug?"s-err":undefined} />{errors.slug&&<p id="s-err" className="text-sm text-destructive">{errors.slug}</p>}</Label>
       <div className="grid gap-4 sm:grid-cols-3">
         <div><Label>Rodzaj</Label>
           <Select value={f.kind} onValueChange={(v) => set("kind", v as MeetingKind)}><SelectTrigger><SelectValue /></SelectTrigger>
             <SelectContent>{(Object.keys(MEETING_KINDS) as MeetingKind[]).map((k) => <SelectItem key={k} value={k}>{MEETING_KINDS[k]}</SelectItem>)}</SelectContent></Select></div>
-        <Label className="grid gap-1.5"><span>Rozpoczęcie *</span><Input type="datetime-local" value={f.starts} onChange={(e) => set("starts", e.target.value)} /></Label>
-        <Label className="grid gap-1.5"><span>Zakończenie</span><Input type="datetime-local" value={f.ends} onChange={(e) => set("ends", e.target.value)} /></Label>
+        <Label className="grid gap-1.5"><span>Rozpoczęcie *</span><Input type="datetime-local" value={f.starts} onChange={(e) => set("starts", e.target.value)} aria-invalid={!!errors.starts} aria-describedby={errors.starts?"st-err":undefined} />{errors.starts&&<p id="st-err" className="text-sm text-destructive">{errors.starts}</p>}</Label>
+        <Label className="grid gap-1.5"><span>Zakończenie</span><Input type="datetime-local" value={f.ends} onChange={(e) => set("ends", e.target.value)} aria-invalid={!!errors.ends} aria-describedby={errors.ends?"en-err":undefined} />{errors.ends&&<p id="en-err" className="text-sm text-destructive">{errors.ends}</p>}</Label>
       </div>
       <Label className="grid gap-1.5"><span>Krótki opis</span><Textarea value={f.summary} maxLength={600} onChange={(e) => set("summary", e.target.value)} /></Label>
       <Label className="grid gap-1.5"><span>Pełny opis (akapity oddziel pustą linią)</span><Textarea className="min-h-40" value={f.description} maxLength={20000} onChange={(e) => set("description", e.target.value)} /></Label>
       <Label className="grid gap-1.5"><span>Zasady uczestnictwa</span><Textarea value={f.rules} maxLength={5000} onChange={(e) => set("rules", e.target.value)} /></Label>
       <div className="grid gap-4 sm:grid-cols-2">
         <Label className="grid gap-1.5"><span>Prowadzący</span><Input value={f.host} maxLength={200} onChange={(e) => set("host", e.target.value)} /></Label>
-        <Label className="grid gap-1.5"><span>Limit uczestników (puste = bez limitu)</span><Input type="number" min={1} value={f.capacity} onChange={(e) => set("capacity", e.target.value)} /></Label>
+        <Label className="grid gap-1.5"><span>Limit uczestników (puste = bez limitu)</span><Input type="number" min={1} value={f.capacity} onChange={(e) => set("capacity", e.target.value)} aria-invalid={!!errors.capacity} aria-describedby={errors.capacity?"cap-err":undefined} />{errors.capacity&&<p id="cap-err" className="text-sm text-destructive">{errors.capacity}</p>}</Label>
         <Label className="grid gap-1.5"><span>Opłata (puste = bezpłatne)</span><Input value={f.fee_info} maxLength={500} onChange={(e) => set("fee_info", e.target.value)} /></Label>
         <Label className="grid gap-1.5"><span>Kontakt do organizatora</span><Input value={f.organizer_contact} maxLength={300} onChange={(e) => set("organizer_contact", e.target.value)} /></Label>
       </div>
@@ -202,13 +224,10 @@ function Editor({ id, onClose, onSaved }: { id: string | null; onClose: () => vo
           </div>
           <p>Automatyczne potwierdzenie · bez anulowania przez uczestnika. Domyślnie 60 minut. Link Zoom godzinę przed startem.</p>
           <div className="grid gap-3 sm:grid-cols-2">
-           <Label>Zapisy od<Input type="datetime-local" value={f.from} onChange={e=>set("from",e.target.value)}/></Label>
-           <Label>Zapisy do<Input type="datetime-local" value={f.until} onChange={e=>set("until",e.target.value)}/></Label>
            {sw("featured_home","Pokaż na stronie głównej")}{sw("remind_day","Przypomnienie dzień wcześniej")}
            {sw("remind_quarter","Przypomnienie 15 minut przed")}{sw("remind_start","Powiadomienie na start")}
           </div>
           <details className="border border-border p-3"><summary>Podgląd treści</summary><h2 className="text-xl text-gold">{f.title}</h2><p>{f.host} · {f.starts.replace("T"," ")} · {f.fee_info||"Bezpłatnie"}</p><p>{f.summary}</p><p className="whitespace-pre-line">{f.description}</p><p>{f.rules}</p></details>
-          <Label className="grid gap-1.5"><span>Nagranie po zakończeniu (link https)</span><Input value={f.recording_url} maxLength={500} placeholder="https://" onChange={(e) => set("recording_url", e.target.value)} /></Label>
           <div><Label>Kto może odtworzyć nagranie</Label>
             <Select value={f.recording_access} onValueChange={(v) => set("recording_access", v as Form["recording_access"])}><SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent><SelectItem value="participants">Tylko zatwierdzeni uczestnicy</SelectItem><SelectItem value="public">Wszyscy odwiedzający</SelectItem></SelectContent></Select></div>
@@ -223,7 +242,6 @@ function Editor({ id, onClose, onSaved }: { id: string | null; onClose: () => vo
             <Label className="grid gap-1.5"><span>Miasto / okolica (krótko)</span><Input value={f.location} maxLength={300} onChange={(e) => set("location", e.target.value)} /></Label>
           </div>
           <Label className="grid gap-1.5"><span>Pełny adres</span><Input value={f.address} maxLength={400} onChange={(e) => set("address", e.target.value)} /></Label>
-          <Label className="grid gap-1.5"><span>Link do mapy (np. Google Maps)</span><Input value={f.map_url} maxLength={500} placeholder="https://" onChange={(e) => set("map_url", e.target.value)} /></Label>
           <Label className="grid gap-1.5"><span>Potrzebne wyposażenie</span><Textarea value={f.equipment} maxLength={2000} onChange={(e) => set("equipment", e.target.value)} /></Label>
           {sw("is_outdoor", "Spotkanie w terenie (trasa górska, leśna, aktywność)")}
           {f.is_outdoor && (
@@ -242,6 +260,19 @@ function Editor({ id, onClose, onSaved }: { id: string | null; onClose: () => vo
           )}
           <p className="text-xs text-muted-foreground">Gdy lokalizacja nie jest publiczna, adres, punkt zbiórki i mapę zobaczą tylko zatwierdzeni uczestnicy.</p>
         </fieldset>
+      )}
+      {(f.kind === "online" || !!f.from || !!f.until) && (
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Label className="grid gap-1.5"><span>Zapisy od</span><Input type="datetime-local" value={f.from} onChange={e=>set("from",e.target.value)}/></Label>
+          <Label className="grid gap-1.5"><span>Zapisy do</span><Input type="datetime-local" value={f.until} onChange={e=>set("until",e.target.value)}/></Label>
+          {errors.registration&&<p className="sm:col-span-2 text-sm text-destructive">{errors.registration}</p>}
+        </div>
+      )}
+      {(f.kind === "live" || !!f.map_url) && (
+        <Label className="grid gap-1.5"><span>Link do mapy (np. Google Maps)</span><Input value={f.map_url} maxLength={500} placeholder="https://" onChange={(e) => set("map_url", e.target.value)} aria-invalid={!!errors.map_url} aria-describedby={errors.map_url?"map-err":undefined} />{errors.map_url&&<p id="map-err" className="text-sm text-destructive">{errors.map_url}</p>}</Label>
+      )}
+      {(f.kind === "online" || !!f.recording_url) && (
+        <Label className="grid gap-1.5"><span>Nagranie po zakończeniu (link https)</span><Input value={f.recording_url} maxLength={500} placeholder="https://" onChange={(e) => set("recording_url", e.target.value)} aria-invalid={!!errors.recording_url} aria-describedby={errors.recording_url?"rec-err":undefined} />{errors.recording_url&&<p id="rec-err" className="text-sm text-destructive">{errors.recording_url}</p>}</Label>
       )}
       <div className="grid gap-2 sm:grid-cols-2">
         {f.kind === "live" && sw("location_public", "Pokaż adres i punkt zbiórki publicznie")}

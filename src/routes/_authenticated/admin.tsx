@@ -5,7 +5,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { getAdminStatus } from "@/lib/api/admin";
 import { Button } from "@/components/ui/button";
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, ArrowUpRight, ArrowUp, ArrowDown, SlidersHorizontal, Search, Star, PanelLeft, CalendarDays, MessagesSquare, PanelsTopLeft, Blocks, CreditCard, ChartColumn, LayoutDashboard, Users, FileText, Mail, Settings, Menu, X, LogOut } from "lucide-react";
+import { ChevronDown, ArrowUpRight, ArrowUp, ArrowDown, SlidersHorizontal, Search, Star, PanelLeft, CalendarDays, MessagesSquare, PanelsTopLeft, CreditCard, LayoutDashboard, FileText, Mail, Settings, Menu, X, LogOut } from "lucide-react";
 import { errMsg } from "@/components/admin/format";
 import { useAuth } from "@/hooks/use-auth";
 import { adminGate, isAdminStatus, returnSearch } from "@/lib/access";
@@ -94,29 +94,33 @@ const task = (slug:string,label:string,words="",hash=""):Task =>
   ({to:slug ? "/admin/"+slug : "/admin",label,words,hash});
 const newsletter = { to: "/admin/subskrybenci", label: "Zapisy na otwarcie / Newsletter" };
 const groups = [
-  {name:"Pulpit",icon:LayoutDashboard,links:[task("","Przegląd platformy","","pulpit"),task("centrum-kontroli","Centrum kontroli","diagnostyka błędy")]},
-  {name:"Strona i wygląd",icon:PanelsTopLeft,links:[
+  {name:"Pulpit",icon:LayoutDashboard,links:[task("","Przegląd platformy","statystyki aktywność liczby","pulpit"),task("centrum-kontroli","Centrum kontroli","diagnostyka błędy")]},
+  {name:"Wygląd i marka",icon:PanelsTopLeft,links:[
     task("strony","Kreator stron","podstrony układ menu strona główna sekcje tekst czcionki zdjęcia"),
-    task("tresci","Co chcesz zmienić?","edytor treści"),
-    task("ustawienia","Logo i nagłówek","marka favicon ikona","marka"),
-    task("ustawienia","Dane i stopka","kontakt stopkę","dane"),
-    task("ustawienia","Strona przedpremierowa","zapowiedź premiera","premiera"),
+    task("ustawienia","Logo, nagłówek i kolory","marka favicon ikona","marka"),
+    task("ustawienia","Efekty wizualne","kolory tło","efekty"),
     task("ustawienia","Animacja wejścia","mp4 logowanie","animacja"),
-    task("ustawienia","Efekty wizualne","kolory","efekty")]},
-  {name:"Treści i publikacje",icon:FileText,links:[
+    task("ustawienia","Widoczność modułów","włącz ukryj dostęp","moduly"),
+    task("ustawienia","Strona przedpremierowa","zapowiedź premiera","premiera"),
+    task("ustawienia","Dane firmy i stopka","kontakt stopka nip regon","dane")]},
+  {name:"Treści",icon:FileText,links:[
     task("artykuly","Artykuły","blog wpisy artykuł"),
     task("podcast","Głos TnB","podcast odcinki nagrania muzyka youtube audio wideo"),
     task("multimedia","Multimedia","pliki zdjęcia grafiki"),
     task("asystent-ai","Asystent redakcyjny AI","agent"),
     task("standardy","Standardy redakcyjne","reportaż")]},
-  {name:"Moduły i funkcje",icon:Blocks,links:[task("ustawienia","Widoczność modułów","włącz ukryj dostęp","moduly")]},
-  {name:"Użytkownicy",icon:Users,links:[task("uzytkownicy","Konta i uprawnienia","role akceptacja profile użytkownik")]},
+  {name:"Produkty i sprzedaż",icon:CreditCard,links:[
+    task("platnosci","Sprzedaż i rozliczenia","koszyk dokumenty faktury paragony"),
+    task("platnosci","Zamówienia i wysyłka","pakowanie nadanie paczka","ostatnie-zamowienia"),
+    task("platnosci","Produkty i magazyn","dodaj produkt biblioteka sklep ebook książka plik materiał","magazyn"),
+    task("platnosci","Operatorzy i BLIK","payu przelewy24 telefon","operatorzy"),
+    task("platnosci","Dostawy","kurier paczka inpost","dostawy"),
+    task("platnosci","Dane sprzedawcy","nip regon rachunek","sprzedawca"),
+    task("zamowienia","Archiwum zamówień materiałów","historia stare zamówienia")]},
   {name:"Społeczność",icon:MessagesSquare,links:[task("spolecznosc","Wpisy i moderacja","komentarze zgłoszenia"),task("zgloszenia-glos","Zgłoszenia Głosu TnB")]},
-  {name:"Spotkania i wydarzenia",icon:CalendarDays,links:[task("spotkania","Webinary i spotkania na żywo","piknik festyn warsztaty kalendarz wydarzenie"),task("rozmowy","Rozmowy 1:1","rezerwacje dostępność terminy"),task("rozmowy","Wspólny link Zoom","pokój","zoom")]},
-  {name:"Komunikacja",icon:Mail,links:[task("wiadomosci","Wiadomości kontaktowe"),{...newsletter,hash:"",words:"premiera subskrybenci"},task("szablony","Szablony wiadomości","email"),task("zdarzenia","Zdarzenia i reguły","automatyzacja"),task("powiadomienia","Historia wysyłek","powiadomienia")]},
-  {name:"Sprzedaż i finanse",icon:CreditCard,links:[task("platnosci","Sprzedaż i rozliczenia","koszyk dokumenty faktury paragony"),task("platnosci","Zamówienia i wysyłka","pakowanie nadanie paczka","ostatnie-zamowienia"),task("platnosci","Produkty i magazyn","dodaj produkt biblioteka sklep ebook książka plik materiał","magazyn"),task("platnosci","Dane sprzedawcy","nip regon rachunek","sprzedawca"),task("platnosci","Operatorzy i BLIK","payu przelewy24 telefon","operatorzy"),task("platnosci","Dostawy","kurier paczka","dostawy"),task("zamowienia","Archiwum Biblioteki")]},
-  {name:"Statystyki i raporty",icon:ChartColumn,links:[task("","Wskaźniki platformy","liczby","statystyki"),task("","Ostatnia aktywność","","aktywnosc")]},
-  {name:"Ustawienia systemowe",icon:Settings,links:[task("ustawienia","Ustawienia platformy"),task("ustawienia-email","Poczta SMTP","email"),task("bezpieczenstwo","Bezpieczeństwo"),task("dziennik","Dziennik zdarzeń","historia zmian")]}
+  {name:"Spotkania",icon:CalendarDays,links:[task("spotkania","Webinary i spotkania na żywo","piknik festyn warsztaty kalendarz wydarzenie"),task("rozmowy","Rozmowy 1:1 i Zoom","rezerwacje dostępność terminy pokój")]},
+  {name:"Komunikacja",icon:Mail,links:[task("wiadomosci","Wiadomości kontaktowe"),{...newsletter,hash:"",words:"premiera subskrybenci"},task("szablony","Szablony wiadomości","email"),task("zdarzenia","Zdarzenia i reguły","automatyzacja"),task("powiadomienia","Historia wysyłek","powiadomienia"),task("ustawienia-email","Poczta SMTP","email")]},
+  {name:"System",icon:Settings,links:[task("uzytkownicy","Konta i uprawnienia","role akceptacja profile użytkownik"),task("bezpieczenstwo","Bezpieczeństwo"),task("dziennik","Dziennik zdarzeń","historia zmian")]}
 ];
 const keyOf=(t:Task)=>t.to+(t.hash?"#"+t.hash:"");
 const all=groups.flatMap(g=>g.links);
