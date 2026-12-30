@@ -199,6 +199,7 @@ function PaymentsTab({ data }: { data: Settings }) {
       <Card title="Wpływy według metody">
         <Table head={["Metoda", "Zamówienia", "Kwota"]} empty="Brak opłaconych zamówień."
           rows={Object.entries(methodsPL).map(([m, label]) => [label, paid.filter((o) => o.payment === m)] as const).filter(([, list]) => list.length).map(([label, list]) => [label, list.length, money(list.reduce((n, o) => n + o.total, 0))])} />
+        <p className="text-sm text-muted-foreground">Bez zamówień zwróconych.</p>
       </Card>
       <p className="text-sm">Wpisz dane produkcyjne operatora. Klucze są przechowywane w sejfie na serwerze. Rachunek do przelewów i BLIK na telefon ustawisz w <Go to="sprzedawca">Danych sprzedawcy</Go>.</p>
       <div className="grid gap-4 md:grid-cols-2">{["payu", "p24"].map((g) => <Operator key={g} g={g} data={data} />)}</div>
@@ -253,7 +254,7 @@ function CustomersTab({ data }: { data: Settings }) {
   return (
     <Card title={"Klienci (" + people.length + ")"}>
       <label className="block text-sm">Szukaj po nazwisku lub e-mailu<input type="search" className={field} value={text} onChange={(e) => search(e.target.value)} /></label>
-      <Table head={["Klient", "E-mail", "Zamówienia", "Zapłacono", "Ostatni zakup"]} empty="Brak klientów."
+      <Table head={["Klient", "E-mail", "Zamówienia", "Zapłacono", "Ostatnie zamówienie"]} empty="Brak klientów."
         rows={found.slice(0, count).map((p) => [p.name, p.email, p.orders[0] ? <Go key="orders" to={customerHash(p.orders[0])}>Pokaż ({p.orders.length})</Go> : "", money(p.spent), p.orders[0] ? day(p.orders[0].created_at) : ""])} />
       {found.length > count && <button className={outline} onClick={more}>Pokaż kolejnych ({found.length - count})</button>}
     </Card>
@@ -261,14 +262,15 @@ function CustomersTab({ data }: { data: Settings }) {
 }
 
 function ReturnsTab({ data }: { data: Settings }) {
-  const complaints = data.orders.filter((o) => o.complaints?.length), refunded = data.orders.filter((o) => o.stage === "refunded");
-  const rows = (list: Order[]) => list.map((o) => { const c = o.complaints?.at(-1); return [orderLink(o), o.buyer ?? "", c ? day(c.at) : "", <span key="note" className="block max-w-md whitespace-normal">{c?.note}{c?.answer && " → " + c.answer}</span>]; });
+  const refunded = data.orders.filter((o) => o.stage === "refunded");
+  const entries = data.orders.filter((o) => o.complaints?.length).flatMap((o) => (o.complaints ?? []).map((c) => ({ o, c })));
+  const rows = (list: typeof entries) => list.map(({ o, c }) => [orderLink(o), o.buyer ?? "", day(c.at), <span key="note" className="block max-w-md whitespace-normal">{c.note}{c.answer && " → " + c.answer}</span>]);
   const head = ["Zamówienie", "Klient", "Zgłoszono", "Opis"];
   return (
     <>
       <p className="text-sm">Reklamację i zwrot zapisujesz przy zamówieniu: otwórz je, a potem wybierz „Zarejestruj reklamację” albo „Zarejestruj zwrot”. <Go to="zamowienia">Przejdź do zamówień</Go></p>
-      <Card title="Otwarte reklamacje"><Table head={head} rows={rows(complaints.filter(complaintOpen))} empty="Nie ma otwartych reklamacji." /></Card>
-      <Card title="Zakończone reklamacje"><Table head={head} rows={rows(complaints.filter((o) => !complaintOpen(o)))} empty="Nie ma zakończonych reklamacji." /></Card>
+      <Card title="Otwarte reklamacje"><Table head={head} rows={rows(entries.filter(({ c }) => !c.resolved_at))} empty="Nie ma otwartych reklamacji." /></Card>
+      <Card title="Zakończone reklamacje"><Table head={head} rows={rows(entries.filter(({ c }) => c.resolved_at))} empty="Nie ma zakończonych reklamacji." /></Card>
       <Card title="Zwroty"><Table head={ORDER_HEAD} rows={orderRows(refunded)} empty="Nie ma zwrotów." /></Card>
     </>
   );

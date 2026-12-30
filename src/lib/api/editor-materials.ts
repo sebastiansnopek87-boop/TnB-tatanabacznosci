@@ -22,7 +22,7 @@ export type MaterialHandoff = { ok: true; images?: number; kind?: string };
 
 export type MaterialListItem = {
   id: string; title: string; format: string; sourceCount: number;
-  imagesPending?: number; notes?: string; updated_at: string;
+  imagesPending?: number; notes?: string; created_at: string; updated_at: string;
   status: string; handoff_id?: string | null;
 };
 
