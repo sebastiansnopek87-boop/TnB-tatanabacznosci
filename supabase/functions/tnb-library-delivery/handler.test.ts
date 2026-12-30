@@ -324,3 +324,80 @@ Deno.test("shop: the panel reads InPost settings without the key, a customer nev
   assertEquals((await call("basket", { op: "inpostConfig", token: "", organization: "7", size: "B", weight: 2.5, revision: 3 }, ADMIN)).status, 200);
   assertEquals(saved[0]?.body, { p_token: "", p_organization: "7", p_size: "B", p_weight: 2.5, p_rev: 3 });
 });
+
+const GOOD = "55555555-5555-4555-8555-555555555555", WINTER = { code: "ZIMA10", percent: 10, max_uses: 5, valid_until: null, active: true, used: 4 };
+function promo(rows: unknown[] | null, order: (c: Call) => Answer = (c) => ({ body: [{ id: ORDER, receipt_no: 12, stage: "pending", parcel: [], documents: [], ...c.body }] })) {
+  shop({}, {
+    "POST rpc/tnb_promo_list": () => rows ? { body: rows } : { status: 500, body: { message: "database down" } },
+    "GET tnb_cart_settings": () => ({ body: [{ id: true, revision: 3, methods: [{ id: "locker", name: "Paczkomat", fee: 1599, enabled: true, point: true }], goods: [{ id: GOOD, name: "Kubek", price: 3333, stock: 9, enabled: true }, { id: KEY, name: "Zakładka", price: 0, stock: 9, enabled: true }], gateways: {}, merchant: { name: "TnB", address: "Polna 1", email: "a@b.pl", account: "1", terms: "1" }, sales_open: true, blik: "", placement: {}, billing_config: { enabled: true } }] }),
+    "GET library_items": () => ({ body: [] }), "HEAD tnb_cart_orders": () => ({ headers: { "content-range": "*/0" } }), "POST tnb_cart_orders": order,
+  });
+}
+const buy = (more: Record<string, unknown> = {}) => call("basket", { op: "checkout", request: crypto.randomUUID(), buyer: "Jan Kowalski", email: "jan@example.test", accept: true, instant: false, revision: 3, payment: "bank", lines: [{ id: GOOD, qty: 2, price: 3333 }], total: 7599, code: "zima10 ", address: { method: "locker", street: "Polna 1", city: "Kraków", code: "30-001", point: "KRA010M", phone: "500600700" }, ...more });
+
+Deno.test("promo: a code lowers the price of products, never the delivery, and everything is stored with the order", async () => {
+  promo([WINTER]);
+  assertEquals(await call("basket", { op: "promoCheck", code: "zima10" }).then((r) => r.body), { code: "ZIMA10", percent: 10 });
+  const answer = await buy();
+  assertEquals([answer.status, answer.body.total], [200, 7599]); // 2 × 30,00 + 15,99
+  const saved = calls("tnb_cart_orders", "POST")[0]!.body as Record<string, any>;
+  assertEquals([saved.promo_code, saved.total, saved.lines[0].price, saved.lines[0].list, saved.rules.promo, saved.rules.billing], ["ZIMA10", 7599, 3000, 3333, { code: "ZIMA10", percent: 10 }, { enabled: true }]);
+  // Bez kodu zamówienie wygląda dokładnie jak dotąd.
+  promo([WINTER]);
+  assertEquals((await buy({ code: undefined, total: 8265 })).status, 200);
+  const plain = calls("tnb_cart_orders", "POST")[0]!.body as Record<string, any>;
+  assertEquals([plain.promo_code, plain.lines[0].price, "list" in plain.lines[0], "promo" in plain.rules, calls("rpc/tnb_promo_list").length], [null, 3333, false, false, 0]);
+});
+
+Deno.test("promo: a code that cannot be used, a wrong total and a broken read stop the order with a clear message", async () => {
+  for (const bad of [{ active: false }, { used: 5 }, { valid_until: "2020-01-01T00:00:00+00:00" }, { code: "INNY" }]) {
+    promo([{ ...WINTER, ...bad }]);
+    const refused = await buy();
+    assertEquals([refused.status, calls("tnb_cart_orders", "POST").length], [409, 0]);
+    assertMatch(String(refused.body.message), /nieprawidłowy, nieaktywny albo wykorzystany/);
+  }
+  promo([WINTER]);
+  assertEquals((await buy({ total: 8265 })).status, 409);
+  promo(null);
+  assertEquals([(await buy()).status, (await call("basket", { op: "promoCheck", code: "ZIMA10" })).status], [503, 503]);
+  promo([WINTER]);
+  assertMatch(String((await buy({ lines: [{ id: KEY, qty: 1, price: 0 }], total: 1599 })).body.message), /bezpłatnych produktów/);
+  // Ostatnie użycie zajął ktoś inny między sprawdzeniem a zapisem.
+  promo([WINTER], () => ({ status: 400, body: { code: "P0001", message: "promo_limit" } }));
+  const late = await buy();
+  assertEquals(late.status, 409);
+  assertMatch(String(late.body.message), /właśnie wykorzystany/);
+});
+
+Deno.test("promo: only the administrator manages codes, one at a time", async () => {
+  const seen: Call[] = [], codes = (body: unknown, status = 200) => (c: Call) => { seen.push(c); return { status, body }; };
+  const save = { op: "promoSave", fresh: true, code: "LATO-5", percent: 5, limit: null, until: "2027-08-31T21:59:59.000Z", active: true };
+  shop({}, { "POST tnb_promo_codes": codes([{ code: "LATO-5" }]), "PATCH tnb_promo_codes": codes([{ code: "LATO-5" }]), "DELETE tnb_promo_codes": codes([]) });
+  assertEquals([(await call("basket", save, ADMIN)).status, (await call("basket", { ...save, fresh: false, active: false }, ADMIN)).status, (await call("basket", { op: "promoDelete", code: "LATO-5" }, ADMIN)).status], [200, 200, 200]);
+  assertEquals(seen.map((c) => [c.method, c.query.get("code"), c.body?.percent ?? null, c.body?.active ?? null]), [["POST", null, 5, true], ["PATCH", "eq.LATO-5", 5, false], ["DELETE", "eq.LATO-5", null, null]]);
+  shop({}, { "POST tnb_promo_codes": () => ({ status: 409, body: { code: "23505", message: "duplicate" } }) });
+  assertMatch(String((await call("basket", save, ADMIN)).body.message), /już istnieje/);
+  for (const bad of [{ percent: 0 }, { percent: 95 }, { limit: 0 }, { code: "za krótki kod" }]) assertEquals((await call("basket", { ...save, ...bad }, ADMIN)).status, 400);
+  shop({}, { user_roles: () => ({ body: [] }) });
+  assertEquals([(await call("basket", save, ADMIN)).status, (await call("basket", { op: "promoDelete", code: "LATO-5" }, ADMIN)).status, (await call("basket", { op: "complaint", id: ORDER, state: "open", note: "Uszkodzony" }, ADMIN)).status], [403, 403, 403]);
+});
+
+Deno.test("complaint: saved by the database, refusals are explained, and the customer never gets the notes", async () => {
+  const sent: Call[] = [];
+  const say = async (answer: string, state = "open") => { shop({}, { "POST rpc/tnb_complaint": (c) => { sent.push(c); return { body: answer }; } }); return await call("basket", { op: "complaint", id: ORDER, state, note: " Pęknięty kubek " }, ADMIN); };
+  assertEquals((await say("ok")).status, 200);
+  assertEquals(sent[0]?.body, { p_order: ORDER, p_state: "open", p_note: "Pęknięty kubek" });
+  assertMatch(String((await say("already_open")).body.message), /otwartą reklamację/);
+  assertMatch(String((await say("not_open", "resolved")).body.message), /nie ma otwartej/);
+  assertMatch(String((await say("stage")).body.message), /opłaconym/);
+  await call("basket", { op: "receipt", token: TOKEN });
+  assert(!String(calls("tnb_cart_orders", "GET").at(-1)?.query.get("select")).includes("complaints"));
+});
+
+Deno.test("panel: older orders come page by page, and a failed read of codes is an error, not an empty list", async () => {
+  shop({}, { "POST rpc/tnb_promo_list": () => ({ body: [WINTER] }) });
+  const page = await call("basket", { op: "manage", before: "2026-12-30T10:00:00.123456+00:00" }, ADMIN);
+  assertEquals([page.status, (page.body.promotions as unknown[]).length, calls("tnb_cart_orders", "GET")[0]?.query.get("created_at")], [200, 1, "lte.2026-12-30T10:00:00.123456+00:00"]);
+  shop({}, { "POST rpc/tnb_promo_list": () => ({ status: 500, body: { message: "down" } }) });
+  assertEquals((await call("basket", { op: "manage" }, ADMIN)).status, 503);
+});

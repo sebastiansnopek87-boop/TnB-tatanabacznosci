@@ -216,8 +216,9 @@ const steps=["Pakowanie","Oczekuje na nadanie","Odebrano od nadawcy","W drodze",
 const placement=z.object({sector:z.enum(["library","shop"]),activity:z.enum(["business","paid"])});
 const stockInput=z.object({description:z.string().trim().max(3000).default(""),image:z.string().regex(/^products\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.jpg$/).or(z.literal("")).default(""),sector:placement.shape.sector.default("library"),activity:placement.shape.activity.default("business"),id:z.string().uuid(),name:z.string().trim().min(2).max(120),price:z.number().int().min(0).max(10000000).refine(n=>n===0||n>=100),stock:z.number().int().min(0).max(100000),enabled:z.boolean()});
 
-const fields="billing,id,lines,total,created_at,mail_status,stage,receipt_no,paid_on,seller,payment,parcel,documents,payment_url";
-const officeFields=fields+",buyer,email,delivery,bank_ref,rules,shipment";
+const fields="billing,id,lines,total,created_at,mail_status,stage,receipt_no,paid_on,seller,payment,parcel,documents,payment_url,promo_code";
+// Reklamacje zawierają notatki obsługi, więc kupujący ich nie dostaje.
+const officeFields=fields+",buyer,email,delivery,bank_ref,rules,shipment,complaints";
 type Sale={payment:string;parcel:{label:string;carrier?:string;number?:string}[];id:string;stage:string;receipt_no:number;buyer:string;email:string;seller:z.infer<typeof merchantInput>;total:number;lines:Array<Goods&{qty:number}>;delivery:{method:string;fee:number}|null};
 async function sendOrder(s:Db,o:Sale,token:string,dispatch:string) {
  const ref="TNB-"+o.receipt_no;
@@ -274,7 +275,24 @@ async function afterPayment(s:Db,o:Sale,token:string){
 }
 const inpostSettings=z.object({organization:z.string().trim().min(1).max(60),size:z.enum(["A","B","C"]),weight:z.number().min(0.1).max(25)});
 const inpostSaved=inpostSettings.extend({key:z.string().uuid()});
+const promoCode=z.string().trim().toUpperCase().regex(/^[A-Z0-9_-]{3,24}$/,"Kod ma od 3 do 24 znaków: litery bez polskich znaków, cyfry, myślnik.");
+type Promo={code:string;percent:number;max_uses:number|null;valid_until:string|null;active:boolean;used:number};
+async function promoList(s:Db):Promise<Promo[]>{
+ const {data,error}=await s.rpc("tnb_promo_list");
+ if(error)throw new HttpError(503,"Nie udało się odczytać kodów rabatowych. Spróbuj ponownie.");
+ return (data??[]) as Promo[];
+}
+/** Kod, z którego można teraz skorzystać. Limit i ważność baza sprawdza jeszcze raz przy zapisie zamówienia. */
+async function usablePromo(s:Db,code:string){
+ const p=(await promoList(s)).find(x=>x.code===code);
+ if(!p||!p.active||(p.valid_until&&Date.parse(p.valid_until)<Date.now())||(p.max_uses!==null&&p.used>=p.max_uses))throw new HttpError(409,"Kod jest nieprawidłowy, nieaktywny albo wykorzystany.");
+ return {code:p.code,percent:p.percent};
+}
 const cartInput = z.discriminatedUnion("op", [
+  z.object({op:z.literal("promoCheck"),code:promoCode}),
+  z.object({op:z.literal("promoSave"),fresh:z.boolean(),code:promoCode,percent:z.number().int().min(1).max(90),limit:z.number().int().min(1).max(1000000).nullable(),until:z.string().datetime({offset:true}).nullable(),active:z.boolean()}),
+  z.object({op:z.literal("promoDelete"),code:promoCode}),
+  z.object({op:z.literal("complaint"),id:z.string().uuid(),state:z.enum(["open","resolved"]),note:z.string().trim().min(3).max(2000)}),
   z.object({op:z.literal("inpost"),id:z.string().uuid()}),
   inpostSettings.extend({op:z.literal("inpostConfig"),token:z.string().trim().max(5000),revision:z.number().int()}),
   z.object({op:z.literal("productImage"),id:z.string().uuid(),image:z.string().min(20).max(2100000)}),
@@ -293,14 +311,14 @@ const cartInput = z.discriminatedUnion("op", [
   z.object({op:z.literal("settle"),id:z.string().uuid(),expected:z.string(),action:z.enum(["paid","shipped","refunded","cancelled","resend"]),bank:z.string().trim().max(120),total:z.number().int()}),
   z.object({ op:z.literal("file"),token:z.string().max(60).optional(), order:z.string().uuid(), item:z.string().uuid() }),
   z.object({ op: z.literal("catalog") }),
-  z.object({ op: z.literal("manage"), record:z.string().uuid().optional() }),
+  z.object({ op: z.literal("manage"), record:z.string().uuid().optional(), before:z.string().datetime({offset:true}).optional() }),
   z.object({ op: z.literal("configure"), revision: z.number().int(), methods: z.array(shipOption).max(30) }),
   z.object({ op: z.literal("mine") }),
   z.object({ op: z.literal("receipt"), token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }),
   z.object({ op: z.literal("checkout"),createAccount:z.boolean().default(false),billing:z.object({kind:z.enum(["consumer","company","receipt"]),name:z.string().trim().max(120),address:z.string().trim().max(180),nip:z.string().transform(cleanNumber)}).nullable().optional(),payment:z.enum(["bank","blik","p24","payu","free"]).default("bank"), instant:z.boolean(), request: z.string().uuid(), buyer: z.string().trim().min(2).max(100),
     email: z.string().trim().toLowerCase().email().max(254), accept: z.literal(true),
     lines: z.array(z.object({id:z.string().min(1).max(80), qty:z.number().int().min(1).max(20), price:z.number().int().nonnegative()})).min(1).max(30),
-    revision: z.number().int(), total: z.number().int().nonnegative(),
+    revision: z.number().int(), total: z.number().int().nonnegative(), code: promoCode.optional(),
     address: z.object({method:z.string(), street:z.string().trim().max(130), city:z.string().trim().max(80),
       code:z.string().max(6), point:z.string().trim().max(120), phone:z.string().trim().max(20).optional()}).nullable()
   })
@@ -320,6 +338,7 @@ async function cart(s:Db, req:Request, raw:unknown) {
     if(error) throw new HttpError(503,"Błąd odczytu zamówień.");
     return {orders:data};
   }
+  if(cmd.op==="promoCheck")return usablePromo(s,cmd.code);
   if(cmd.op==="opinions"||cmd.op==="opinionAdd"){
    const {data:episode}=await s.from("podcast_episodes").select("id,published_at").eq("id",cmd.episode).eq("status","published").is("deleted_at",null).maybeSingle();
    if(!episode||episode.published_at&&Date.parse(episode.published_at)>Date.now())throw new HttpError(404,"Odcinek niedostępny.");
@@ -406,6 +425,30 @@ async function cart(s:Db, req:Request, raw:unknown) {
    if(answer.state==="blocked")throw new HttpError(409,answer.message);
    await logEvent(s,{type:"cart_inpost_shipment",actor:u.id,objectKind:"payment",objectId:cmd.id,result:"ok"});
    return {ok:true,note:answer.state==="numbered"?"Numer przesyłki InPost: "+answer.number:answer.message};
+  }
+  if(cmd.op==="promoSave"||cmd.op==="promoDelete"){
+   if(!admin||!u)throw new HttpError(403,"Brak uprawnień.");
+   const codes=s.from("tnb_promo_codes");
+   if(cmd.op==="promoDelete"){
+    const {error}=await codes.delete().eq("code",cmd.code);
+    if(error)throw new HttpError(503,"Nie usunięto kodu. Spróbuj ponownie.");
+   }else{
+    const values={percent:cmd.percent,max_uses:cmd.limit,valid_until:cmd.until,active:cmd.active,updated_at:new Date().toISOString()};
+    const {data,error}=await (cmd.fresh?codes.insert({code:cmd.code,...values}):codes.update(values).eq("code",cmd.code)).select("code").maybeSingle();
+    if(error?.code==="23505")throw new HttpError(409,"Taki kod już istnieje. Zmień go na liście albo podaj inny.");
+    if(error||!data)throw new HttpError(409,"Nie zapisano kodu. Odśwież listę.");
+   }
+   await logEvent(s,{type:"cart_promo",actor:u.id,objectKind:"payment",objectId:cmd.code,result:"ok"});
+   return {ok:true};
+  }
+  if(cmd.op==="complaint"){
+   if(!admin||!u)throw new HttpError(403,"Brak uprawnień.");
+   const {data,error}=await s.rpc("tnb_complaint",{p_order:cmd.id,p_state:cmd.state,p_note:cmd.note});
+   if(error)throw new HttpError(503,"Nie zapisano reklamacji. Spróbuj ponownie.");
+   const refusals:Record<string,string>={stage:"Reklamację można zapisać przy opłaconym zamówieniu.",already_open:"To zamówienie ma już otwartą reklamację. Najpierw ją zakończ.",not_open:"To zamówienie nie ma otwartej reklamacji. Odśwież listę."};
+   if(data!=="ok")throw new HttpError(409,refusals[String(data)]??"Nie zapisano reklamacji. Odśwież listę.");
+   await logEvent(s,{type:"cart_complaint",actor:u.id,objectKind:"payment",objectId:cmd.id,result:"ok"});
+   return {ok:true};
   }
   if(cmd.op==="taxSetup"){
    if(!admin||!u)throw new HttpError(403,"Brak uprawnień do konfiguracji faktur.");
@@ -551,11 +594,13 @@ async function cart(s:Db, req:Request, raw:unknown) {
   if(cmd.op==="manage"){
     let query=s.from("tnb_cart_orders").select(officeFields).eq("is_test",false).order("created_at",{ascending:false});
     if(cmd.record) query=query.eq("id",cmd.record);
+    // Kolejna strona zaczyna się od ostatniego zamówienia poprzedniej, więc zamówienia z tej samej chwili nie giną; powtórzenie usuwa panel.
+    if(cmd.before) query=query.lte("created_at",cmd.before);
     const {data,error}=await query.limit(200);
     const {data:totals,error:problem}=await s.rpc("tnb_transfer_totals");
     if(error||problem)throw new HttpError(503,"Nie można wczytać rozliczeń.");
     const {data:books}=await s.from("library_items").select("id,title").eq("status","published").eq("access","premium").eq("purchasable",true);
-    return {...cfg,inpost:inpostSettings.safeParse(cfg.inpost).data??null,goods:await pictures(z.array(stockInput).parse(cfg.goods)),gateways:Object.keys(cfg.gateways),books:books??[],orders:data,totals};
+    return {...cfg,inpost:inpostSettings.safeParse(cfg.inpost).data??null,goods:await pictures(z.array(stockInput).parse(cfg.goods)),gateways:Object.keys(cfg.gateways),books:books??[],orders:data,totals,promotions:await promoList(s)};
   }
   const methods=z.array(shipOption).parse(cfg.methods).filter(m=>m.enabled);
   const products: Goods[]=[];
@@ -572,8 +617,14 @@ async function cart(s:Db, req:Request, raw:unknown) {
   const lines=cmd.lines.map(l=>{
     const p=products.find(x=>x.id===l.id);
     if(!p||p.price!==l.price||p.stock<l.qty) throw new HttpError(409,"Cena lub dostępność uległa zmianie. Odśwież koszyk.");
-    const line={...p,qty:l.qty}; delete line.image;delete line.imageUrl;delete line.description;delete line.slug;return line;
+    const line:Goods&{qty:number;list?:number}={...p,qty:l.qty}; delete line.image;delete line.imageUrl;delete line.description;delete line.slug;return line;
   });
+  // Rabat obniża cenę każdej płatnej pozycji (list = cena sprzed rabatu). Suma, faktura i płatność liczą się dalej z pozycji.
+  const promo=cmd.code?await usablePromo(s,cmd.code):null;
+  if(promo){
+    if(!lines.some(l=>l.price>0))throw new HttpError(409,"Kod nie obejmuje bezpłatnych produktów. Usuń go z koszyka.");
+    for(const l of lines)if(l.price>0){l.list=l.price;l.price=Math.max(1,Math.round(l.price*(100-promo.percent)/100));}
+  }
   if(cmd.payment==="blik"&&!cfg.blik)throw new HttpError(409,"BLIK niedostępny.");
   const online=cmd.payment==="payu"||cmd.payment==="p24"?cmd.payment:null;
   if(online&&!cfg.gateways[online])throw new HttpError(409,"Operator niedostępny.");
@@ -613,8 +664,9 @@ async function cart(s:Db, req:Request, raw:unknown) {
   const token=createFreeMaterialToken();
   const {data:o,error:err}=await s.from("tnb_cart_orders").insert({request_id:cmd.request,account_requested:!u&&cmd.createAccount,user_id:u?.id??null,
     email:cmd.email,buyer:cmd.buyer,delivery,total,lines,ip_hash:ip,token_hash:await hashFreeMaterialToken(token),
-    token_until:new Date(Date.now()+604800000).toISOString(),payment:cmd.payment,gateway_key:online?cfg.gateways[online]:null,is_test:false,stage:"pending",seller:cfg.merchant,config_version:cfg.revision,
-    billing,rules:{billing:cfg.billing_config,terms:cfg.merchant.terms,accepted:true,instant:cmd.instant,at:new Date().toISOString()}}).select(officeFields).single();
+    token_until:new Date(Date.now()+604800000).toISOString(),payment:cmd.payment,gateway_key:online?cfg.gateways[online]:null,is_test:false,stage:"pending",seller:cfg.merchant,config_version:cfg.revision,promo_code:promo?.code??null,
+    billing,rules:{...(promo?{promo}:{}),billing:cfg.billing_config,terms:cfg.merchant.terms,accepted:true,instant:cmd.instant,at:new Date().toISOString()}}).select(officeFields).single();
+  if(err&&/promo_/.test(err.message))throw new HttpError(409,"Kod został właśnie wykorzystany albo zmieniony. Usuń go z koszyka i spróbuj ponownie.");
   if(err||!o) throw new HttpError(409,"Sprawdź poprzednie potwierdzenie i dostępność produktów. Nie ponowiono zamówienia.");
   const sale=o as unknown as Sale;
   let redirect="";

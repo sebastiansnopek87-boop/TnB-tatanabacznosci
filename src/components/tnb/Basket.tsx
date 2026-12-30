@@ -9,7 +9,7 @@ import { toast } from "sonner";
 import {
   catalog, operation,
   checkout,
-  configure,
+  configure, discounted, promoCheck,
   type Delivery,
   type Goods,
   historyFor,
@@ -19,18 +19,17 @@ import {
   type Order,
   type Product,
   type Settings,
-  settings,
   settle,
 } from "@/lib/api/basket";
 
-const gold =
+export const gold =
   "inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-gold px-4 py-2 text-sm font-bold text-black disabled:opacity-50";
-const outline =
+export const outline =
   "inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-gold/50 px-3 py-2 text-sm text-gold disabled:opacity-50";
-const field =
+export const field =
   "mt-1 min-h-11 w-full min-w-0 rounded-lg border border-border bg-background px-3 text-base text-foreground";
-const box = "min-w-0 space-y-3 rounded-xl border border-border bg-card p-4";
-const money = (n: number) => (n / 100).toLocaleString("pl-PL", { style: "currency", currency: "PLN" });
+export const box = "min-w-0 space-y-3 rounded-xl border border-border bg-card p-4";
+export const money = (n: number) => (n / 100).toLocaleString("pl-PL", { style: "currency", currency: "PLN" });
 const key = "tnb-cart-live-v1";
 function read(): Line[] {
   try {
@@ -219,7 +218,18 @@ function Cart({ close }: { close: () => void }) {
   const request = useRef("");
   const physical = rows.some((x) => x.physical), methods = q.data?.methods ?? [];
   const shipping = physical ? methods.find((m) => m.id === method) : undefined;
-  const sum = rows.reduce((v, x) => v + x.price * x.qty, 0), total = sum + (shipping?.fee ?? 0);
+  const [typed, type] = useState(""), [promo, applyPromo] = useState<{ code: string; percent: number } | null>(null);
+  const [promoNote, notePromo] = useState(""), [checking, check] = useState(false);
+  const full = rows.reduce((v, x) => v + x.price * x.qty, 0);
+  // Rabat obniża ceny produktów. Dostawa zostaje bez rabatu.
+  const sum = promo ? rows.reduce((v, x) => v + discounted(x.price, promo.percent) * x.qty, 0) : full, total = sum + (shipping?.fee ?? 0);
+  async function tryPromo() {
+    if (checking || !typed.trim()) return;
+    check(true); notePromo("");
+    try { applyPromo(await promoCheck(typed.trim())); type(""); }
+    catch (e) { notePromo(e instanceof Error ? e.message : "Nie udało się sprawdzić kodu. Spróbuj ponownie."); }
+    finally { check(false); }
+  }
   const current = (l: Line) => q.data?.products.find((p) => p.id === l.id);
   const stale = rows.some((l) => {
     const p = current(l);
@@ -263,6 +273,7 @@ function Cart({ close }: { close: () => void }) {
         e.preventDefault();
         if (busy || !q.data?.active || stale || physical && !shipping) return;
         const fd = new FormData(e.currentTarget), val = (k: string) => String(fd.get(k) || "").trim();
+        if (full > 0 && !promo && typed.trim()) { notePromo("Kliknij „Zastosuj” albo usuń wpisany kod."); return; }
         lock(true);
         fail("");
         try {
@@ -276,6 +287,7 @@ function Cart({ close }: { close: () => void }) {
             accept: fd.has("accept"),
             payment: total===0?"free":val("payment"),instant: fd.has("instant"),
             revision: q.data.revision,
+            ...(full > 0 && promo ? { code: promo.code } : {}),
             total,
             address: physical
               ? { method, street: val("street"), city: val("city"), code: val("code"), point: val("point"), phone: val("phone") }
@@ -474,6 +486,21 @@ function Cart({ close }: { close: () => void }) {
             Dostawa <span>{shipping ? money(shipping.fee) : "wybierz metodę"}</span>
           </p>
         )}
+        {full > 0 && (promo
+          ? <p className="flex flex-wrap items-center justify-between gap-2 text-sm">
+            <span className="min-w-0 break-words">Kod {promo.code} · −{promo.percent}% <button type="button" className="text-gold underline" onClick={() => applyPromo(null)}>Usuń kod</button></span>
+            <b className="shrink-0">−{money(full - sum)}</b>
+          </p>
+          : <div className="space-y-1 text-sm">
+            <label htmlFor="cart-promo">Kod rabatowy</label>
+            <div className="flex gap-2">
+              <input id="cart-promo" className={field} value={typed} maxLength={24} autoComplete="off" autoCapitalize="characters" aria-describedby="cart-promo-note"
+                onChange={(e) => { type(e.target.value); notePromo(""); }}
+                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void tryPromo(); } }} />
+              <button type="button" className={outline + " mt-1 shrink-0"} disabled={checking || !typed.trim()} onClick={() => void tryPromo()}>{checking ? "Sprawdzam…" : "Zastosuj"}</button>
+            </div>
+            <p id="cart-promo-note" role={promoNote ? "alert" : undefined} className="text-red-300">{promoNote}</p>
+          </div>)}
         <div className="flex flex-wrap items-center justify-between gap-2 border-y border-gold/30 py-4">
           <span>Do zapłaty</span>
           <strong className="font-display text-3xl text-gold">{money(total)}</strong>
@@ -536,24 +563,27 @@ function Cart({ close }: { close: () => void }) {
   );
 }
 
-const labels: Record<string, string> = {
+/** Dokument, który trzeba jeszcze wystawić do opłaconego zamówienia. */
+export const needsDocument = (o: Order) =>
+  !!o.billing && ["paid","shipped"].includes(o.stage) && !o.documents.some(d=>d.internal||d.type===(o.billing?.kind==="receipt"?"Paragon":"Faktura"));
+export const labels: Record<string, string> = {
   pending: "Oczekuje na płatność",
   paid: "Opłacono",
   cancelled: "Anulowano",
   refunded: "Zwrócono",
   shipped: "Nadano",
 };
-const methodsPL:Record<string,string>={free:"Bezpłatnie",bank:"Przelew tradycyjny",blik:"Przelew BLIK na telefon",payu:"PayU",p24:"Przelewy24"};
+export const methodsPL:Record<string,string>={free:"Bezpłatnie",bank:"Przelew tradycyjny",blik:"Przelew BLIK na telefon",payu:"PayU",p24:"Przelewy24"};
 const parcelSteps=["Pakowanie","Oczekuje na nadanie","Odebrano od nadawcy","W drodze","W doręczeniu","Doręczono"];
-function useOfficeAction(){
+export function useOfficeAction(){
  const qc=useQueryClient();
  const [problem,report]=useState("");
  const [waiting,set]=useState(false);
- const save=async(op:string,args:Record<string,unknown>)=>{
- if(waiting)return;set(true);report("");
+ const save=async(op:string,args:Record<string,unknown>):Promise<boolean>=>{
+ if(waiting)return false;set(true);report("");
  try{const r=await operation(op,args);if(r.mailed===false)toast.error("Zapisano zmianę. Sprawdź pocztę.");else if(r.note)toast.message(r.note);else toast.success("Zapisano.");
- await Promise.all(["cart-settings","cart-catalog","basket-history"].map(k=>qc.invalidateQueries({queryKey:[k]})));}
- catch(e){report(e instanceof Error?e.message:"Błąd zapisu");}finally{set(false)}
+ await Promise.all(["cart-settings","cart-catalog","basket-history"].map(k=>qc.invalidateQueries({queryKey:[k]})));return true;}
+ catch(e){report(e instanceof Error?e.message:"Błąd zapisu");return false;}finally{set(false)}
  };
  return {waiting,save,problem};
 }
@@ -610,7 +640,7 @@ function Parcel({o,inpost}:{o:Order;inpost:boolean}){
  <button className={outline} disabled={waiting}>Zapisz numer</button></form></details>
  </div>;
 }
-function Operator({g,data}:{g:string;data:Settings}){
+export function Operator({g,data}:{g:string;data:Settings}){
  const {waiting,save,problem}=useOfficeAction();
  const enabled=data.gateways.includes(g),payu=g==="payu";
  return <section className={box}>
@@ -622,7 +652,7 @@ function Operator({g,data}:{g:string;data:Settings}){
  <button className={outline} disabled={waiting}>Sprawdź dostęp i połącz</button></form>}
  </section>;
 }
-function InPostPanel({data}:{data:Settings}){
+export function InPostPanel({data}:{data:Settings}){
  const {waiting,save,problem}=useOfficeAction();
  const saved=data.inpost;
  return <section className={box}>
@@ -637,11 +667,12 @@ function InPostPanel({data}:{data:Settings}){
  <button className={outline} disabled={waiting}>Sprawdź połączenie i zapisz</button></form>
  </section>;
 }
-function exportOrders(orders:Order[]){
- const rows=[["Numer","Data zamówienia","Metoda","Status","Data wpłaty","Działalność","Miejsce","Pozycja","Ilość","Brutto PLN","Dokumenty"]];
+export function exportOrders(orders:Order[]){
+ const rows=[["Numer","Data zamówienia","Metoda","Status","Data wpłaty","Działalność","Miejsce","Pozycja","Ilość","Brutto PLN","Rabat PLN","Kod rabatowy","Dokumenty"]];
  for(const o of orders){
- const add=(name:string,amount:number,qty:number,activity:string,place:string)=>rows.push(["TNB-"+o.receipt_no,o.created_at,methodsPL[o.payment]||"",o.total===0&&o.stage==="paid"?"Przyjęte bezpłatnie":labels[o.stage]||"",o.paid_on||"",activity,place,name,String(qty),(amount/100).toFixed(2).replace(".",","),o.documents.map(d=>d.type+" "+d.number).join(", ")]);
- for(const x of o.lines)add(x.name,x.price*x.qty,x.qty,x.price===0?"Nieodpłatna":x.activity==="paid"?"Odpłatna":"Gospodarcza",x.sector==="shop"?"Sklep":"Biblioteka");
+ const pln=(n:number)=>(n/100).toFixed(2).replace(".",",");
+ const add=(name:string,amount:number,qty:number,activity:string,place:string,saved=0)=>rows.push(["TNB-"+o.receipt_no,o.created_at,methodsPL[o.payment]||"",o.total===0&&o.stage==="paid"?"Przyjęte bezpłatnie":labels[o.stage]||"",o.paid_on||"",activity,place,name,String(qty),pln(amount),pln(saved),o.promo_code||"",o.documents.map(d=>d.type+" "+d.number).join(", ")]);
+ for(const x of o.lines)add(x.name,x.price*x.qty,x.qty,x.price===0?"Nieodpłatna":x.activity==="paid"?"Odpłatna":"Gospodarcza",x.sector==="shop"?"Sklep":"Biblioteka",x.list?(x.list-x.price)*x.qty:0);
  if(o.delivery)add(o.delivery.method,o.delivery.fee,1,"Dostawa","");}
  const csv=rows.map(row=>row.map(x=>'"'+x.replace(/^[\s=+@-]/,"'$&").replaceAll('"','""')+'"').join(";")).join("\r\n");
  const url=URL.createObjectURL(new Blob(["\uFEFF"+csv],{type:"text/csv;charset=utf-8"}));
@@ -704,14 +735,14 @@ async function download(o: Order, l: Line, token: string) {
     toast.error("Nie można pobrać pliku. Sprawdź aktualność linku.");
   }
 }
-function Orders({ orders, token = "", office = false, inpost = false }: { orders: Order[]; token?: string; office?: boolean; inpost?: boolean }) {
+export function Orders({ orders, token = "", office = false, inpost = false, footer }: { orders: Order[]; token?: string; office?: boolean; inpost?: boolean; footer?: (o: Order) => import("react").ReactNode }) {
   return (
     <div className="space-y-3">
       {orders.map((o) => (
         <article key={o.id} className={box + " break-words text-sm"}>
           <b className="text-gold">TNB-{o.receipt_no} · {money(o.total)}</b>
           <p>{new Date(o.created_at).toLocaleString("pl-PL")} · {o.total===0&&o.stage==="paid"?"Przyjęte do realizacji":labels[o.stage]}</p>
-          <p>{methodsPL[o.payment]}</p>
+          <p>{methodsPL[o.payment]}{o.promo_code&&" · kod rabatowy "+o.promo_code}</p>
           {o.stage==="pending"&&["payu","p24"].includes(o.payment)&&!o.payment_url&&<p role="alert">Brak linku do płatności. {office?"Sprawdź transakcję u operatora przed anulowaniem.":"Skontaktuj się ze sprzedawcą i podaj numer zamówienia."}</p>}
           {o.billing&&<div className="rounded-lg border border-gold/30 p-3">
            <b>{o.billing.kind==="company"?"Projekt faktury firmowej":o.billing.kind==="consumer"?"Faktura imienna":"Potwierdzenie zakupu"}</b>
@@ -739,7 +770,7 @@ function Orders({ orders, token = "", office = false, inpost = false }: { orders
           {office && o.bank_ref && <p>Operacja bankowa · {o.bank_ref}</p>}
           {o.lines.map((l) => (
             <div key={l.id} className="flex flex-wrap items-center justify-between gap-2">
-              <span>{l.qty} × {l.name}</span>
+              <span>{l.qty} × {l.name}{office&&<> · {money(l.price*l.qty)}{!!l.list&&" (przed rabatem "+money(l.list*l.qty)+")"}</>}</span>
               {!office && !l.physical && ["paid", "shipped"].includes(o.stage) && (
                 <button
                   className={outline}
@@ -769,6 +800,7 @@ function Orders({ orders, token = "", office = false, inpost = false }: { orders
               </p>
             </>
           )}
+          {footer?.(o)}
         </article>
       ))}
     </div>
@@ -803,7 +835,7 @@ export function BasketHistory({ token = "",downloads=false }: { token?: string;d
     </div>
   );
 }
-function Editor({ initial, revision }: { initial: Delivery[]; revision: number }) {
+export function Editor({ initial, revision }: { initial: Delivery[]; revision: number }) {
   const [rows, set] = useState(initial), [busy, lock] = useState(false);
   const cache = useQueryClient();
   function patch(id: string, changes: Partial<Delivery>) {
@@ -1039,7 +1071,7 @@ function sellerIssues(m:{name:string;address:string;email:string;nip:string;acco
  for(const [k,v] of Object.entries(m))if(/(?:\btest\b|fikcyjn|example\.)/i.test(v))errors[k]="Zastąp dane przykładowe rzeczywistymi.";
  return errors;
 }
-function SalesSetup({data}:{data:Settings}){
+export function SalesSetup({data}:{data:Settings}){
  const qc=useQueryClient();
  const fields={name:"Imię i nazwisko lub pełna nazwa firmy",address:"Adres sprzedawcy",email:"E-mail do kontaktu",nip:"NIP (jeśli dotyczy)",account:"Rachunek do przelewów w PLN · 26 cyfr",terms:"Wersja lub data regulaminu sprzedaży",blik:"Przelew BLIK na telefon · 9 cyfr"};
  const limits={name:120,address:180,email:254,nip:24,account:60,terms:60,blik:22};
@@ -1083,7 +1115,7 @@ function SalesSetup({data}:{data:Settings}){
  {data.sales_open&&<button type="button" className={outline} disabled={busy} onClick={()=>void save(false)}>Zapisz i wstrzymaj sprzedaż</button>}
  </div></form>
 }
-function Ledger(){
+export function Ledger(){
  const [month,select]=useState(new Date().toLocaleDateString("sv-SE",{timeZone:"Europe/Warsaw"}).slice(0,7));
  const [status,report]=useState("");
  const [busy,lock]=useState(false);
@@ -1103,7 +1135,7 @@ function Ledger(){
  }catch(e){report(e instanceof Error?e.message:"Błąd pobrania ewidencji.")}finally{lock(false)}
  }}>Pobierz ewidencję CSV</button><p role="status">{status}</p></div>
 }
-function Taxes({data}:{data:Settings}){
+export function Taxes({data}:{data:Settings}){
  const {save,waiting,problem}=useOfficeAction();
  const cfg=data.billing_config;
  const products=[...data.goods,...(data.books||[]).map(b=>({id:b.id,name:b.title})),{id:"shipping",name:"Dostawa płatna"}];
@@ -1122,94 +1154,3 @@ function Taxes({data}:{data:Settings}){
  {problem&&<p role="alert" className="text-red-300">{problem}</p>}
  <button className={gold} disabled={waiting}>Zapisz ustawienia dokumentów</button></form></details>
 }
-export function DeliveryAdmin({products}:{products?:(data:Settings)=>import("react").ReactNode}={}) {
-  const { user } = useAuth();
-  const [record, focus] = useState(() => location.hash.match(/^#sprzedaz-([0-9a-f-]{36})$/)?.[1]);
-  const q = useQuery({
-    queryKey: ["cart-settings", user?.id, record],
-    queryFn: () => settings(record),
-    retry: false,
-    gcTime: 0,
-  });
-  const data = q.data;
-  useEffect(() => {
-    if (data && location.hash) {
-      document.getElementById(record ? "sprzedaz-" + record : location.hash.slice(1))?.scrollIntoView();
-    }
-  }, [record, data]);
-  return (
-    <section id="sprzedaz" className="scroll-mt-28 space-y-5">
-      <h2 className="font-display text-2xl">Sprzedaż i rozliczenia</h2>
-      {q.error && <p role="alert">{q.error.message} <button className={outline} onClick={() => void q.refetch()}>Ponów odczyt</button></p>}
-      {q.isLoading && <p>Wczytuję…</p>}
-      {data && (
-        <>
-          <p className="text-gold">
-            {data.sales_open
-              ? "Sprzedaż aktywna"
-              : "Sprzedaż zamknięta · bezpłatne materiały pozostają dostępne"}
-          </p>
-          <nav aria-label="Obsługa sprzedaży" className="flex flex-wrap gap-2">
-           <a className={outline} href="#ostatnie-zamowienia" onClick={()=>document.getElementById("ostatnie-zamowienia")?.setAttribute("open","")}>Zamówienia i wysyłka</a>
-           <a className={outline} href="#magazyn">Produkty i magazyn</a> <a className={outline} href="#sprzedawca">Sprzedawca</a>
-           <a className={outline} href="#dokumenty">Dokumenty i VAT</a><a className={outline} href="#operatorzy">Operatorzy</a><a className={outline} href="#dostawy">Dostawy</a>
-          </nav>
-          <div id="magazyn" className="scroll-mt-24">{products?.(data)}</div>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            {Object.entries({
-              pending: "Do zapłaty",
-              paid: "Wpływy",
-              returns: "Zwroty",
-              balance: "Wpływy po zwrotach",
-            }).map(([k, label]) => (
-              <div key={k} className={box}>
-                {label}
-                <b className="block">{money(data.totals[k as keyof Settings["totals"]])}</b>
-              </div>
-            ))}
-          </div>
-          <Ledger/>
-          <Taxes key={data.revision} data={data}/>
-          <button className={outline} onClick={()=>exportOrders(data.orders)}>Eksport CSV · widoczne zamówienia ({data.orders.length}, maks. 200)</button>
-          <details
-            open={!!record||location.hash==="#ostatnie-zamowienia"}
-            className={box + " scroll-mt-28"}
-            id={record ? "sprzedaz-" + record : "ostatnie-zamowienia"}
-          >
-            <summary className="cursor-pointer font-semibold text-gold">
-              {record ? "Szczegóły zamówienia" : "Ostatnie zamówienia (" + data.orders.length + ")"}
-            </summary>
-            <button className={outline} onClick={() => void q.refetch()}>Odśwież</button>
-            {record && (
-              <button
-                className={outline}
-                onClick={() => {
-                  window.history.replaceState(window.history.state, "", "#sprzedaz");
-                  focus(undefined);
-                }}
-              >
-                Wszystkie ostatnie
-              </button>
-            )}
-            {!data.orders.length && <p>Brak zamówień.</p>}
-            <Orders orders={data.orders} office inpost={!!data.inpost} />
-          </details>
-          <div className="scroll-mt-28" id="operatorzy"><h3 className="font-display text-2xl">Płatności online</h3><p className="mb-3 text-sm">Wpisz dane produkcyjne. Klucze są przechowywane w sejfie na serwerze. BLIK na telefon ustawisz przy rachunku sprzedawcy.</p>
-          <div className="grid gap-4 md:grid-cols-2">{["payu","p24"].map(g=><Operator key={g} g={g} data={data}/>)}</div></div>
-
-          <InPostPanel data={data} />
-          <SalesSetup key={JSON.stringify([data.merchant,data.blik,data.sales_open])} data={data} />
-          <div className={box} id="dostawy">
-            <h3 className="font-display text-xl">Dostawa w Polsce</h3>
-            <p>
-              Opłata za całe zamówienie. Wpisz 0 dla darmowej dostawy. Wyłączenie wszystkich metod blokuje
-              zamawianie produktów fizycznych.
-            </p>
-            <Editor key={data.revision} revision={data.revision} initial={data.methods} />
-          </div>
-        </>
-      )}
-    </section>
-  );
-}
-

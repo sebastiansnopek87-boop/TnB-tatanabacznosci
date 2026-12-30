@@ -10,7 +10,12 @@ export type Product = {access?:string;description?:string;imageUrl?:string;slug?
   physical: boolean;
   sample: boolean;
 };
-export type Line = Product & { qty: number };
+/** list = cena sprzed rabatu, zapisana przy pozycji zamówienia z kodem. */
+export type Line = Product & { qty: number; list?: number };
+export type Promo = { code: string; percent: number; max_uses: number | null; valid_until: string | null; active: boolean; used: number };
+export type Complaint = { at: string; note: string; resolved_at?: string; answer?: string };
+/** Cena po rabacie. Ten sam wzór liczy serwer przy zapisie zamówienia. */
+export const discounted = (price: number, percent: number) => price > 0 ? Math.max(1, Math.round(price * (100 - percent) / 100)) : price;
 export type Delivery = { pickup?:boolean; id: string; name: string; enabled: boolean; point: boolean; fee: number };
 export type Merchant = {
   name: string;
@@ -39,6 +44,8 @@ export type Order = {billing?:{kind:"consumer"|"company"|"receipt";name:string;a
   created_at: string;
   total: number;
   mail_status: string;
+  promo_code?: string | null;
+  complaints?: Complaint[];
   buyer?: string;
   email?: string;
   delivery?: { pickup?:boolean; method: string; fee: number; street: string; city: string; code: string; point: string; phone?: string } | null;
@@ -46,6 +53,9 @@ export type Order = {billing?:{kind:"consumer"|"company"|"receipt";name:string;a
 };
 export type History = { orders: Order[]; full?: boolean };
 export type Settings = History & {billing_config?:{rates?:Record<string,string>;enabled?:boolean;basis?:string};blik:string;gateways:string[];inpost?:{organization:string;size:"A"|"B"|"C";weight:number}|null;placement:Record<string,LocationInfo>;books:{id:string;title:string}[];
+  promotions: Promo[];
+  /** Prawda, gdy zamówień jest więcej, niż panel wczytuje. */
+  partial?: boolean;
   merchant: Merchant | null;
   goods: Goods[];
   sales_open: boolean;
@@ -83,7 +93,22 @@ async function basket<T>(op: string, args: Record<string, unknown> = {}) {
   return data;
 }
 export const catalog = () => basket<Catalog>("catalog");
-export const settings = (record?: string) => basket<Settings>("manage", record ? { record } : {});
+const PAGE = 200, PAGES = 50;
+/** Ustawienia sklepu i wszystkie zamówienia: serwer oddaje je po 200, więc kolejne strony są dołączane tutaj. */
+export async function settings(record?: string): Promise<Settings> {
+  const first = await basket<Settings>("manage", record ? { record } : {});
+  const all = new Map(first.orders.map((o) => [o.id, o]));
+  let page = first.orders, pages = 1;
+  while (!record && page.length >= PAGE && pages < PAGES) {
+    const known = all.size;
+    page = (await basket<Settings>("manage", { before: page[page.length - 1]?.created_at })).orders;
+    for (const o of page) if (!all.has(o.id)) all.set(o.id, o);
+    pages++;
+    if (all.size === known) break;
+  }
+  return { ...first, orders: [...all.values()], partial: pages >= PAGES && page.length >= PAGE };
+}
+export const promoCheck = (code: string) => basket<{ code: string; percent: number }>("promoCheck", { code });
 export const merchant = (data: Record<string, unknown>) => basket<{ revision: number }>("merchant", data);
 export const operation=(op:string,data:Record<string,unknown>)=>basket<{mailed?:boolean;note?:string;entries?:{date:string;ref:string;type:string;amount:number;payment:string;documents:string|null}[]}>(op,data);
 export const settle = (data: Record<string, unknown>) => basket<{ mailed: boolean }>("settle", data);

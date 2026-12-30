@@ -28,6 +28,7 @@ export default defineConfig({
       "src/lib/access.test.tsx",
       "src/lib/auth-lifecycle.test.ts",
       "src/lib/sign-in.test.tsx",
+      "src/lib/sales-admin.test.ts",
       "src/lib/users-api.test.ts",
       "src/lib/notifications-api-contract.test.ts",
       "src/lib/newsletter-api-contract.test.ts",
