@@ -62,10 +62,10 @@ export function IntroEditor({canEdit}:{canEdit:boolean}) {
   const blocked = c.kind==="video" && !file && !c.clip;
   return <section className="space-y-4 border border-border p-4 md:p-6">
     <h2 className="font-display text-xl">Animacja wejścia</h2>
-    <p className="text-sm text-muted-foreground">Pełne wczytanie oznacza otwarcie lub odświeżenie strony. Przejścia w menu nie powtarzają powitania. Przy ograniczeniu ruchu pojawi się krótkie, nieruchome powitanie.</p>
+    <p className="text-sm text-muted-foreground">W tej przeglądarce powitanie pojawi się raz przy pierwszej wizycie i osobno raz po pierwszym logowaniu na każde konto, zależnie od wybranego trybu. Odświeżenie strony go nie powtarza. Wyczyszczenie danych witryny resetuje powitanie. Przy ograniczeniu ruchu pojawi się krótkie, nieruchome powitanie.</p>
     <fieldset disabled={!canEdit || busy || !data} className="grid min-w-0 gap-4 sm:grid-cols-2 [&_label]:grid [&_label]:gap-2 [&_select]:w-full [&_select]:bg-background [&_select]:border [&_select]:p-2 [&_input]:w-full [&_input]:accent-primary">
       <label>Kiedy odtwarzać<select value={c.mode} onChange={e=>patch({mode:e.target.value as EntryIntro["mode"]})}>
-        <option value="login">Po zalogowaniu</option><option value="load">Po wczytaniu strony</option><option value="both">W obu przypadkach</option><option value="off">Wyłączona</option>
+        <option value="login">Po pierwszym logowaniu</option><option value="load">Przy pierwszej wizycie</option><option value="both">W obu przypadkach</option><option value="off">Wyłączona</option>
       </select></label>
       <label>Rodzaj animacji<select value={c.kind} onChange={e=>patch({kind:e.target.value as EntryIntro["kind"]})}>
         <option value="logo">Logo TnB ze światłem</option><option value="video">Własny film MP4</option>
