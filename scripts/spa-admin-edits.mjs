@@ -250,6 +250,10 @@ try {
   await page.getByText("Animacja wejścia zapisana.").waitFor();
   assert.equal(settings.entry_intro.mode,"load");
   await page.reload();
+  await mode.waitFor();
+  assert.equal(await mode.inputValue(),"load");
+  assert.equal(await scene.count(),0,"Saving settings must not replay the greeting");
+  await intro.getByText("Podgląd animacji").click();
   await page.locator("dialog.tnb-intro button").click();
   await mode.selectOption("login");
   await intro.getByText("Zapisz animację").click();
