@@ -140,13 +140,19 @@ try {
     return mark && mark.getBoundingClientRect().width>125 && Number(getComputedStyle(mark).opacity)>0.5;
   },null,{polling:50});
   assert.equal(await scene.evaluate(el=>el.getBoundingClientRect().height>=innerHeight-2),true);
+  if (profile) await page.waitForFunction(()=>document.querySelector("dialog.tnb-intro img")?.naturalWidth>0);
   await skipIntro();
-  if (profile) {
-    await page.goto(base+"/");
-    await scene.waitFor();
-    await page.waitForFunction(()=>document.querySelector("dialog.tnb-intro img")?.naturalWidth>0);
-    await skipIntro();
-  }
+  assert.equal(await page.evaluate(()=>localStorage.getItem("tnb:intro:visit")), "1");
+  await page.reload();
+  await page.locator("#email").waitFor();
+  await page.waitForTimeout(500);
+  assert.equal(await scene.count(),0,"No greeting on reload");
+  await page.goto(base+"/");
+  await page.locator("main").first().waitFor();
+  await page.waitForTimeout(500);
+  assert.equal(await scene.count(),0,"No greeting on a repeat visit");
+  // Simulate a fresh browser for the independent reduced-motion case.
+  await page.evaluate(()=>localStorage.removeItem("tnb:intro:visit"));
   await page.emulateMedia({reducedMotion:"reduce"});
   await page.goto(base+"/");
   await scene.waitFor();
@@ -244,6 +250,10 @@ try {
   await page.getByText("Animacja wejścia zapisana.").waitFor();
   assert.equal(settings.entry_intro.mode,"load");
   await page.reload();
+  await mode.waitFor();
+  assert.equal(await mode.inputValue(),"load");
+  assert.equal(await scene.count(),0,"Saving settings must not replay the greeting");
+  await intro.getByText("Podgląd animacji").click();
   await page.locator("dialog.tnb-intro button").click();
   await mode.selectOption("login");
   await intro.getByText("Zapisz animację").click();

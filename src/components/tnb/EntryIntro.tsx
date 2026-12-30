@@ -12,6 +12,21 @@ export const defaults: EntryIntro = {
   seconds:2.5, size:100, light:80, fit:"contain", clip:null,
 };
 
+// Store only a local display flag. A restored session is not an interactive login.
+function claimGreeting(account?: string) {
+  const key = account ? "tnb:intro:login:" + account : "tnb:intro:visit";
+  const nav = performance.getEntriesByType?.("navigation")[0] as PerformanceNavigationTiming | undefined;
+  const fresh = !!account || (nav ? nav.type === "navigate" : !performance.navigation?.type);
+  for (const storage of ["localStorage", "sessionStorage"] as const) {
+    try {
+      if (window[storage].getItem(key)) return false;
+      window[storage].setItem(key, "1");
+      return fresh;
+    } catch { /* Try tab storage when persistent storage is blocked. */ }
+  }
+  return false;
+}
+
 export function EntryController({path}:{path:string}) {
   const {status,user} = useAuth();
   const {data} = usePlatformSettings();
@@ -20,7 +35,10 @@ export function EntryController({path}:{path:string}) {
   const first = useRef(true);
   const [visible,setVisible] = useState(!document.hidden);
   useEffect(()=>{
-    const sync = () => setVisible(!document.hidden);
+    const sync = () => {
+      setVisible(!document.hidden);
+      if (document.hidden) setActive(null);
+    };
     document.addEventListener("visibilitychange",sync);
     sync();
     return ()=>document.removeEventListener("visibilitychange",sync);
@@ -46,7 +64,9 @@ export function EntryController({path}:{path:string}) {
     const config = {...defaults,...data.entry_intro};
     first.current = false;
     setLogin(false);
-    if (config.mode==="both" || config.mode===(login?"login":"load")) setActive(config);
+    if (config.mode==="both" || config.mode===(login?"login":"load")) {
+      if (claimGreeting(login ? user?.id : undefined)) setActive(config);
+    }
   },[path,status,user,data,login,visible]);
   return active && visible ? <IntroPlayer automatic config={active} close={()=>setActive(null)} /> : null;
 }
