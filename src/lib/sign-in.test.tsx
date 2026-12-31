@@ -246,7 +246,7 @@ describe("source contracts", () => {
   it("the page reports password errors through the shared text and keeps the admin-only role check", () => {
     expect(auth).toContain("passwordLoginText(error)");
     expect(auth).not.toMatch(/function loginError|function linkError/);
-    expect(auth.match(/rpc\("has_role"/g)).toHaveLength(2);
+    expect(auth.match(/rpc\("has_role"/g)).toHaveLength(1);
     expect(auth).toContain("{!adminOnly && social}");
     expect(auth).not.toContain("|| settingsError");
     expect(auth).toContain("isAdminOnlyEntry({ explicitAdmin: search.admin === true, maintenanceEnabled: publicSettings?.maintenance_enabled })");

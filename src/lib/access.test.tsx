@@ -65,12 +65,12 @@ describe("role matrix for routes", () => {
 });
 
 describe("admin panel gate (fail closed)", () => {
-  const ok = { userId: A, isAdmin: true, email: "a@example.com" };
+  const ok = { userId: A, isAdmin: true, email: "a@example.com", mfaState: "off" as const };
   it.each([
     ["session still loading, role answer cached", { auth: "loading", userId: null, status: ok, error: null }, "checking"],
     ["signed in, no answer yet", { auth: "signed-in", userId: A, status: undefined, error: null }, "checking"],
     ["signed in, confirmed admin", { auth: "signed-in", userId: A, status: ok, error: null }, "allowed"],
-    ["signed in, not an admin", { auth: "signed-in", userId: A, status: { ...ok, isAdmin: false }, error: null }, "denied"],
+    ["signed in, not an admin", { auth: "signed-in", userId: A, status: { ...ok, isAdmin: false, mfaState: null }, error: null }, "denied"],
     ["answer belongs to another account", { auth: "signed-in", userId: B, status: ok, error: null }, "checking"],
     ["role check failed", { auth: "signed-in", userId: A, status: undefined, error: new Error("Nie udało się sprawdzić uprawnień administratora.") }, "error"],
     ["session expired during the check", { auth: "signed-in", userId: A, status: ok, error: new Error("Sesja wygasła. Zaloguj się ponownie.") }, "signed-out"],
@@ -111,18 +111,18 @@ describe("getAdminStatus (MOCK backend)", () => {
   const user = { id: A, email: "a@example.com" };
   it("grants only on an explicit true and names the account it checked", async () => {
     getUser.mockResolvedValue({ data: { user }, error: null });
-    rpc.mockResolvedValue({ data: true, error: null });
-    expect(await getAdminStatus()).toEqual({ userId: A, isAdmin: true, email: "a@example.com" });
+    rpc.mockImplementation((fn: string) => fn === "admin_mfa_state" ? Promise.resolve({ data: "off", error: null }) : Promise.resolve({ data: true, error: null }));
+    expect(await getAdminStatus()).toEqual({ userId: A, isAdmin: true, email: "a@example.com", mfaState: "off" });
     expect(rpc).toHaveBeenCalledWith("has_role", { _user_id: A, _role: "admin" });
   });
   it.each([["true"], [1], [{ ok: true }], [null], [undefined], [false]])("does not grant on %j", async (answer) => {
     getUser.mockResolvedValue({ data: { user }, error: null });
-    rpc.mockResolvedValue({ data: answer, error: null });
+    rpc.mockImplementation((fn: string) => fn === "admin_mfa_state" ? Promise.resolve({ data: "off", error: null }) : Promise.resolve({ data: answer, error: null }));
     expect((await getAdminStatus()).isAdmin).toBe(false);
   });
   it("throws instead of answering when the role check fails", async () => {
     getUser.mockResolvedValue({ data: { user }, error: null });
-    rpc.mockResolvedValue({ data: true, error: { message: "permission denied" } });
+    rpc.mockImplementation((fn: string) => fn === "admin_mfa_state" ? Promise.resolve({ data: "off", error: null }) : Promise.resolve({ data: true, error: { message: "permission denied" } }));
     await expect(getAdminStatus()).rejects.toThrow("Nie udało się sprawdzić uprawnień administratora.");
   });
   it.each([
@@ -193,7 +193,7 @@ describe("admin layout rendering (MOCK session and role answer)", () => {
     return renderToString(<QueryClientProvider client={queryClient}><RouterProvider router={router} /></QueryClientProvider>);
   }
   const PANEL = 'aria-label="Menu panelu"';
-  const admin = { userId: A, isAdmin: true, email: "a@example.com" };
+  const admin = { userId: A, isAdmin: true, email: "a@example.com", mfaState: "off" as const };
 
   it("shows the panel to a confirmed admin", async () => {
     authState.current = { status: "signed-in", user: { id: A } };
@@ -214,7 +214,7 @@ describe("admin layout rendering (MOCK session and role answer)", () => {
   });
   it("shows the 403 view without the panel to a signed-in account that is not an admin", async () => {
     authState.current = { status: "signed-in", user: { id: A } };
-    const html = await render((qc) => qc.setQueryData(["admin-status", A], { ...admin, isAdmin: false }));
+    const html = await render((qc) => qc.setQueryData(["admin-status", A], { ...admin, isAdmin: false, mfaState: null }));
     expect(html).toContain("Brak dostępu");
     expect(html).toContain('href="/moje-tnb"');
     expect(html).not.toContain(PANEL);

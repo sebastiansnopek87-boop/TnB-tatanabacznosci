@@ -68,6 +68,12 @@ export const EVENT_LABELS: Record<string, string> = {
   rule_disabled: "Wyłączono regułę powiadomień",
   email_test: "Wysłano wiadomość testową",
   email_retry: "Ponowiono wysyłkę wiadomości",
+  mfa_enroll: "Zarejestrowano czynnik MFA",
+  mfa_verify: "Zweryfikowano MFA (AAL2)",
+  mfa_challenge_failed: "Nieudana weryfikacja MFA",
+  mfa_required: "Odmowa: wymagane MFA",
+  mfa_unavailable: "Nie można sprawdzić stanu MFA",
+  security_policy_update: "Zmieniono ustawienia bezpieczeństwa",
 };
 for (const [prefix, [, noun]] of Object.entries(OBJECT)) {
   for (const [st, verb] of Object.entries(STATUS)) EVENT_LABELS[`${prefix}_${st}`] = `${verb} ${noun}`;

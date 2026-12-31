@@ -38,7 +38,35 @@ type SecurityEvent = {
   actor_email: string | null;
 };
 
-type SecurityStatus = { checks: SecurityCheck[]; events: SecurityEvent[] };
+export type AdminMfaState = "off" | "verified" | "required" | "unavailable";
+export type SecurityHealthSource = "database_backup" | "storage_backup" | "restore_drill" | "security_monitor";
+export type SecurityHealth = {
+  source: SecurityHealthSource;
+  state: "ok" | "warn" | "unverified";
+  checked_at: string | null;
+  last_success_at: string | null;
+};
+export type RoleCounts = Record<string, number | null>;
+
+export type SecurityAlert = {
+  id: number;
+  source: string;
+  message: string;
+  created_at: string;
+  delivered_at: string | null;
+  delivery_attempts: number;
+};
+
+export type SecurityStatus = {
+  checks: SecurityCheck[];
+  roleCounts: RoleCounts;
+  adminMfaState: AdminMfaState;
+  health: SecurityHealth[];
+  alerts: SecurityAlert[];
+  alertCount: number | null;
+  alertPage: number;
+  events: SecurityEvent[];
+};
 type EdgeErrorBody = { message?: unknown; error?: unknown };
 
 const PUBLIC_PLATFORM_COLUMNS =
@@ -127,6 +155,14 @@ export function setPodcastLayout({ data }: { data: { layout: PodcastLayout } }):
   return invokePlatform({ action: "setPodcastLayout", layout: data.layout });
 }
 
-export function getSecurityStatus(): Promise<SecurityStatus> {
-  return invokePlatform<SecurityStatus>({ action: "getSecurityStatus" });
+export function getSecurityStatus(alertPage?: number): Promise<SecurityStatus> {
+  return invokePlatform<SecurityStatus>({ action: "getSecurityStatus", ...(alertPage !== undefined ? { alertPage } : {}) });
+}
+
+export function runStorageBackup(): Promise<{ ok: true; copied: number; failed: number; warning?: string }> {
+  return invokePlatform<{ ok: true; copied: number; failed: number; warning?: string }>({ action: "runStorageBackup" });
+}
+
+export function deliverAlerts(): Promise<{ ok: true; delivered: number; remaining: number }> {
+  return invokePlatform<{ ok: true; delivered: number; remaining: number }>({ action: "deliverAlerts" });
 }

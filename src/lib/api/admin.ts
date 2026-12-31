@@ -2,6 +2,7 @@ import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
 import type { HistoryEvent, ReadState } from "@/lib/control-center";
 import { roleGranted, type AdminStatus } from "@/lib/access";
+import { readAdminMfaState } from "@/lib/api/security";
 import { readSubscribers, type SubscriberRow, type SubscriberSource } from "@/lib/subscribers";
 
 type MessageFilter = { status?: "all" | "new" | "read" | "archived" | "inbox"; q?: string; sort?: "desc" | "asc" };
@@ -99,7 +100,9 @@ export async function getAdminStatus(): Promise<AdminStatus> {
     _role: "admin",
   });
   if (roleError) throw new Error("Nie udało się sprawdzić uprawnień administratora.");
-  return { userId: user.id, isAdmin: roleGranted(isAdmin), email: user.email ?? null };
+  const roleOk = roleGranted(isAdmin);
+  const mfaState = roleOk ? await readAdminMfaState() : null;
+  return { userId: user.id, isAdmin: roleOk, email: user.email ?? null, mfaState };
 }
 
 export function getDashboard(): Promise<Dashboard> {

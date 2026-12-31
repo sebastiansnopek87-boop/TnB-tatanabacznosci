@@ -2,9 +2,10 @@
 // They only decide what the browser shows; every admin action is checked again
 // by its Edge Function and by RLS. Anything unconfirmed is treated as "no access".
 
+export type AdminMfaState = "off" | "verified" | "required" | "unavailable";
 export type AuthStatus = "loading" | "signed-in" | "signed-out";
-export type AdminStatus = { userId: string; isAdmin: boolean; email: string | null };
-export type AdminGate = "checking" | "signed-out" | "allowed" | "denied" | "error";
+export type AdminStatus = { userId: string; isAdmin: boolean; email: string | null; mfaState: AdminMfaState | null };
+export type AdminGate = "checking" | "signed-out" | "allowed" | "denied" | "mfa-required" | "error";
 
 const SESSION_ERROR = /^Sesja wygasła/;
 export function isExpiredSession(error: unknown): boolean {
@@ -12,11 +13,17 @@ export function isExpiredSession(error: unknown): boolean {
   return SESSION_ERROR.test(text) || /unauthori[sz]ed|\b401\b|jwt/i.test(text);
 }
 
+const MFA_STATES = ["off", "verified", "required", "unavailable"];
 export function isAdminStatus(value: unknown): value is AdminStatus {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
   const v = value as Record<string, unknown>;
+  const isAdmin = v["isAdmin"] === true;
+  // null mfaState is valid only for non-admins; an admin must carry a concrete state.
+  const mfaOk = isAdmin
+    ? typeof v["mfaState"] === "string" && MFA_STATES.includes(v["mfaState"])
+    : v["mfaState"] === null || (typeof v["mfaState"] === "string" && MFA_STATES.includes(v["mfaState"]));
   return typeof v["userId"] === "string" && v["userId"].length > 0 && typeof v["isAdmin"] === "boolean"
-    && (v["email"] === null || typeof v["email"] === "string");
+    && (v["email"] === null || typeof v["email"] === "string") && mfaOk;
 }
 
 // The role answer counts only when it is exactly `true`; "true", 1 or an object never open the panel.
@@ -39,9 +46,12 @@ export function adminGate(input: { auth: AuthStatus; userId: string | null; stat
   if (!isAdminStatus(status)) return "error";
   // An answer cached for another account (previous sign-in in this tab) is never used.
   if (status.userId !== userId) return error ? "error" : "checking";
-  // A failed background re-check keeps the confirmed answer for this account;
-  // the backend still refuses every action if the role was withdrawn.
-  return status.isAdmin === true ? "allowed" : "denied";
+  if (!status.isAdmin) return "denied";
+  // MFA: the backend re-checks on every action; this gate only decides what the browser shows.
+  const mfa = status.mfaState;
+  if (mfa === "required") return "mfa-required";
+  if (mfa === "unavailable") return "error";
+  return mfa === "off" || mfa === "verified" ? "allowed" : "error";
 }
 
 // Return targets after sign-in: exact in-app paths only, never a full address,

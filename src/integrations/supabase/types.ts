@@ -3078,6 +3078,8 @@ export type Database = {
         }
         Returns: boolean
       }
+      admin_mfa_state: { Args: Record<PropertyKey, never>; Returns: string }
+      log_mfa_challenge_failed: { Args: { p_user_id: string }; Returns: undefined }
       library_can_read: { Args: { _item: string }; Returns: boolean }
       set_my_display_mode: { Args: { _mode: string }; Returns: string }
       tnb_display_name: { Args: { _uid: string }; Returns: string }
