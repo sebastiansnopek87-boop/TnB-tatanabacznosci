@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { corsHeaders as supabaseCorsHeaders } from "npm:@supabase/supabase-js@2.117.2/cors";
+import { readAdminMfaState } from "../_shared/admin-mfa.ts";
 
 type Context = {
   supabase: any;
@@ -239,22 +240,37 @@ async function hasRole(ctx: Context, userId: string, role: Role): Promise<boolea
     _role: role,
   });
   if (error) return false;
-  return !!data;
+  return data === true;
 }
 
 async function requireAdmin(ctx: Context, userId: string): Promise<void> {
-  if (await hasRole(ctx, userId, "admin")) return;
-
-  await logEvent(ctx, {
-    type: "access_denied",
-    actor: userId,
-    result: "denied",
-    detail: "Wymagana rola administratora",
-  });
-  throw new ApiError("Brak uprawnień administratora.", 403, "forbidden");
+  if (!(await hasRole(ctx, userId, "admin"))) {
+    await logEvent(ctx, {
+      type: "access_denied",
+      actor: userId,
+      result: "denied",
+      detail: "Wymagana rola administratora",
+    });
+    throw new ApiError("Brak uprawnień administratora.", 403, "forbidden");
+  }
+  // MFA enforcement: when admin_mfa_required is true, the caller must be AAL2.
+  const mfaState = await readAdminMfaState(ctx.supabase);
+  if (mfaState === "required") {
+    await logEvent(ctx, {
+      type: "access_denied",
+      actor: userId,
+      result: "denied",
+      detail: "Wymagane uwierzytelnienie dwuskładnikowe",
+    });
+    throw new ApiError("Wymagane jest uwierzytelnienie dwuskładnikowe (MFA). Zweryfikuj kod z aplikacji autoryzującej.", 403, "mfa_required");
+  }
+  if (mfaState === "unavailable") {
+    throw new ApiError("Nie udało się sprawdzić stanu uwierzytelnienia dwuskładnikowego. Spróbuj ponownie.", 503, "mfa_unavailable");
+  }
 }
 
 async function requireSuperadmin(ctx: Context, userId: string): Promise<void> {
+  await requireAdmin(ctx, userId);
   if (await hasRole(ctx, userId, "superadmin")) return;
 
   await logEvent(ctx, {

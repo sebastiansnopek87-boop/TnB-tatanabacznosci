@@ -1,4 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { z } from "zod";
 import { toast } from "sonner";
@@ -11,6 +12,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { usePlatformSettings } from "@/hooks/use-platform-settings";
 import { afterSignIn, isAdminOnlyEntry, roleGranted, safeReturn } from "@/lib/access";
 import { passwordLoginText, returnNotice, signInWithProvider, socialNotice, type Notice, type SocialProvider } from "@/lib/api/sign-in";
+import { readAdminMfaState, listMfaFactors, verifyTotp } from "@/lib/api/security";
 
 export const Route = createFileRoute("/auth")({
   head: () => ({
@@ -35,13 +37,14 @@ export const Route = createFileRoute("/auth")({
 // Return targets are limited to known in-app paths (no open redirects): see safeReturn.
 const RETURN_KEY = "tnb-return";
 
-type Mode = "login" | "register" | "register-sent" | "reset" | "reset-sent";
+type Mode = "login" | "register" | "register-sent" | "reset" | "reset-sent" | "mfa";
 type Msg = Notice | null;
 
 const emailSchema = z.string().trim().email();
 
 function AuthPage() {
   const navigate = useNavigate();
+  const qc = useQueryClient();
   const auth = useAuth();
   const redirected = useRef(false);
   const search = Route.useSearch();
@@ -54,6 +57,11 @@ function AuthPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
+  // MFA flow: when an admin logs in and MFA is required, we store the factor id
+  // and show a code-entry form before completing sign-in.
+  const [mfaFactorId, setMfaFactorId] = useState<string | null>(null);
+  const [mfaCode, setMfaCode] = useState("");
+  const [mfaAttempts, setMfaAttempts] = useState(0);
   // Read once, before anything can clean the address: a return from an e-mail
   // link or from Google/Apple carries its outcome in the URL.
   const [landing] = useState(readAuthUrlParams);
@@ -75,26 +83,67 @@ function AuthPage() {
     return navigate({ href: afterSignIn({ adminOnly, stored: r }), replace: true });
   };
 
+  // Shared admin access check after a sign-in path: role + MFA. Returns
+  // true if the caller may proceed to goAfter(), false if it has set a mode
+  // (e.g. "mfa") or shown an error. This is the single path used by the
+  // interactive login handler and the session-restore effect, so they never
+  // race.
+  const adminAccessInFlight = useRef<Promise<boolean> | null>(null);
+  function getAdminAccess(): Promise<boolean> {
+    return adminAccessInFlight.current ??= checkAdminAccess().finally(() => { adminAccessInFlight.current = null; });
+  }
+  async function checkAdminAccess(): Promise<boolean> {
+    const { data: userData, error: userError } = await supabase.auth.getUser();
+    const userId = userData.user?.id;
+    if (userError || !userId) {
+      await supabase.auth.signOut();
+      setMsg({ tone: "error", text: "Nie udało się potwierdzić tożsamości administratora." });
+      return false;
+    }
+    const { data: allowed, error: roleError } = await supabase.rpc("has_role", { _user_id: userId, _role: "admin" });
+    if (roleError || !roleGranted(allowed)) {
+      await supabase.auth.signOut();
+      setMsg({ tone: "error", text: "To konto nie ma uprawnień administratora." });
+      return false;
+    }
+    const mfaState = await readAdminMfaState();
+    if (mfaState === "off" || mfaState === "verified") return true;
+    if (mfaState === "unavailable") {
+      await supabase.auth.signOut();
+      setMsg({ tone: "error", text: "Nie udało się sprawdzić stanu uwierzytelnienia dwuskładnikowego. Spróbuj ponownie." });
+      return false;
+    }
+    // mfaState === "required" — need a verified TOTP factor.
+    const { factors, error: factorError } = await listMfaFactors();
+    const verifiedFactor = factors.find((f) => f.status === "verified");
+    if (factorError || !verifiedFactor) {
+      await supabase.auth.signOut();
+      setMsg({ tone: "error", text: "Wymagane jest uwierzytelnienie dwuskładnikowe, ale to konto nie ma zarejestrowanego czynnika. Skontaktuj się z superadministratorem." });
+      return false;
+    }
+    setMfaFactorId(verifiedFactor.id);
+    setMfaCode("");
+    setMfaAttempts(0);
+    setMode("mfa");
+    setMsg({ tone: "info", text: "Podaj kod z aplikacji autoryzującej." });
+    return false;
+  }
+
   // Already signed in (also the return point after Google/Apple) → profile.
   useEffect(() => {
     if (settingsLoading && !search.admin) return;
     let active = true;
-    supabase.auth.getUser().then(async ({ data }) => {
+    const run = async () => {
+      const { data } = await supabase.auth.getUser();
       if (!active || !data.user?.email_confirmed_at) return;
       if (adminOnly) {
-        const { data: allowed, error } = await supabase.rpc("has_role", { _user_id: data.user.id, _role: "admin" });
-        if (!active) return;
-        if (error || !roleGranted(allowed)) {
-          await supabase.auth.signOut();
-          if (active) setMsg({ tone: "error", text: "To konto nie ma uprawnień administratora." });
-          return;
-        }
+        const ok = await getAdminAccess();
+        if (!active || !ok) return;
       }
       if (landing.type === "signup" && data.user.email_confirmed_at) toast.success("E-mail potwierdzony. Twoje konto jest aktywne.");
       goAfter();
-    }).catch(() => {
-      if (active) setMsg({ tone: "error", text: "Nie udało się sprawdzić sesji. Spróbuj ponownie." });
-    });
+    };
+    run().catch(() => { if (active) setMsg({ tone: "error", text: "Nie udało się sprawdzić sesji. Spróbuj ponownie." }); });
     return () => { active = false; };
   }, [navigate, adminOnly, settingsLoading, search.admin]);
   const shownTryb = useRef(search.tryb);
@@ -153,17 +202,10 @@ function AuthPage() {
     setBusy(false);
     if (error) return setMsg({ tone: "error", text: passwordLoginText(error) });
     if (adminOnly) {
-      const { data: userData, error: userError } = await supabase.auth.getUser();
-      const userId = userData.user?.id;
-      if (userError || !userId) {
-        await supabase.auth.signOut();
-        return setMsg({ tone: "error", text: "Nie udało się potwierdzić tożsamości administratora." });
-      }
-      const { data: allowed, error: roleError } = await supabase.rpc("has_role", { _user_id: userId, _role: "admin" });
-      if (roleError || !roleGranted(allowed)) {
-        await supabase.auth.signOut();
-        return setMsg({ tone: "error", text: "To konto nie ma uprawnień administratora." });
-      }
+      setBusy(true);
+      const ok = await getAdminAccess();
+      setBusy(false);
+      if (!ok) return;
     }
     toast.success("Zalogowano pomyślnie.");
     goAfter();
@@ -218,6 +260,37 @@ function AuthPage() {
       <div className="flex items-center gap-3 py-1 text-xs uppercase tracking-[0.15em] text-muted-foreground"><span className="h-px flex-1 bg-border" />lub<span className="h-px flex-1 bg-border" /></div>
     </div>
   );
+
+  async function onMfaVerify(e: FormEvent) {
+    e.preventDefault();
+    if (!mfaFactorId) return;
+    const code = mfaCode.trim().replace(/\s/g, "");
+    if (!/^\d{6}$/.test(code)) return setMsg({ tone: "error", text: "Podaj 6-cyfrowy kod z aplikacji autoryzującej." });
+    setBusy(true); setMsg(null);
+    const { verified, error } = await verifyTotp(mfaFactorId, code);
+    setBusy(false);
+    if (verified) {
+      // After MFA verification the session is AAL2; clear the cached
+      // admin-status (which holds the stale 'required' answer) so the panel
+      // re-checks access with the new AAL2 token instead of redirecting back.
+      qc.removeQueries({ queryKey: ["admin-status"] });
+      interactive.current = true;
+      toast.success("Uwierzytelnienie dwuskładnikowe potwierdzone.");
+      goAfter();
+      return;
+    }
+    const next = mfaAttempts + 1;
+    setMfaAttempts(next);
+    setMfaCode("");
+    if (next >= 3) {
+      await supabase.auth.signOut();
+      setMode("login");
+      setMsg({ tone: "error", text: "Zbyt wiele nieudanych prób MFA. Zaloguj się ponownie." });
+      setMfaFactorId(null);
+      return;
+    }
+    setMsg({ tone: "error", text: error ? `Nieprawidłowy kod. ${3 - next} prób pozostało.` : "Nieprawidłowy kod. Spróbuj ponownie." });
+  }
 
   async function onReset(e: FormEvent) {
     e.preventDefault();
@@ -297,6 +370,29 @@ function AuthPage() {
         lead={<>Jeśli konto dla adresu <span className="text-foreground">{email.trim()}</span> istnieje, wysłaliśmy na nie link do ustawienia nowego hasła.</>}>
         <AuthNotice tone="ok">Link jest jednorazowy i ważny przez ograniczony czas. Sprawdź też folder Spam.</AuthNotice>
         <div className="mt-6">{helper("Wróć do logowania", "login")}</div>
+      </AuthShell>
+    );
+  }
+
+  if (mode === "mfa") {
+    return (
+      <AuthShell step="Weryfikacja MFA" title="Kod z aplikacji" lead="Podaj 6-cyfrowy kod z aplikacji autoryzującej (np. Google Authenticator, Authy).">
+        <form onSubmit={onMfaVerify} noValidate className="space-y-5">
+          <div className="space-y-2">
+            <Label htmlFor="mfa-code">Kod weryfikacyjny</Label>
+            <Input id="mfa-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={mfaCode}
+              aria-invalid={!!(msg && msg.tone === "error")} placeholder="000000"
+              className="h-11 bg-background/60 tracking-[0.3em]" onChange={(e) => setMfaCode(e.target.value)} autoFocus />
+          </div>
+          {msg && <AuthNotice tone={msg.tone}>{msg.text}</AuthNotice>}
+          <Button type="submit" className="h-11 w-full uppercase tracking-[0.15em]" disabled={busy}>
+            {busy ? "Weryfikacja…" : "Potwierdź kod"}
+          </Button>
+          <button type="button" disabled={busy} onClick={async () => {
+            await supabase.auth.signOut();
+            setMode("login"); setMfaFactorId(null); setMsg(null);
+          }} className="text-sm text-muted-foreground underline-offset-4 hover:underline">Anuluj i wyloguj</button>
+        </form>
       </AuthShell>
     );
   }

@@ -7,7 +7,9 @@ verify_jwt = true
 verify_jwt = true
 
 [functions.tnb-platform]
-verify_jwt = true
+# verify_jwt = false: scheduledStorageBackup is called by pg_cron without a JWT.
+# All other actions verify the user session via createRequestContext(req).
+verify_jwt = false
 
 [functions.tnb-brand]
 verify_jwt = false
@@ -86,6 +88,20 @@ verify_jwt = false
 
 [functions.tnb-voice]
 verify_jwt = false
+
+# MFA TOTP: enroll and verify are enabled locally. Enable the equivalents in
+# the Supabase Dashboard on staging and production after verifying rate limits.
+[auth.mfa.totp]
+enroll_enabled = true
+verify_enabled = true
+
+# MFA Verification Hook: records failed TOTP attempts to admin_events via
+# log_mfa_challenge_failed(). Called by Supabase Auth on every verification
+# attempt — the user_id comes from the verified Auth payload, not client input.
+# Requires Teams or Enterprise plan on hosted Supabase.
+[auth.hook.mfa_verification_attempt]
+enabled = true
+uri = "pg-functions://postgres/public/hook_mfa_verification_attempt"
 
 # Local Auth templates. Hosted template content is configured separately in Supabase Dashboard.
 

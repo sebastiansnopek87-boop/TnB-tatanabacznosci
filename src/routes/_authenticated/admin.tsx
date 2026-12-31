@@ -30,6 +30,18 @@ function AdminLayout() {
   const qc = useQueryClient();
   const auth = useAuth();
   const userId = auth.user?.id ?? null;
+  // Invalidate the cached admin answer when the session changes — including a
+  // token refresh after MFA verification — so the panel re-checks access.
+  // The token itself is never placed in the cache key.
+  useEffect(() => {
+    const { data: sub } = supabase.auth.onAuthStateChange((event) => {
+      if (event === "TOKEN_REFRESHED" || event === "SIGNED_IN" || event === "MFA_CHALLENGE_VERIFIED") {
+        // Invalidate in the background — the panel stays mounted with existing data while the query refetches.
+        qc.invalidateQueries({ queryKey: ["admin-status", userId], exact: true });
+      }
+    });
+    return () => { void sub.subscription.unsubscribe(); };
+  }, [qc, userId]);
   // The answer is kept per account, so one cached for a previous sign-in in this tab is never reused.
   const { data, error, refetch, isFetching } = useQuery({
     queryKey: ["admin-status", userId], queryFn: getAdminStatus, enabled: auth.status === "signed-in" && !!userId, retry: false,
@@ -56,7 +68,14 @@ function AdminLayout() {
     navigate({ to: "/auth", search: returnSearch(pathname), replace: true });
   }, [gate, navigate, qc, pathname]);
 
+  // MFA required: redirect to /auth with admin flag, without signing out.
+  useEffect(() => {
+    if (gate !== "mfa-required" || leaving.current) return;
+    navigate({ to: "/auth", search: { ...returnSearch(pathname), admin: true }, replace: true });
+  }, [gate, navigate, pathname]);
+
   if (gate === "checking" || gate === "signed-out") return <div role="status" className="p-10 text-muted-foreground">Sprawdzanie uprawnień…</div>;
+  if (gate === "mfa-required") return <div role="status" className="p-10 text-muted-foreground">Wymagane uwierzytelnienie dwuskładnikowe. Przekierowanie…</div>;
   if (gate === "error") {
     return (
       <div className="flex min-h-screen items-center justify-center bg-background px-5">
@@ -120,7 +139,7 @@ const groups = [
   {name:"Społeczność",icon:MessagesSquare,links:[task("spolecznosc","Wpisy i moderacja","komentarze zgłoszenia"),task("zgloszenia-glos","Zgłoszenia Głosu TnB")]},
   {name:"Spotkania",icon:CalendarDays,links:[task("spotkania","Webinary i spotkania na żywo","piknik festyn warsztaty kalendarz wydarzenie"),task("rozmowy","Rozmowy 1:1 i Zoom","rezerwacje dostępność terminy pokój")]},
   {name:"Komunikacja",icon:Mail,links:[task("wiadomosci","Wiadomości kontaktowe"),{...newsletter,hash:"",words:"premiera subskrybenci"},task("szablony","Szablony wiadomości","email"),task("zdarzenia","Zdarzenia i reguły","automatyzacja"),task("powiadomienia","Historia wysyłek","powiadomienia"),task("ustawienia-email","Poczta SMTP","email")]},
-  {name:"System",icon:Settings,links:[task("uzytkownicy","Konta i uprawnienia","role akceptacja profile użytkownik"),task("bezpieczenstwo","Bezpieczeństwo"),task("dziennik","Dziennik zdarzeń","historia zmian")]}
+  {name:"System",icon:Settings,links:[task("uzytkownicy","Konta i uprawnienia","role akceptacja profile użytkownik"),task("bezpieczenstwo","Centrum Bezpieczeństwa"),task("dziennik","Dziennik zdarzeń","historia zmian")]}
 ];
 const keyOf=(t:Task)=>t.to+(t.hash?"#"+t.hash:"");
 const all=groups.flatMap(g=>g.links);
