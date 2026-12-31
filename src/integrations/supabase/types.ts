@@ -2689,6 +2689,7 @@ export type Database = {
           draft_updated_at: string | null
           id: string
           intro: string
+          legal_approved: boolean
           published_at: string | null
           sections: NonNullable<Json>
           seo_description: string
@@ -2707,6 +2708,7 @@ export type Database = {
           draft_updated_at?: string | null
           id?: string
           intro?: string
+          legal_approved?: boolean
           published_at?: string | null
           sections?: NonNullable<Json>
           seo_description?: string
@@ -2724,6 +2726,7 @@ export type Database = {
           draft_updated_at?: string | null
           id?: string
           intro?: string
+          legal_approved?: boolean
           published_at?: string | null
           sections?: NonNullable<Json>
           seo_description?: string

@@ -41,7 +41,7 @@ type EdgeErrorBody = {
   error?: unknown;
 };
 
-async function invokeUsers<T>(body: Record<string, unknown>): Promise<T> {
+export async function invokeUsers<T>(body: Record<string, unknown>): Promise<T> {
   const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
   if (sessionError) {
     throw new Error("Nie udało się odczytać sesji. Zaloguj się ponownie.");

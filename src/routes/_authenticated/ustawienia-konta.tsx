@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import { ArrowLeft, LogOut } from 'lucide-react';
 import { PageShell } from '@/components/tnb/PageShell';
 import { Button } from '@/components/ui/button';
-import { ProfileCard, PasswordCard, AccountSection } from '@/components/account/AccountForms';
+import { ProfileCard, PasswordCard, AccountSection, TwoFactorCard } from '@/components/account/AccountForms';
 import { AvatarEditor } from '@/components/account/AvatarEditor';
 import { useAuth } from '@/hooks/use-auth';
 import { supabase } from '@/integrations/supabase/client';
@@ -36,6 +36,7 @@ function Settings() {
         <ProfileCard key={user.id} user={user} onSaved={() => {}} />
         <div className="min-w-0"><PasswordCard email={user.email ?? ''} /><AccountSection title="Sesja"><Button variant="outline" onClick={signOut}><LogOut />Wyloguj się</Button></AccountSection></div>
       </div>
+      <TwoFactorCard key={user.id} user={user} />
     </>}
   </div></PageShell>;
 }

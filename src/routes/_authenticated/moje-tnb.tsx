@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { MyMeetings } from '@/components/consult/MyMeetings';
 import { MyEvents } from '@/components/meetings/MyEvents';
 import { MyArticles, MyPurchases } from '@/components/account/MyCollections';
+import { TwoFactorStatus } from '@/components/account/AccountForms';
 import { UserAvatar } from '@/components/account/UserAvatar';
 import { useAuth } from '@/hooks/use-auth';
 import { accountName } from '@/lib/avatar-rules';
@@ -61,6 +62,7 @@ function MojeTnb() {
         </aside>
         <div className="min-w-0 space-y-4" aria-label={label}>
           {section!=="moj-kalendarz"&&<h2 className="font-display text-2xl">{label}</h2>}
+          {user&&<TwoFactorStatus user={user} />}
           {user&&<>
             {section==="moj-kalendarz"&&<div className="[&>section]:mt-0"><PersonalCalendar key={user.id} uid={user.id}/></div>}
             {section==="moje-materialy"&&<MyPurchases/>}

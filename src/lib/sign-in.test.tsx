@@ -6,6 +6,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // no real account, password or provider is used, nothing is stored.
 const { signInWithOAuth, setSession, getUser } = vi.hoisted(() => ({ signInWithOAuth: vi.fn(), setSession: vi.fn(), getUser: vi.fn() }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { auth: { signInWithOAuth, setSession, getUser } } }));
+vi.mock("@/lib/api/two-factor", () => ({
+  get2faSettings: vi.fn(async () => ({ method: "none", state: "ready", responsibility_acknowledged_at: null, responsibility_notice_version: null })),
+}));
 
 import { Route as AuthenticatedRoute } from "@/routes/_authenticated/route";
 import { isAdminOnlyEntry } from "@/lib/access";

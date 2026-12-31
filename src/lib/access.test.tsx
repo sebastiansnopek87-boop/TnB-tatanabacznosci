@@ -13,6 +13,9 @@ vi.mock("@/integrations/supabase/client", () => ({
   supabase: { auth: { getUser, getSession: vi.fn(), signOut: vi.fn(), onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }) }, rpc, functions: { invoke: vi.fn() } },
 }));
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => authState.current }));
+vi.mock("@/lib/api/two-factor", () => ({
+  get2faSettings: vi.fn(async () => ({ method: "none", state: "ready", responsibility_acknowledged_at: null, responsibility_notice_version: null })),
+}));
 
 import { adminGate, afterSignIn, isExpiredSession, mayOpen, returnSearch, roleGranted, routeAccess, safeReturn, type Role } from "./access";
 import { getAdminStatus } from "./api/admin";

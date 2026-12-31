@@ -9,6 +9,8 @@ import { AuthNotice } from "@/components/auth/AuthShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { get2faSettings, set2faMethod, send2faEmailCode, verify2faEmailCode, RESPONSIBILITY_NOTICE_VERSION, type TwoFactorMethod } from "@/lib/api/two-factor";
+import { Link } from "@tanstack/react-router";
 
 // Profile data lives in the user's own auth metadata — no extra table; only the signed-in user can read/write it.
 type Profile = { nick: string; first_name: string; last_name: string; phone_prefix: string; phone: string };
@@ -185,5 +187,262 @@ export function PasswordCard({ email }: { email: string }) {
         <Button type="submit" disabled={busy} className="h-11 w-full uppercase tracking-[0.15em]">{busy ? "Zmienianie…" : "Zmień hasło"}</Button>
       </form>
     </AccountSection>
+  );
+}
+
+// Two-factor authentication card: lets the user choose email, Authenticator, or none.
+export function TwoFactorCard({ user }: { user: User }) {
+  const qc = useQueryClient();
+  const settings = useQuery({
+    queryKey: ["my-2fa-settings", user.id],
+    queryFn: get2faSettings,
+  });
+  const [mode, setMode] = useState<"overview" | "enroll-email" | "enroll-totp" | "confirm-none">("overview");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ tone: "ok" | "error" | "info"; text: string } | null>(null);
+  // Email enrollment
+  const [emailChallengeId, setEmailChallengeId] = useState<string | null>(null);
+  const [emailCode, setEmailCode] = useState("");
+  // TOTP enrollment
+  const [totpFactorId, setTotpFactorId] = useState<string | null>(null);
+  const [totpQr, setTotpQr] = useState<string | null>(null);
+  const [totpCode, setTotpCode] = useState("");
+  const [acknowledged, setAcknowledged] = useState(false);
+
+  const currentMethod: TwoFactorMethod = settings.data?.method ?? "none";
+  const ackDate = settings.data?.responsibility_acknowledged_at;
+
+  async function refreshSettings() {
+    await qc.invalidateQueries({ queryKey: ["my-2fa-settings", user.id] });
+  }
+
+  async function chooseEmail() {
+    setMode("enroll-email");
+    setMsg({ tone: "info", text: "Wysyłamy kod weryfikacyjny na Twój adres e-mail…" });
+    setBusy(true);
+    try {
+      const result = await send2faEmailCode("enroll");
+      if (result.ok && result.challenge_id) {
+        setEmailChallengeId(result.challenge_id);
+        setMsg({ tone: "info", text: "Wpisz kod, który wysłaliśmy na Twój adres e-mail." });
+      } else {
+        setMsg({ tone: "error", text: "Nie udało się wysłać kodu. " + (result.error ?? "") });
+        setMode("overview");
+      }
+    } catch {
+      setMsg({ tone: "error", text: "Nie udało się wysłać kodu. Spróbuj ponownie." });
+      setMode("overview");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function verifyEmailEnroll() {
+    if (!emailChallengeId) return;
+    const code = emailCode.trim();
+    if (!/^\d{6}$/.test(code)) return setMsg({ tone: "error", text: "Podaj 6-cyfrowy kod." });
+    setBusy(true); setMsg(null);
+    try {
+      const result = await verify2faEmailCode("enroll", emailChallengeId, code);
+      if (result.ok) {
+        setMsg({ tone: "ok", text: "Weryfikacja dwuskładnikowa e-mail została włączona." });
+        setMode("overview");
+        await refreshSettings();
+      } else {
+        setMsg({ tone: "error", text: result.error === "expired" ? "Kod wygasł." : result.error === "blocked" ? "Zbyt wiele nieudanych prób." : "Nieprawidłowy kod." });
+      }
+    } catch {
+      setMsg({ tone: "error", text: "Nie udało się zweryfikować kodu." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function chooseTotp() {
+    setMode("enroll-totp");
+    setMsg(null);
+    setBusy(true);
+    try {
+      const { data, error } = await supabase.auth.mfa.enroll({ factorType: "totp" });
+      if (error) {
+        setMsg({ tone: "error", text: "Nie udało się rozpocząć rejestracji. " + error.message });
+        setMode("overview");
+        return;
+      }
+      setTotpFactorId(data.id);
+      setTotpQr(data.totp.qr_code ?? null);
+      setMsg({ tone: "info", text: "Zeskanuj kod QR w aplikacji autoryzującej i wpisz kod." });
+    } catch {
+      setMsg({ tone: "error", text: "Nie udało się rozpocząć rejestracji." });
+      setMode("overview");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function verifyTotpEnroll() {
+    if (!totpFactorId) return;
+    const code = totpCode.trim();
+    if (!/^\d{6}$/.test(code)) return setMsg({ tone: "error", text: "Podaj 6-cyfrowy kod z aplikacji." });
+    setBusy(true); setMsg(null);
+    try {
+      const { data, error } = await supabase.auth.mfa.challengeAndVerify({ factorId: totpFactorId, code });
+      if (error) {
+        setMsg({ tone: "error", text: "Nieprawidłowy kod z aplikacji." });
+        return;
+      }
+      // TOTP verified — now save method as totp.
+      const result = await set2faMethod("totp");
+      if (result.ok) {
+        setMsg({ tone: "ok", text: "Weryfikacja dwuskładnikowa przez aplikację Authenticator została włączona." });
+        setMode("overview");
+        await refreshSettings();
+      } else {
+        setMsg({ tone: "error", text: "Weryfikacja TOTP się udała, ale nie udało się zapisać ustawienia. " + (result.error ?? "") });
+      }
+    } catch {
+      setMsg({ tone: "error", text: "Nie udało się zweryfikować kodu." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function confirmNone() {
+    if (!acknowledged) return;
+    setBusy(true); setMsg(null);
+    try {
+      const result = await set2faMethod("none", RESPONSIBILITY_NOTICE_VERSION);
+      if (result.ok) {
+        setMsg({ tone: "ok", text: "Zapisano wybór: brak weryfikacji dwuskładnikowej." });
+        setMode("overview");
+        await refreshSettings();
+      } else {
+        setMsg({ tone: "error", text: "Nie udało się zapisać wyboru. " + (result.error ?? "") });
+      }
+    } catch {
+      setMsg({ tone: "error", text: "Nie udało się zapisać wyboru." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (settings.isLoading) {
+    return <AccountSection title="Weryfikacja dwuskładnikowa"><p className="text-sm text-muted-foreground">Sprawdzanie ustawień…</p></AccountSection>;
+  }
+  if (settings.isError) {
+    return <AccountSection title="Weryfikacja dwuskładnikowa"><AuthNotice tone="error">Nie udało się pobrać ustawień bezpieczeństwa.</AuthNotice><Button variant="outline" onClick={() => settings.refetch()}>Ponów</Button></AccountSection>;
+  }
+
+  const methodLabel: Record<TwoFactorMethod, string> = { none: "Brak", email: "E-mail", totp: "Authenticator" };
+
+  return (
+    <AccountSection title="Weryfikacja dwuskładnikowa">
+      <p className="mb-4 text-sm text-muted-foreground">Chroń swoje konto dodatkowym krokiem logowania. Wybierz metodę, która Ci odpowiada.</p>
+      {msg && <AuthNotice tone={msg.tone}>{msg.text}</AuthNotice>}
+
+      {mode === "overview" && (
+        <div className="space-y-4">
+          <div className="rounded-lg border border-border/60 p-4">
+            <p className="text-sm">Obecna metoda: <strong className="text-foreground">{methodLabel[currentMethod]}</strong></p>
+            {currentMethod === "none" && (
+              <p className="mt-2 text-sm text-muted-foreground">
+                Nie masz włączonej weryfikacji dwuetapowej. Bez niej przejęcie danych logowania może ułatwić nieuprawniony dostęp do konta. Odpowiadasz za ochronę swoich danych logowania. Rezygnacja z 2FA nie ogranicza Twoich ustawowych praw ani obowiązków TNB.
+                {ackDate && <> Potwierdziłeś to {new Date(ackDate).toLocaleDateString("pl-PL", { day: "numeric", month: "long", year: "numeric" })}.</>}
+              </p>
+            )}
+          </div>
+          <Button variant="outline" disabled={busy} onClick={chooseEmail}>{currentMethod === "email" ? "Zaktualizuj adres e-mail weryfikacji" : "Włącz weryfikację e-mail"}</Button>
+          {currentMethod !== "totp" && (
+            <Button variant="outline" disabled={busy} onClick={chooseTotp}>Włącz aplikację Authenticator</Button>
+          )}
+          {currentMethod !== "none" && (
+            <Button variant="outline" disabled={busy} onClick={() => { setMode("confirm-none"); setAcknowledged(false); setMsg(null); }}>Przełącz na brak 2FA</Button>
+          )}
+          {currentMethod === "none" && !ackDate && (
+            <div className="rounded-lg border border-gold/30 bg-gold/5 p-4">
+              <label className="flex items-start gap-3 text-sm">
+                <input type="checkbox" checked={acknowledged} onChange={(e) => setAcknowledged(e.target.checked)} className="mt-1" />
+                <span>Rozumiem ryzyko i przejmuję odpowiedzialność za ewentualne włamanie na moje konto i dostęp nieuprawnionej osoby, z zastrzeżeniem moich ustawowych praw.</span>
+              </label>
+              <Button className="mt-3" disabled={!acknowledged || busy} onClick={confirmNone}>Potwierdź i pozostaw bez 2FA</Button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {mode === "enroll-email" && (
+        <div className="space-y-4">
+          {emailChallengeId ? (
+            <>
+              <Field id="email-enroll-code" label="Kod z e-mail"><Input id="email-enroll-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={emailCode} className="h-11 bg-background/60 tracking-[0.3em]" onChange={(e) => setEmailCode(e.target.value)} autoFocus /></Field>
+              <Button disabled={busy} onClick={verifyEmailEnroll}>{busy ? "Weryfikacja…" : "Potwierdź kod"}</Button>
+            </>
+          ) : (
+            <p className="text-sm text-muted-foreground">Wysyłanie kodu…</p>
+          )}
+          <Button variant="outline" disabled={busy} onClick={() => { setMode("overview"); setEmailChallengeId(null); setEmailCode(""); setMsg(null); }}>Anuluj</Button>
+        </div>
+      )}
+
+      {mode === "enroll-totp" && (
+        <div className="space-y-4">
+          {totpQr && (
+            <div className="text-center">
+              <img src={totpQr} alt="Kod QR dla aplikacji autoryzującej" className="mx-auto" width={200} height={200} />
+              <p className="mt-2 text-sm text-muted-foreground">Zeskanuj kod QR w aplikacji (Google Authenticator, Authy) i wpisz kod.</p>
+            </div>
+          )}
+          <Field id="totp-enroll-code" label="Kod z aplikacji"><Input id="totp-enroll-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={totpCode} className="h-11 bg-background/60 tracking-[0.3em]" onChange={(e) => setTotpCode(e.target.value)} autoFocus /></Field>
+          <Button disabled={busy} onClick={verifyTotpEnroll}>{busy ? "Weryfikacja…" : "Potwierdź kod"}</Button>
+          <Button variant="outline" disabled={busy} onClick={() => { setMode("overview"); setTotpFactorId(null); setTotpQr(null); setTotpCode(""); setMsg(null); }}>Anuluj</Button>
+        </div>
+      )}
+
+      {mode === "confirm-none" && (
+        <div className="space-y-4">
+          <div className="rounded-lg border border-gold/30 bg-gold/5 p-4">
+            <p className="text-sm text-muted-foreground">
+              Przechodzisz na brak weryfikacji dwuskładnikowej. Bez niej przejęcie danych logowania może ułatwić nieuprawniony dostęp do konta. Odpowiadasz za ochronę swoich danych logowania. Rezygnacja z 2FA nie ogranicza Twoich ustawowych praw ani obowiązków TNB.
+            </p>
+            <label className="mt-3 flex items-start gap-3 text-sm">
+              <input type="checkbox" checked={acknowledged} onChange={(e) => setAcknowledged(e.target.checked)} className="mt-1" />
+              <span>Rozumiem ryzyko i przejmuję odpowiedzialność za ewentualne włamanie na moje konto i dostęp nieuprawnionej osoby, z zastrzeżeniem moich ustawowych praw.</span>
+            </label>
+            <Button className="mt-3" disabled={!acknowledged || busy} onClick={confirmNone}>Potwierdź i pozostaw bez 2FA</Button>
+          </div>
+          <Button variant="outline" disabled={busy} onClick={() => { setMode("overview"); setAcknowledged(false); setMsg(null); }}>Anuluj</Button>
+        </div>
+      )}
+    </AccountSection>
+  );
+}
+
+// Shared status summary shown outside tabs in Moje TNB.
+export function TwoFactorStatus({ user }: { user: User }) {
+  const settings = useQuery({
+    queryKey: ["my-2fa-settings", user.id],
+    queryFn: get2faSettings,
+  });
+  if (settings.isLoading) return null;
+  if (settings.isError) return null;
+  const method = settings.data?.method ?? "none";
+  const ackDate = settings.data?.responsibility_acknowledged_at;
+  const methodLabel: Record<TwoFactorMethod, string> = { none: "Brak weryfikacji dwuskładnikowej", email: "Weryfikacja e-mail", totp: "Weryfikacja przez aplikację Authenticator" };
+  return (
+    <div className="rounded-lg border border-border/70 bg-card p-4">
+      <h2 className="font-display text-lg font-semibold text-foreground">Bezpieczeństwo konta</h2>
+      <p className="mt-2 text-sm text-muted-foreground">{methodLabel[method]}</p>
+      {method === "none" && (
+        <p className="mt-2 text-sm text-muted-foreground">
+          Bez weryfikacji dwuetapowej przejęcie danych logowania może ułatwić nieuprawniony dostęp do konta. Odpowiadasz za ochronę swoich danych logowania. {ackDate ? `Potwierdziłeś to ${new Date(ackDate).toLocaleDateString("pl-PL", { day: "numeric", month: "long", year: "numeric" })}.` : "Nie potwierdzono."}
+          {" "}<Link to="/ustawienia-konta" className="text-gold underline">Włącz 2FA</Link>
+        </p>
+      )}
+      <div className="mt-3 flex flex-wrap gap-2 text-sm">
+        <Link to="/ustawienia-konta" className="text-gold underline">Ustawienia konta</Link>
+        <Link to="/regulamin" className="text-gold underline">Regulamin</Link>
+        <Link to="/polityka-prywatnosci" className="text-gold underline">Polityka prywatności</Link>
+      </div>
+    </div>
   );
 }

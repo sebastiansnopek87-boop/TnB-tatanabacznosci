@@ -13,6 +13,7 @@ import { usePlatformSettings } from "@/hooks/use-platform-settings";
 import { afterSignIn, isAdminOnlyEntry, roleGranted, safeReturn } from "@/lib/access";
 import { passwordLoginText, returnNotice, signInWithProvider, socialNotice, type Notice, type SocialProvider } from "@/lib/api/sign-in";
 import { readAdminMfaState, listMfaFactors, verifyTotp } from "@/lib/api/security";
+import { get2faSettings, send2faEmailCode, verify2faEmailCode, type TwoFactorState } from "@/lib/api/two-factor";
 
 export const Route = createFileRoute("/auth")({
   head: () => ({
@@ -37,7 +38,7 @@ export const Route = createFileRoute("/auth")({
 // Return targets are limited to known in-app paths (no open redirects): see safeReturn.
 const RETURN_KEY = "tnb-return";
 
-type Mode = "login" | "register" | "register-sent" | "reset" | "reset-sent" | "mfa";
+type Mode = "login" | "register" | "register-sent" | "reset" | "reset-sent" | "mfa" | "email-2fa";
 type Msg = Notice | null;
 
 const emailSchema = z.string().trim().email();
@@ -62,6 +63,11 @@ function AuthPage() {
   const [mfaFactorId, setMfaFactorId] = useState<string | null>(null);
   const [mfaCode, setMfaCode] = useState("");
   const [mfaAttempts, setMfaAttempts] = useState(0);
+  // Email 2FA flow: when a user has method=email, we show a code-entry form.
+  const [emailChallengeId, setEmailChallengeId] = useState<string | null>(null);
+  const [email2faCode, setEmail2faCode] = useState("");
+  const [email2faAttempts, setEmail2faAttempts] = useState(0);
+  const [email2faSending, setEmail2faSending] = useState(false);
   // Read once, before anything can clean the address: a return from an e-mail
   // link or from Google/Apple carries its outcome in the URL.
   const [landing] = useState(readAuthUrlParams);
@@ -83,11 +89,81 @@ function AuthPage() {
     return navigate({ href: afterSignIn({ adminOnly, stored: r }), replace: true });
   };
 
-  // Shared admin access check after a sign-in path: role + MFA. Returns
-  // true if the caller may proceed to goAfter(), false if it has set a mode
-  // (e.g. "mfa") or shown an error. This is the single path used by the
-  // interactive login handler and the session-restore effect, so they never
-  // race.
+  // Shared completion path after any sign-in method: checks 2FA state before
+  // proceeding to admin access or redirect. This is the single entry point used
+  // by password login, OAuth return, session restore, and code verification.
+  const completeSignInInFlight = useRef<Promise<void> | null>(null);
+  function completeSignIn(): Promise<void> {
+    return completeSignInInFlight.current ??= doCompleteSignIn().finally(() => { completeSignInInFlight.current = null; });
+  }
+  async function doCompleteSignIn(): Promise<void> {
+    const { data: userData, error: userError } = await supabase.auth.getUser();
+    const userId = userData.user?.id;
+    if (userError || !userId) {
+      setMsg({ tone: "error", text: "Nie udało się potwierdzić sesji. Spróbuj ponownie." });
+      return;
+    }
+    let state: TwoFactorState;
+    try {
+      const settings = await get2faSettings();
+      state = settings.state;
+    } catch {
+      setMsg({ tone: "error", text: "Nie udało się sprawdzić ustawień bezpieczeństwa. Spróbuj ponownie." });
+      return;
+    }
+    if (state === "totp_required") {
+      // Admin or user with TOTP — delegate to admin MFA check if admin, otherwise TOTP challenge.
+      if (adminOnly) {
+        const ok = await getAdminAccess();
+        if (ok) { toast.success("Zalogowano pomyślnie."); goAfter(); }
+        return;
+      }
+      // Non-admin with TOTP: use Supabase MFA challenge.
+      const { factors, error: factorError } = await listMfaFactors();
+      const verifiedFactor = factors.find((f) => f.status === "verified");
+      if (factorError || !verifiedFactor) {
+        await supabase.auth.signOut();
+        setMsg({ tone: "error", text: "Twoje konto wymaga weryfikacji TOTP, ale nie masz zarejestrowanego czynnika. Skontaktuj się z obsługą." });
+        return;
+      }
+      setMfaFactorId(verifiedFactor.id);
+      setMfaCode("");
+      setMfaAttempts(0);
+      setMode("mfa");
+      setMsg({ tone: "info", text: "Podaj kod z aplikacji autoryzującej." });
+      return;
+    }
+    if (state === "email_required") {
+      // Send first code and switch to email-2fa mode.
+      setMode("email-2fa");
+      setEmail2faCode("");
+      setEmail2faAttempts(0);
+      setMsg({ tone: "info", text: "Wysyłamy kod weryfikacyjny na Twój adres e-mail…" });
+      setEmail2faSending(true);
+      try {
+        const result = await send2faEmailCode("login");
+        if (result.ok && result.challenge_id) {
+          setEmailChallengeId(result.challenge_id);
+          setMsg({ tone: "info", text: "Wpisz kod, który wysłaliśmy na Twój adres e-mail." });
+        } else {
+          setMsg({ tone: "error", text: "Nie udało się wysłać kodu. " + (result.error ?? "") });
+        }
+      } catch {
+        setMsg({ tone: "error", text: "Nie udało się wysłać kodu weryfikacyjnego. Spróbuj ponownie." });
+      } finally {
+        setEmail2faSending(false);
+      }
+      return;
+    }
+    // state === "ready" — proceed.
+    if (adminOnly) {
+      const ok = await getAdminAccess();
+      if (ok) { toast.success("Zalogowano pomyślnie."); goAfter(); }
+      return;
+    }
+    toast.success("Zalogowano pomyślnie.");
+    goAfter();
+  }
   const adminAccessInFlight = useRef<Promise<boolean> | null>(null);
   function getAdminAccess(): Promise<boolean> {
     return adminAccessInFlight.current ??= checkAdminAccess().finally(() => { adminAccessInFlight.current = null; });
@@ -136,12 +212,7 @@ function AuthPage() {
     const run = async () => {
       const { data } = await supabase.auth.getUser();
       if (!active || !data.user?.email_confirmed_at) return;
-      if (adminOnly) {
-        const ok = await getAdminAccess();
-        if (!active || !ok) return;
-      }
-      if (landing.type === "signup" && data.user.email_confirmed_at) toast.success("E-mail potwierdzony. Twoje konto jest aktywne.");
-      goAfter();
+      await completeSignIn();
     };
     run().catch(() => { if (active) setMsg({ tone: "error", text: "Nie udało się sprawdzić sesji. Spróbuj ponownie." }); });
     return () => { active = false; };
@@ -201,14 +272,9 @@ function AuthPage() {
       .catch((e: unknown) => ({ error: { name: "AuthRetryableFetchError", status: 0, cause: e } }));
     setBusy(false);
     if (error) return setMsg({ tone: "error", text: passwordLoginText(error) });
-    if (adminOnly) {
-      setBusy(true);
-      const ok = await getAdminAccess();
-      setBusy(false);
-      if (!ok) return;
-    }
-    toast.success("Zalogowano pomyślnie.");
-    goAfter();
+    setBusy(true);
+    await completeSignIn();
+    setBusy(false);
   }
 
   async function onRegister(e: FormEvent) {
@@ -276,7 +342,8 @@ function AuthPage() {
       qc.removeQueries({ queryKey: ["admin-status"] });
       interactive.current = true;
       toast.success("Uwierzytelnienie dwuskładnikowe potwierdzone.");
-      goAfter();
+      // Re-check 2FA state with the updated token, then proceed.
+      await completeSignIn();
       return;
     }
     const next = mfaAttempts + 1;
@@ -290,6 +357,56 @@ function AuthPage() {
       return;
     }
     setMsg({ tone: "error", text: error ? `Nieprawidłowy kod. ${3 - next} prób pozostało.` : "Nieprawidłowy kod. Spróbuj ponownie." });
+  }
+
+  async function onEmail2faVerify(e: FormEvent) {
+    e.preventDefault();
+    if (!emailChallengeId) return;
+    const code = email2faCode.trim().replace(/\s/g, "");
+    if (!/^\d{6}$/.test(code)) return setMsg({ tone: "error", text: "Podaj 6-cyfrowy kod z wiadomości e-mail." });
+    setBusy(true); setMsg(null);
+    try {
+      const { ok, error, attempts_remaining } = await verify2faEmailCode("login", emailChallengeId, code);
+      if (ok) {
+        interactive.current = true;
+        toast.success("Weryfikacja e-mail potwierdzona.");
+        await completeSignIn();
+        return;
+      }
+      const next = email2faAttempts + 1;
+      setEmail2faAttempts(next);
+      setEmail2faCode("");
+      if (error === "blocked" || error === "expired" || next >= 3) {
+        setEmailChallengeId(null);
+        setMsg({ tone: "error", text: error === "expired" ? "Kod wygasł. Poproś o nowy." : "Zbyt wiele nieudanych prób. Poproś o nowy kod." });
+        return;
+      }
+      setMsg({ tone: "error", text: `Nieprawidłowy kod. ${attempts_remaining ?? 3 - next} prób pozostało.` });
+    } catch {
+      setMsg({ tone: "error", text: "Nie udało się zweryfikować kodu. Spróbuj ponownie." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resendEmail2faCode() {
+    if (busy || email2faSending) return;
+    setEmail2faSending(true); setMsg(null);
+    try {
+      const result = await send2faEmailCode("login");
+      if (result.ok && result.challenge_id) {
+        setEmailChallengeId(result.challenge_id);
+        setEmail2faCode("");
+        setEmail2faAttempts(0);
+        setMsg({ tone: "info", text: "Wysłaliśmy nowy kod na Twój adres e-mail." });
+      } else {
+        setMsg({ tone: "error", text: "Nie udało się wysłać kodu. " + (result.error ?? "") });
+      }
+    } catch {
+      setMsg({ tone: "error", text: "Nie udało się wysłać kodu. Spróbuj ponownie." });
+    } finally {
+      setEmail2faSending(false);
+    }
   }
 
   async function onReset(e: FormEvent) {
@@ -391,6 +508,32 @@ function AuthPage() {
           <button type="button" disabled={busy} onClick={async () => {
             await supabase.auth.signOut();
             setMode("login"); setMfaFactorId(null); setMsg(null);
+          }} className="text-sm text-muted-foreground underline-offset-4 hover:underline">Anuluj i wyloguj</button>
+        </form>
+      </AuthShell>
+    );
+  }
+
+  if (mode === "email-2fa") {
+    return (
+      <AuthShell step="Weryfikacja e-mail" title="Kod z e-mail" lead="Wysłaliśmy 6-cyfrowy kod na Twój adres e-mail. Wpisz go poniżej, aby dokończyć logowanie.">
+        <form onSubmit={onEmail2faVerify} noValidate className="space-y-5">
+          <div className="space-y-2">
+            <Label htmlFor="email-2fa-code">Kod weryfikacyjny</Label>
+            <Input id="email-2fa-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={email2faCode}
+              aria-invalid={!!(msg && msg.tone === "error")} placeholder="000000"
+              className="h-11 bg-background/60 tracking-[0.3em]" onChange={(e) => setEmail2faCode(e.target.value)} autoFocus />
+          </div>
+          {msg && <AuthNotice tone={msg.tone}>{msg.text}</AuthNotice>}
+          <Button type="submit" className="h-11 w-full uppercase tracking-[0.15em]" disabled={busy || email2faSending}>
+            {busy ? "Weryfikacja…" : "Potwierdź kod"}
+          </Button>
+          <button type="button" disabled={busy || email2faSending} onClick={resendEmail2faCode} className="text-sm text-gold underline-offset-4 hover:underline">
+            {email2faSending ? "Wysyłanie…" : "Wyślij nowy kod"}
+          </button>
+          <button type="button" disabled={busy} onClick={async () => {
+            await supabase.auth.signOut();
+            setMode("login"); setEmailChallengeId(null); setEmail2faCode(""); setEmail2faAttempts(0); setMsg(null);
           }} className="text-sm text-muted-foreground underline-offset-4 hover:underline">Anuluj i wyloguj</button>
         </form>
       </AuthShell>

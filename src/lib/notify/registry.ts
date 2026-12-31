@@ -9,6 +9,7 @@ export const VARIABLES: VarDef[] = [
   { key: "imie", label: "Imię", sample: "Jan" },
   { key: "nazwisko", label: "Nazwisko", sample: "Kowalski" },
   { key: "email", label: "Adres e-mail", sample: "jan@example.com" },
+  { key: "kod_weryfikacyjny", label: "Kod weryfikacyjny 2FA", sample: "123456", sensitive: true },
   { key: "nazwa_platformy", label: "Nazwa platformy (automatycznie)", sample: "Tata Na Baczności" },
   { key: "tytul_materialu", label: "Tytuł materiału", sample: "Ojciec w czasach próby" },
   { key: "kwota", label: "Kwota", sample: "49,00 zł" },
@@ -84,6 +85,8 @@ const DEFS_RAW = [
     { subject: "Ustaw nowe hasło", heading: "Reset hasła", lines: [hi, "Otrzymaliśmy prośbę o zmianę hasła. Jeśli to nie Ty, zignoruj tę wiadomość."], cta: { label: "Ustaw nowe hasło", v: "link_do_potwierdzenia" } }),
   E("account_email_change", "konto", "Zmiana adresu e-mail", "Potwierdzenie nowego adresu.", "user", "auth",
     { subject: "Potwierdź zmianę adresu e-mail", heading: "Zmiana adresu e-mail", lines: [hi, "Potwierdź, że chcesz używać adresu {{email}}."], cta: { label: "Potwierdź zmianę", v: "link_do_potwierdzenia" } }),
+  E("account_2fa_code", "konto", "Kod weryfikacyjny 2FA", "Jednorazowy kod weryfikacyjny dwuskładnikowej wysyłany na e-mail.", "user", "integrated",
+    { subject: "Twój kod weryfikacyjny", heading: "Kod weryfikacyjny", lines: ["Użyj tego kodu, aby dokończyć logowanie lub włączyć weryfikację dwuskładnikową. Kod jest ważny 10 minut.", "Twój kod: {{kod_weryfikacyjny}}", "Jeśli nie prosiłeś o ten kod, zignoruj tę wiadomość — ktoś może próbować uzyskać dostęp do Twojego konta."] }),
 
   E("library_access_granted", "biblioteka", "Przyznanie dostępu do materiału", "Administrator przyznał dostęp.", "user", "pending",
     { subject: "Masz dostęp: {{tytul_materialu}}", heading: "Dostęp przyznany", lines: [hi, "Otrzymałeś dostęp do materiału „{{tytul_materialu}}”."], cta: { label: "Otwórz materiał", v: "link_do_materialu" } }),
