@@ -34,6 +34,7 @@ type UserDetailResult = AdminUser & {
   providers: string[];
   isSelf: boolean;
   canManage: boolean;
+  banned_until: string | null;
 };
 
 type EdgeErrorBody = {
@@ -89,4 +90,28 @@ export async function setUserRole({
   data: { id: string; role: UserRole; grant: boolean };
 }): Promise<{ ok: true }> {
   return invokeUsers<{ ok: true }>({ action: "setUserRole", ...data });
+}
+
+export async function banUser({ data }: { data: { id: string; reason: string } }): Promise<{ ok: true }> {
+  return invokeUsers<{ ok: true }>({ action: "banUser", ...data });
+}
+
+export async function suspendUser({
+  data,
+}: {
+  data: { id: string; until: string; reason: string };
+}): Promise<{ ok: true }> {
+  return invokeUsers<{ ok: true }>({ action: "suspendUser", ...data });
+}
+
+export async function adminResetPassword({ data }: { data: { id: string } }): Promise<{ ok: true }> {
+  return invokeUsers<{ ok: true }>({ action: "adminResetPassword", ...data });
+}
+
+export async function resetUser2fa({ data }: { data: { id: string } }): Promise<{ ok: true }> {
+  return invokeUsers<{ ok: true }>({ action: "resetUser2fa", id: data.id });
+}
+
+export async function unbanUser({ data }: { data: { id: string } }): Promise<{ ok: true }> {
+  return invokeUsers<{ ok: true }>({ action: "unbanUser", id: data.id });
 }

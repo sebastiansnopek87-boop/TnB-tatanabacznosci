@@ -197,7 +197,7 @@ export function TwoFactorCard({ user }: { user: User }) {
     queryKey: ["my-2fa-settings", user.id],
     queryFn: get2faSettings,
   });
-  const [mode, setMode] = useState<"overview" | "enroll-email" | "enroll-totp" | "confirm-none">("overview");
+  const [mode, setMode] = useState<"overview" | "enroll-email-select" | "enroll-email" | "enroll-totp" | "confirm-none">("overview");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ tone: "ok" | "error" | "info"; text: string } | null>(null);
   // Email enrollment
@@ -216,22 +216,27 @@ export function TwoFactorCard({ user }: { user: User }) {
     await qc.invalidateQueries({ queryKey: ["my-2fa-settings", user.id] });
   }
 
-  async function chooseEmail() {
-    setMode("enroll-email");
-    setMsg({ tone: "info", text: "Wysyłamy kod weryfikacyjny na Twój adres e-mail…" });
+  function chooseEmail() {
+    setMsg(null);
+    setEmailChallengeId(null);
+    setEmailCode("");
+    setMode("enroll-email-select");
+  }
+
+  async function sendEmailCode() {
+    setMsg(null);
     setBusy(true);
     try {
       const result = await send2faEmailCode("enroll");
       if (result.ok && result.challenge_id) {
         setEmailChallengeId(result.challenge_id);
+        setMode("enroll-email");
         setMsg({ tone: "info", text: "Wpisz kod, który wysłaliśmy na Twój adres e-mail." });
       } else {
-        setMsg({ tone: "error", text: "Nie udało się wysłać kodu. " + (result.error ?? "") });
-        setMode("overview");
+        setMsg({ tone: "error", text: "Nie udało się wysłać kodu. Spróbuj ponownie." });
       }
-    } catch {
-      setMsg({ tone: "error", text: "Nie udało się wysłać kodu. Spróbuj ponownie." });
-      setMode("overview");
+    } catch (e) {
+      setMsg({ tone: "error", text: e instanceof Error && e.message.trim() ? e.message : "Nie udało się wysłać kodu. Spróbuj ponownie." });
     } finally {
       setBusy(false);
     }
@@ -367,6 +372,14 @@ export function TwoFactorCard({ user }: { user: User }) {
               <Button className="mt-3" disabled={!acknowledged || busy} onClick={confirmNone}>Potwierdź i pozostaw bez 2FA</Button>
             </div>
           )}
+        </div>
+      )}
+
+      {mode === "enroll-email-select" && (
+        <div className="space-y-4">
+          <p className="text-sm">Wyślemy kod weryfikacyjny na adres <strong className="break-all text-foreground">{user.email}</strong>.</p>
+          <Button disabled={busy} onClick={sendEmailCode}>{busy ? "Wysyłanie…" : "Zatwierdź i wyślij kod"}</Button>
+          <Button variant="outline" disabled={busy} onClick={() => { setMode("overview"); setMsg(null); }}>Anuluj</Button>
         </div>
       )}
 

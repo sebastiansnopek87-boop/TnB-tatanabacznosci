@@ -246,6 +246,24 @@ describe("source contracts", () => {
     expect(auth).toMatch(/onClick=\{\(\) => oauth\("apple"\)\}/);
   });
 
+  it("email 2FA enrollment separates method choice from sending the code", () => {
+    const src = read("src/components/account/AccountForms.tsx");
+    expect(src).toContain('enroll-email-select');
+    expect(src).toContain("Zatwierdź i wyślij kod");
+    const choose = src.slice(src.indexOf("function chooseEmail"), src.indexOf("async function sendEmailCode"));
+    expect(choose).toContain('setMode("enroll-email-select")');
+    expect(choose).not.toContain("send2faEmailCode");
+    expect(src).toContain('send2faEmailCode("enroll")');
+    expect(src).toContain("e instanceof Error && e.message.trim() ? e.message");
+  });
+
+  it("totp_required is shown for every sign-in and OAuth completes through 2FA", () => {
+    const totpBlock = auth.slice(auth.indexOf('if (state === "totp_required")'), auth.indexOf('if (state === "email_required")'));
+    expect(totpBlock).not.toMatch(/adminOnly/);
+    expect(auth).toContain('if (result.s === "signed-in") return completeSignIn()');
+    expect(auth).toContain("e instanceof Error && e.message.trim() ? e.message");
+  });
+
   it("the page reports password errors through the shared text and keeps the admin-only role check", () => {
     expect(auth).toContain("passwordLoginText(error)");
     expect(auth).not.toMatch(/function loginError|function linkError/);

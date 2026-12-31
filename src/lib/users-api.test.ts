@@ -6,7 +6,7 @@ vi.mock("@/integrations/supabase/client", () => ({
   supabase: { auth: { getSession }, functions: { invoke } },
 }));
 
-import { getUserDetail, listUsers, setUserRole } from "./api/users";
+import { adminResetPassword, banUser, getUserDetail, listUsers, resetUser2fa, setUserRole, suspendUser, unbanUser } from "./api/users";
 
 beforeEach(() => {
   invoke.mockReset().mockResolvedValue({ data: { ok: true }, error: null });
@@ -20,8 +20,13 @@ describe("users SPA contract", () => {
       listUsers({ data: { q: "jan", role: "admin", status: "confirmed", page: 0 } }),
       getUserDetail({ data: { id } }),
       setUserRole({ data: { id, role: "moderator", grant: true } }),
+      banUser({ data: { id, reason: "złamanie regulaminu" } }),
+      suspendUser({ data: { id, until: "2027-02-01T12:00:00.000Z", reason: "zawieszenie" } }),
+      adminResetPassword({ data: { id } }),
+      resetUser2fa({ data: { id } }),
+      unbanUser({ data: { id } }),
     ]);
-    expect(invoke).toHaveBeenCalledTimes(3);
+    expect(invoke).toHaveBeenCalledTimes(8);
     expect(invoke).toHaveBeenCalledWith("tnb-users", {
       body: { action: "listUsers", q: "jan", role: "admin", status: "confirmed", page: 0 },
       headers: { Authorization: "Bearer admin-token" },
@@ -32,6 +37,26 @@ describe("users SPA contract", () => {
     });
     expect(invoke).toHaveBeenCalledWith("tnb-users", {
       body: { action: "setUserRole", id, role: "moderator", grant: true },
+      headers: { Authorization: "Bearer admin-token" },
+    });
+    expect(invoke).toHaveBeenCalledWith("tnb-users", {
+      body: { action: "banUser", id, reason: "złamanie regulaminu" },
+      headers: { Authorization: "Bearer admin-token" },
+    });
+    expect(invoke).toHaveBeenCalledWith("tnb-users", {
+      body: { action: "suspendUser", id, until: "2027-02-01T12:00:00.000Z", reason: "zawieszenie" },
+      headers: { Authorization: "Bearer admin-token" },
+    });
+    expect(invoke).toHaveBeenCalledWith("tnb-users", {
+      body: { action: "adminResetPassword", id },
+      headers: { Authorization: "Bearer admin-token" },
+    });
+    expect(invoke).toHaveBeenCalledWith("tnb-users", {
+      body: { action: "resetUser2fa", id },
+      headers: { Authorization: "Bearer admin-token" },
+    });
+    expect(invoke).toHaveBeenCalledWith("tnb-users", {
+      body: { action: "unbanUser", id },
       headers: { Authorization: "Bearer admin-token" },
     });
   });
@@ -51,11 +76,16 @@ describe("users SPA contract", () => {
 
   it("keeps the Edge action schema, role gates and role invariants explicit", () => {
     const edge = readFileSync(new URL("../../supabase/functions/tnb-users/index.ts", import.meta.url), "utf8");
-    for (const action of ["listUsers", "getUserDetail", "setUserRole"]) {
+    for (const action of ["listUsers", "getUserDetail", "setUserRole", "banUser", "suspendUser", "adminResetPassword", "resetUser2fa", "unbanUser"]) {
       expect(edge).toContain('z.literal("' + action + '")');
       expect(edge).toContain("case \"" + action + "\"");
     }
     expect(edge).toContain("await requireAdmin(ctx, actorId)");
+    expect(edge).toContain("await requireReady2fa(ctx, actorId)");
+    expect(edge).toContain('ban_duration: "876000h"');
+    expect(edge).toContain("resetPasswordForEmail");
+    expect(edge).toContain("account_blocked");
+    expect(edge).toContain("data.reused === true");
     expect(edge).toContain("await requireSuperadmin(ctx, actorId)");
     expect(edge).toContain("admin_set_user_role");
     expect(edge).toContain("roleErrorMessages");

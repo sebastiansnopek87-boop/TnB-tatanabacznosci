@@ -2,9 +2,9 @@ import { commentAccess, setCommentApproval } from "@/lib/api/article-comment-acc
 import { adminRecordSearch } from "@/lib/admin-record-search";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Fragment, useState, useEffect } from "react";
+import { Fragment, useState, useEffect, type MouseEvent } from "react";
 import { toast } from "sonner";
-import { listUsers, getUserDetail, setUserRole, ROLE_VALUES } from "@/lib/api/users";
+import { listUsers, getUserDetail, setUserRole, banUser, suspendUser, adminResetPassword, resetUser2fa, unbanUser, ROLE_VALUES } from "@/lib/api/users";
 import { errMsg, fmtDate } from "@/components/admin/format";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -75,28 +75,78 @@ function UsersPage() {
   );
 }
 
+type AccountAction = "ban" | "suspend" | "reset" | "reset-2fa" | "unban";
+
 function UserDetail({ id }: { id: string }) {
   const qc = useQueryClient();
   const { data: u, error } = useQuery({ queryKey: ["admin-user", id], queryFn: () => getUserDetail({ data: { id } }) });
   const [confirm, setConfirm] = useState<{ role: string; grant: boolean } | null>(null);
+  const [accountAction, setAccountAction] = useState<AccountAction | null>(null);
+  const [reason, setReason] = useState("");
+  const [untilLocal, setUntilLocal] = useState("");
+  const [resetAck, setResetAck] = useState(false);
   const m = useMutation({
     mutationFn: (v: { role: string; grant: boolean }) => setUserRole({ data: { id, role: v.role as never, grant: v.grant } }),
     onSuccess: () => { toast.success("Zapisano zmianę roli."); qc.invalidateQueries({ queryKey: ["admin-user", id] }); qc.invalidateQueries({ queryKey: ["admin-users"] }); },
     onError: (e) => toast.error(errMsg(e)),
   });
+  const accountM = useMutation({
+    mutationFn: async () => {
+      if (accountAction === "ban") return banUser({ data: { id, reason: reason.trim() } });
+      if (accountAction === "suspend") return suspendUser({ data: { id, until: new Date(untilLocal).toISOString(), reason: reason.trim() } });
+      if (accountAction === "reset-2fa") return resetUser2fa({ data: { id } });
+      if (accountAction === "unban") return unbanUser({ data: { id } });
+      return adminResetPassword({ data: { id } });
+    },
+    onSuccess: () => {
+      toast.success(accountAction === "ban" ? "Konto zostało zablokowane." : accountAction === "suspend" ? "Konto zostało zawieszone." : accountAction === "reset-2fa" ? "Zresetowano weryfikację dwuskładnikową TNB." : accountAction === "unban" ? "Konto zostało odblokowane." : "Wysłano link do resetu hasła.");
+      setAccountAction(null); setReason(""); setUntilLocal(""); setResetAck(false);
+      qc.invalidateQueries({ queryKey: ["admin-user", id] });
+      qc.invalidateQueries({ queryKey: ["admin-users"] });
+    },
+    onError: (e) => toast.error(errMsg(e)),
+  });
   if (error) return <p className="text-sm text-destructive">{errMsg(error)}</p>;
   if (!u) return <p className="text-sm text-muted-foreground">Ładowanie…</p>;
+  const accountBusy = accountM.isPending;
   const rows: Array<[string, string]> = [
     ["TNB ID", u.tnb_id ?? "—"], ["E-mail", u.email ?? "—"], ["Imię i nazwisko", u.name ?? "—"], ["Nick", u.nick ?? "—"],
     ["Rejestracja", fmtDate(u.created_at)], ["Ostatnie logowanie", fmtDate(u.last_sign_in_at)],
-    ["E-mail potwierdzony", u.confirmed ? "Tak" : "Nie"], ["Status konta", u.banned ? "Zablokowane" : u.confirmed ? "Aktywne" : "Czeka na potwierdzenie e-maila"],
+    ["E-mail potwierdzony", u.confirmed ? "Tak" : "Nie"],
+    ["Status konta", u.banned ? (u.banned_until ? `Zablokowane do ${fmtDate(u.banned_until)}` : "Zablokowane") : u.confirmed ? "Aktywne" : "Czeka na potwierdzenie e-maila"],
     ["Sposób logowania", u.providers.map((p) => (p === "email" ? "e-mail i hasło" : p === "google" ? "Google" : p === "apple" ? "Apple" : p)).join(", ") || "—"],
   ];
+  function openAccount(action: AccountAction) {
+    setAccountAction(action); setReason(""); setUntilLocal(""); setResetAck(false);
+  }
+  function submitAccount(e: MouseEvent<HTMLButtonElement>) {
+    e.preventDefault();
+    if (accountBusy) return;
+    if (accountAction === "ban" && !reason.trim()) return;
+    if (accountAction === "suspend") {
+      if (!reason.trim() || !untilLocal) return;
+      const untilMs = new Date(untilLocal).getTime();
+      if (!Number.isFinite(untilMs) || untilMs <= Date.now()) return;
+    }
+    if (accountAction === "reset" && !resetAck) return;
+    accountM.mutate();
+  }
   return (
     <div className="space-y-5 text-sm">
       <dl className="grid grid-cols-[auto,1fr] gap-x-4 gap-y-1.5">
         {rows.map(([k, v]) => <Fragment key={k}><dt className="text-muted-foreground">{k}</dt><dd className="break-all">{v}</dd></Fragment>)}
       </dl>
+      <div>
+        <h3 className="eyebrow text-gold">Konto</h3>
+        <p className="mt-2 text-xs text-muted-foreground">Blokada, zawieszenie i reset hasła są niezależne od zmiany ról. Reset wysyła link na zapisany adres konta — tylko po zweryfikowanym zgłoszeniu.</p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Button size="sm" variant="outline" disabled={accountBusy} onClick={() => openAccount("ban")}>Zablokuj konto</Button>
+          <Button size="sm" variant="outline" disabled={accountBusy} onClick={() => openAccount("suspend")}>Zawieś konto</Button>
+          {u.banned && <Button size="sm" variant="outline" disabled={accountBusy} onClick={() => openAccount("unban")}>Odblokuj konto</Button>}
+          <Button size="sm" variant="outline" disabled={accountBusy} onClick={() => openAccount("reset-2fa")}>Zresetuj 2FA</Button>
+          <Button size="sm" variant="outline" disabled={accountBusy} onClick={() => openAccount("reset")}>Wyślij link do resetu hasła</Button>
+        </div>
+      </div>
       <CommentApproval id={id} />
       <div>
         <h3 className="eyebrow text-gold">Role</h3>
@@ -126,6 +176,49 @@ function UserDetail({ id }: { id: string }) {
           <AlertDialogFooter>
             <AlertDialogCancel>Anuluj</AlertDialogCancel>
             <AlertDialogAction onClick={() => { if (confirm) m.mutate(confirm); setConfirm(null); }}>Potwierdź</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <AlertDialog open={!!accountAction} onOpenChange={(o) => { if (!o && !accountBusy) { setAccountAction(null); setReason(""); setUntilLocal(""); setResetAck(false); } }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {accountAction === "ban" ? "Zablokować konto?" : accountAction === "suspend" ? "Zawiesić konto?" : accountAction === "reset-2fa" ? "Zresetować weryfikację dwuskładnikową TNB?" : accountAction === "unban" ? "Odblokować konto?" : "Wysłać link do resetu hasła?"}
+            </AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-3 text-sm text-muted-foreground">
+                <p>Konto: <span className="text-foreground">{u.email ?? u.tnb_id ?? id}</span>{u.isSelf ? " — to Twoje własne konto." : ""}</p>
+                {accountAction === "ban" && <p>Blokada jest długoterminowa (ok. 100 lat w Auth). Odcina nowe logowanie. Aktywne sesje mogą wygasnąć z opóźnieniem.</p>}
+                {accountAction === "suspend" && <p>Zawieszenie odcina logowanie do podanego terminu. Nie skraca dłuższej, już aktywnej blokady.</p>}
+                {accountAction === "reset" && <p>Na zapisany adres e-mail konta zostanie wysłany link do ustawienia nowego hasła. Nie zdejmuje blokady ani 2FA. Potwierdź, że zweryfikowałeś zgłoszenie (formularz lub e-mail).</p>}
+                {accountAction === "reset-2fa" && <p>Resetuje weryfikację dwuskładnikową użytkownika do braku. Usuwa ustawienie metody (e-mail lub Authenticator) oraz dotychczasowe kody e-mail. Użytkownik będzie mógł się zalogować bez 2FA i ponownie ją włączyć w ustawieniach konta. Nie zmienia hasła ani blokady. Użyj, gdy użytkownik nie może się zalogować z powodu 2FA (np. utracił dostęp do aplikacji autoryzującej lub kod e-mail nie dociera).</p>}
+                {accountAction === "unban" && <p>Zdejmuje aktywną blokadę lub zawieszenie konta. Użytkownik będzie mógł się ponownie zalogować po podaniu hasła. Nie zmienia 2FA.</p>}
+                {(accountAction === "ban" || accountAction === "suspend") && (
+                  <label className="block space-y-1 text-foreground">
+                    <span>Powód</span>
+                    <Input value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} aria-label="Powód" />
+                  </label>
+                )}
+                {accountAction === "suspend" && (
+                  <label className="block space-y-1 text-foreground">
+                    <span>Do kiedy</span>
+                    <Input type="datetime-local" value={untilLocal} onChange={(e) => setUntilLocal(e.target.value)} aria-label="Termin zawieszenia" />
+                  </label>
+                )}
+                {accountAction === "reset" && (
+                  <label className="flex items-start gap-2 text-foreground">
+                    <input type="checkbox" checked={resetAck} onChange={(e) => setResetAck(e.target.checked)} className="mt-1" />
+                    <span>Zweryfikowałem zgłoszenie i chcę wysłać link resetu na adres tego konta.</span>
+                  </label>
+                )}
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={accountBusy}>Anuluj</AlertDialogCancel>
+            <AlertDialogAction disabled={accountBusy || (accountAction === "ban" && !reason.trim()) || (accountAction === "suspend" && (!reason.trim() || !untilLocal)) || (accountAction === "reset" && !resetAck)} onClick={submitAccount}>
+              {accountBusy ? "Zapisywanie…" : "Potwierdź"}
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

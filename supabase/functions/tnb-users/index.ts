@@ -45,6 +45,20 @@ const RequestSchema = z.discriminatedUnion("action", [
   }),
   z.object({ action: z.literal("get2faSettings") }),
   z.object({
+    action: z.literal("banUser"),
+    id: z.string().uuid(),
+    reason: z.string().trim().min(1).max(200),
+  }),
+  z.object({
+    action: z.literal("suspendUser"),
+    id: z.string().uuid(),
+    until: z.string().datetime(),
+    reason: z.string().trim().min(1).max(200),
+  }),
+  z.object({ action: z.literal("adminResetPassword"), id: z.string().uuid() }),
+  z.object({ action: z.literal("resetUser2fa"), id: z.string().uuid() }),
+  z.object({ action: z.literal("unbanUser"), id: z.string().uuid() }),
+  z.object({
     action: z.literal("set2faMethod"),
     method: z.enum(["none", "totp"]),
     noticeVersion: z.string().max(100).optional(),
@@ -272,7 +286,10 @@ async function handleSet2faMethod(ctx: Context, userId: string, method: "none" |
 
 async function handleSend2faEmailCode(ctx: Context, userId: string, purpose: "login" | "enroll"): Promise<Response> {
   const smtpState = smtpConfig();
-  if (!smtpState.configured) throw new ApiError("Wysyłka e-mail jest teraz niedostępna.", 503, "smtp_not_configured");
+  if (!smtpState.configured) {
+    const suffix = purpose === "login" ? " Jeśli problem się powtarza, skontaktuj się z obsługą." : "";
+    throw new ApiError("Wysyłka e-mail jest teraz niedostępna." + suffix, 503, "smtp_not_configured");
+  }
 
   // Get recipient: verified_email for login, auth.users email for enroll
   let recipient: string | null = null;
@@ -308,6 +325,14 @@ async function handleSend2faEmailCode(ctx: Context, userId: string, purpose: "lo
     return Response.json({ ok: false, error: errCode, message: msg }, { status });
   }
 
+  // tnb_2fa_issue always creates a fresh challenge via upsert — the reused branch is a safety net.
+  if (data.reused === true) {
+    if (!data.sent_at) {
+      throw new ApiError("Nie udało się wysłać kodu e-mail. Spróbuj ponownie po chwili.", 503, "smtp_send_failed");
+    }
+    return Response.json({ ok: true, challenge_id: data.challenge_id });
+  }
+
   // Send the email — code is only in the message body, never in logs or responses.
   const sender = smtpSender();
   const subject = "Twój kod weryfikacyjny — Tata Na Baczności";
@@ -323,7 +348,8 @@ async function handleSend2faEmailCode(ctx: Context, userId: string, purpose: "lo
   } catch (e) {
     // Failed send invalidates only the issued challenge.
     console.error("2FA email send failed");
-    throw new ApiError("Nie udało się wysłać kodu e-mail. Spróbuj ponownie.", 503, "smtp_send_failed");
+    const suffix = purpose === "login" ? " Jeśli problem się powtarza, skontaktuj się z obsługą." : "";
+    throw new ApiError("Nie udało się wysłać kodu e-mail. Spróbuj ponownie." + suffix, 503, "smtp_send_failed");
   }
 
   return Response.json({ ok: true, challenge_id: data.challenge_id });
@@ -501,6 +527,93 @@ async function isSuperadmin(ctx: Context, userId: string): Promise<boolean> {
   return hasRole(ctx, userId, "superadmin");
 }
 
+// TNB 2FA readiness check for sensitive account actions (separate from Supabase Auth MFA/AAL).
+async function requireReady2fa(ctx: Context, userId: string): Promise<void> {
+  const { data, error } = await ctx.supabaseAdmin.rpc("tnb_2fa_state", {
+    _user_id: userId,
+    _session_id: ctx.userClaims?.sessionId ?? null,
+    _aal: ctx.userClaims?.aal ?? null,
+  });
+  if (error || !data) {
+    throw new ApiError("Nie udało się sprawdzić weryfikacji dwuskładnikowej.", 503, "mfa_unavailable");
+  }
+  if (data.state !== "ready") {
+    throw new ApiError("Wymagane jest uwierzytelnienie dwuskładnikowe TNB.", 403, "tnb_2fa_required");
+  }
+}
+
+// Check whether an Auth user is currently banned (banned_until in the future).
+function accountIsBlocked(user: AuthUser): boolean {
+  return !!(user.banned_until && new Date(user.banned_until) > new Date());
+}
+
+// Read a user from Auth Admin API, throw a proper ApiError on failure.
+async function readAuthUser(ctx: Context, id: string): Promise<AuthUser> {
+  const { data, error } = await ctx.supabaseAdmin.auth.admin.getUserById(id);
+  if (error || !data.user) {
+    throw new ApiError("Nie znaleziono użytkownika.", 404, "user_not_found");
+  }
+  return data.user as AuthUser;
+}
+
+// Insert a pending moderation event and return its id for atomic settlement.
+async function writePendingModeration(
+  ctx: Context,
+  event: { type: string; actor: string; objectId: string; detail?: string },
+): Promise<string> {
+  const { data, error } = await ctx.supabaseAdmin.from("admin_events").insert({
+    type: event.type,
+    actor: event.actor,
+    object_kind: "user",
+    object_id: event.objectId,
+    result: "pending",
+    detail: event.detail?.slice(0, 300) ?? null,
+  }).select("id").single();
+  if (error || !data) throw new ApiError("Nie udało się zapisać zdarzenia moderacji.", 503, "event_log_failed");
+  return data.id;
+}
+
+// Settle a pending moderation event only if it is still pending (never overwrite an atomically settled result).
+async function settleModeration(
+  ctx: Context,
+  eventId: string,
+  result: "ok" | "failed" | "denied",
+): Promise<void> {
+  try {
+    const { error: updError } = await ctx.supabaseAdmin
+      .from("admin_events")
+      .update({ result })
+      .eq("id", eventId)
+      .eq("result", "pending");
+    if (updError) console.error("admin event settle failed");
+  } catch {
+    console.error("admin event settle failed");
+  }
+}
+
+// Prevent banning/suspending the last active administrator.
+async function assertNotLastActiveAdmin(ctx: Context, targetId: string): Promise<void> {
+  const { data: adminRoles, error: rolesError } = await ctx.supabaseAdmin
+    .from("user_roles")
+    .select("user_id")
+    .eq("role", "admin");
+  if (rolesError) {
+    throw new ApiError("Nie udało się sprawdzić ról administratorów.", 503, "database_error");
+  }
+  // If the target is not an admin, there is no last-admin risk.
+  if (!(adminRoles ?? []).some((r: { user_id: string }) => r.user_id === targetId)) return;
+  const adminIds = (adminRoles ?? []).map((r: { user_id: string }) => r.user_id).filter((id: string) => id !== targetId);
+  if (adminIds.length === 0) {
+    throw new ApiError("Nie można zablokować ostatniego aktywnego administratora.", 400, "last_active_admin");
+  }
+  for (const adminId of adminIds) {
+    const { data: adminUser } = await ctx.supabaseAdmin.auth.admin.getUserById(adminId);
+    // Only a confirmed, unblocked admin can enter the panel and lift the ban.
+    if (adminUser?.user?.email_confirmed_at && !accountIsBlocked(adminUser.user as AuthUser)) return;
+  }
+  throw new ApiError("Nie można zablokować ostatniego aktywnego administratora.", 400, "last_active_admin");
+}
+
 async function listUsers(
   ctx: Context,
   actorId: string,
@@ -676,6 +789,239 @@ async function setUserRole(
 }
 
 
+// Global serialization lock for account moderation actions (ban/suspend).
+// Prevents two admins from simultaneously banning each other and locking out the panel.
+const ACCOUNT_MODERATION_LOCK_ID = "00000000-0000-0000-0000-000000000001";
+const STALE_LOCK_MS = 150000; // 2.5 minutes — exceeds Edge Function timeout
+
+async function acquireGlobalModerationLock(ctx: Context): Promise<string | null> {
+  const holder = crypto.randomUUID();
+  const staleBefore = new Date(Date.now() - STALE_LOCK_MS).toISOString();
+  for (let attempt = 0; attempt < 300; attempt++) {
+    // Delete stale locks held by crashed/timed-out invocations.
+    await ctx.supabaseAdmin
+      .from("moderation_locks")
+      .delete()
+      .eq("id", ACCOUNT_MODERATION_LOCK_ID)
+      .lt("acquired_at", staleBefore);
+    // Try to acquire — insert fails if row already exists (PK conflict).
+    const { error } = await ctx.supabaseAdmin.from("moderation_locks").insert({
+      id: ACCOUNT_MODERATION_LOCK_ID,
+      holder,
+      acquired_at: new Date().toISOString(),
+    });
+    if (!error) return holder;
+    // Lock is held — wait 100ms and retry.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return null;
+}
+
+async function releaseAccountLock(ctx: Context, holder: string | null): Promise<void> {
+  if (!holder) return;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const { error } = await ctx.supabaseAdmin
+        .from("moderation_locks")
+        .delete()
+        .eq("id", ACCOUNT_MODERATION_LOCK_ID)
+        .eq("holder", holder);
+      if (!error) return;
+    } catch {
+      /* Retry. */
+    }
+  }
+  console.error("account lock release failed");
+}
+
+async function banUser(ctx: Context, actorId: string, id: string, reason: string): Promise<{ ok: true; account_blocked: true }> {
+  await requireAdmin(ctx, actorId);
+  await requireReady2fa(ctx, actorId);
+  const eventId = await writePendingModeration(ctx, {
+    type: "banUser",
+    actor: actorId,
+    objectId: id,
+    detail: reason.slice(0, 200),
+  });
+  let lockHolder: string | null = null;
+  try {
+    lockHolder = await acquireGlobalModerationLock(ctx);
+    if (!lockHolder) {
+      throw new ApiError("Inna operacja na kontach jest w toku. Spróbuj ponownie za chwilę.", 503, "lock_busy");
+    }
+    await readAuthUser(ctx, id);
+    await assertNotLastActiveAdmin(ctx, id);
+    const { error, data } = await ctx.supabaseAdmin.auth.admin.updateUserById(id, { ban_duration: "876000h" });
+    if (error || !data?.user || !accountIsBlocked(data.user as AuthUser)) {
+      throw new ApiError("Nie udało się zablokować konta.", 503, "auth_admin_error");
+    }
+    await settleModeration(ctx, eventId, "ok");
+    return { ok: true, account_blocked: true };
+  } catch (error) {
+    if (error instanceof ApiError && (error.status === 400 || error.status === 403 || error.status === 404)) {
+      await settleModeration(ctx, eventId, "denied");
+    } else {
+      await settleModeration(ctx, eventId, "failed");
+    }
+    throw error;
+  } finally {
+    await releaseAccountLock(ctx, lockHolder);
+  }
+}
+
+async function suspendUser(ctx: Context, actorId: string, id: string, until: string, reason: string): Promise<{ ok: true }> {
+  await requireAdmin(ctx, actorId);
+  await requireReady2fa(ctx, actorId);
+  const eventId = await writePendingModeration(ctx, {
+    type: "suspendUser",
+    actor: actorId,
+    objectId: id,
+    detail: `${reason.slice(0, 200)}; until=${until}`,
+  });
+  let lockHolder: string | null = null;
+  try {
+    lockHolder = await acquireGlobalModerationLock(ctx);
+    if (!lockHolder) {
+      throw new ApiError("Inna operacja na kontach jest w toku. Spróbuj ponownie za chwilę.", 503, "lock_busy");
+    }
+    const target = await readAuthUser(ctx, id);
+    const currentBan = target.banned_until;
+    const requestedUntil = new Date(until);
+    if (!Number.isFinite(requestedUntil.getTime())) {
+      throw new ApiError("Nieprawidłowy termin zawieszenia.", 400, "invalid_input");
+    }
+    if (currentBan && new Date(currentBan) > requestedUntil) {
+      throw new ApiError("Konto ma już dłuższą blokadę. Nie można jej skrócić przez zawieszenie.", 400, "longer_ban_active");
+    }
+    await assertNotLastActiveAdmin(ctx, id);
+    const seconds = Math.ceil((requestedUntil.getTime() - Date.now()) / 1000);
+    if (!Number.isFinite(seconds) || seconds <= 0 || seconds >= 876000 * 3600) {
+      throw new ApiError("Podaj przyszły termin zawieszenia w dozwolonym zakresie.", 400, "invalid_until");
+    }
+    const { error, data } = await ctx.supabaseAdmin.auth.admin.updateUserById(id, { ban_duration: `${seconds}s` });
+    if (error || !data?.user) {
+      throw new ApiError("Nie udało się zawiesić konta.", 503, "auth_admin_error");
+    }
+    await settleModeration(ctx, eventId, "ok");
+    return { ok: true };
+  } catch (error) {
+    if (error instanceof ApiError && (error.status === 400 || error.status === 403 || error.status === 404)) {
+      await settleModeration(ctx, eventId, "denied");
+    } else {
+      await settleModeration(ctx, eventId, "failed");
+    }
+    throw error;
+  } finally {
+    await releaseAccountLock(ctx, lockHolder);
+  }
+}
+
+async function adminResetPassword(ctx: Context, actorId: string, id: string): Promise<{ ok: true }> {
+  await requireAdmin(ctx, actorId);
+  await requireReady2fa(ctx, actorId);
+  const eventId = await writePendingModeration(ctx, {
+    type: "adminResetPassword",
+    actor: actorId,
+    objectId: id,
+    detail: "Wysłano link do resetu hasła",
+  });
+  try {
+    const target = await readAuthUser(ctx, id);
+    const email = target.email?.trim();
+    if (!email) {
+      throw new ApiError("Konto nie ma adresu e-mail.", 400, "no_email");
+    }
+    // resetPasswordForEmail is a public Auth method, not an admin one.
+    const url = Deno.env.get("SUPABASE_URL");
+    const publishableKey = envKey("SUPABASE_PUBLISHABLE_KEYS", "SUPABASE_PUBLISHABLE_KEY", "SUPABASE_ANON_KEY");
+    if (!url || !publishableKey) {
+      throw new ApiError("Usługa jest chwilowo niedostępna.", 503, "backend_not_configured");
+    }
+    const publicClient = createClient(url, publishableKey, { auth: { flowType: "implicit" } });
+    const { error } = await publicClient.auth.resetPasswordForEmail(email, {
+      redirectTo: Deno.env.get("TNB_RESET_REDIRECT_URL") ?? "https://tatanabacznosci.pl/reset-password",
+    });
+    if (error) {
+      throw new ApiError("Nie udało się wysłać linku do resetu hasła.", 503, "auth_admin_error");
+    }
+    await settleModeration(ctx, eventId, "ok");
+    return { ok: true };
+  } catch (error) {
+    if (error instanceof ApiError && (error.status === 400 || error.status === 403 || error.status === 404)) {
+      await settleModeration(ctx, eventId, "denied");
+    } else {
+      await settleModeration(ctx, eventId, "failed");
+    }
+    throw error;
+  }
+}
+
+async function resetUser2fa(ctx: Context, actorId: string, id: string): Promise<{ ok: true }> {
+  await requireAdmin(ctx, actorId);
+  await requireReady2fa(ctx, actorId);
+  const eventId = await writePendingModeration(ctx, {
+    type: "resetUser2fa",
+    actor: actorId,
+    objectId: id,
+    detail: "Administracyjny reset 2FA TNB",
+  });
+  try {
+    await readAuthUser(ctx, id);
+    // Atomic RPC: resets user_2fa_settings to method='none', clears challenges,
+    // and settles the admin_events row from pending to ok in one transaction.
+    // If the event row is no longer pending, the function raises and the reset is rolled back.
+    const { error } = await ctx.supabaseAdmin.rpc("tnb_admin_reset_user_2fa", {
+      _user_id: id,
+      _event_id: eventId,
+      _actor_id: actorId,
+    });
+    if (error) {
+      throw new ApiError("Nie udało się zresetować weryfikacji dwuskładnikowej.", 503, "reset_2fa_failed");
+    }
+    // RPC settled the event atomically; mark as settled to prevent double-settle in catch.
+    return { ok: true };
+  } catch (error) {
+    if (error instanceof ApiError && (error.status === 400 || error.status === 403 || error.status === 404)) {
+      await settleModeration(ctx, eventId, "denied");
+    } else {
+      // settleModeration only updates WHERE result='pending', so it won't overwrite
+      // an atomically settled 'ok' from the RPC.
+      await settleModeration(ctx, eventId, "failed");
+    }
+    throw error;
+  }
+}
+
+async function unbanUser(ctx: Context, actorId: string, id: string): Promise<{ ok: true }> {
+  await requireAdmin(ctx, actorId);
+  await requireReady2fa(ctx, actorId);
+  const eventId = await writePendingModeration(ctx, {
+    type: "unbanUser",
+    actor: actorId,
+    objectId: id,
+    detail: "Zdjęcie blokady lub zawieszenia",
+  });
+  try {
+    const target = await readAuthUser(ctx, id);
+    if (!accountIsBlocked(target)) {
+      throw new ApiError("Konto nie jest zablokowane.", 400, "not_banned");
+    }
+    const { error, data } = await ctx.supabaseAdmin.auth.admin.updateUserById(id, { ban_duration: "none" });
+    if (error || !data?.user || accountIsBlocked(data.user as AuthUser)) {
+      throw new ApiError("Nie udało się odblokować konta.", 503, "auth_admin_error");
+    }
+    await settleModeration(ctx, eventId, "ok");
+    return { ok: true };
+  } catch (error) {
+    if (error instanceof ApiError && (error.status === 400 || error.status === 403 || error.status === 404)) {
+      await settleModeration(ctx, eventId, "denied");
+    } else {
+      await settleModeration(ctx, eventId, "failed");
+    }
+    throw error;
+  }
+}
+
 async function handleRequest(req: Request, ctx: Context): Promise<Response> {
     if (req.method !== "POST") {
       return Response.json(
@@ -728,6 +1074,16 @@ async function handleRequest(req: Request, ctx: Context): Promise<Response> {
           return await handleSend2faEmailCode(ctx, actorId, parsed.data.purpose);
         case "verify2faEmailCode":
           return await handleVerify2faEmailCode(ctx, actorId, parsed.data.purpose, parsed.data.challengeId, parsed.data.code);
+        case "banUser":
+          return Response.json(await banUser(ctx, actorId, parsed.data.id, parsed.data.reason));
+        case "suspendUser":
+          return Response.json(await suspendUser(ctx, actorId, parsed.data.id, parsed.data.until, parsed.data.reason));
+        case "adminResetPassword":
+          return Response.json(await adminResetPassword(ctx, actorId, parsed.data.id));
+        case "resetUser2fa":
+          return Response.json(await resetUser2fa(ctx, actorId, parsed.data.id));
+        case "unbanUser":
+          return Response.json(await unbanUser(ctx, actorId, parsed.data.id));
       }
     } catch (error) {
       if (error instanceof ApiError) {

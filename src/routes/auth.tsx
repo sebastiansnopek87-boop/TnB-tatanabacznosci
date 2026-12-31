@@ -112,13 +112,6 @@ function AuthPage() {
       return;
     }
     if (state === "totp_required") {
-      // Admin or user with TOTP — delegate to admin MFA check if admin, otherwise TOTP challenge.
-      if (adminOnly) {
-        const ok = await getAdminAccess();
-        if (ok) { toast.success("Zalogowano pomyślnie."); goAfter(); }
-        return;
-      }
-      // Non-admin with TOTP: use Supabase MFA challenge.
       const { factors, error: factorError } = await listMfaFactors();
       const verifiedFactor = factors.find((f) => f.status === "verified");
       if (factorError || !verifiedFactor) {
@@ -148,8 +141,8 @@ function AuthPage() {
         } else {
           setMsg({ tone: "error", text: "Nie udało się wysłać kodu. " + (result.error ?? "") });
         }
-      } catch {
-        setMsg({ tone: "error", text: "Nie udało się wysłać kodu weryfikacyjnego. Spróbuj ponownie." });
+      } catch (e) {
+        setMsg({ tone: "error", text: e instanceof Error && e.message.trim() ? e.message : "Nie udało się wysłać kodu weryfikacyjnego. Spróbuj ponownie." });
       } finally {
         setEmail2faSending(false);
       }
@@ -308,7 +301,7 @@ function AuthPage() {
     // "leaving": the browser is on its way to the provider — the form stays busy.
     if (result.s === "leaving") return;
     setBusy(false);
-    if (result.s === "signed-in") return goAfter();
+    if (result.s === "signed-in") return completeSignIn();
     sessionStorage.removeItem("tnb-social-entry");
     setMsg(socialNotice(result, provider));
   }
@@ -402,8 +395,8 @@ function AuthPage() {
       } else {
         setMsg({ tone: "error", text: "Nie udało się wysłać kodu. " + (result.error ?? "") });
       }
-    } catch {
-      setMsg({ tone: "error", text: "Nie udało się wysłać kodu. Spróbuj ponownie." });
+    } catch (e) {
+      setMsg({ tone: "error", text: e instanceof Error && e.message.trim() ? e.message : "Nie udało się wysłać kodu. Spróbuj ponownie." });
     } finally {
       setEmail2faSending(false);
     }
