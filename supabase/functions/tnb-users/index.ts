@@ -2,11 +2,13 @@ import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { corsHeaders as supabaseCorsHeaders } from "npm:@supabase/supabase-js@2.117.2/cors";
 import { readAdminMfaState } from "../_shared/admin-mfa.ts";
+import { smtpConfig, smtpSender, sendSmtpMail } from "../_shared/smtp.ts";
+import { layout } from "../_shared/email-layout.ts";
 
 type Context = {
   supabase: any;
   supabaseAdmin: any;
-  userClaims?: { id?: string; email?: string };
+  userClaims?: { id?: string; email?: string; sessionId?: string; aal?: string };
 };
 
 class ApiError extends Error {
@@ -40,6 +42,22 @@ const RequestSchema = z.discriminatedUnion("action", [
     id: z.string().uuid(),
     role: z.enum(Roles),
     grant: z.boolean(),
+  }),
+  z.object({ action: z.literal("get2faSettings") }),
+  z.object({
+    action: z.literal("set2faMethod"),
+    method: z.enum(["none", "totp"]),
+    noticeVersion: z.string().max(100).optional(),
+  }),
+  z.object({
+    action: z.literal("send2faEmailCode"),
+    purpose: z.enum(["login", "enroll"]),
+  }),
+  z.object({
+    action: z.literal("verify2faEmailCode"),
+    purpose: z.enum(["login", "enroll"]),
+    challengeId: z.string().uuid(),
+    code: z.string().regex(/^\d{6}$/),
   }),
 ]);
 
@@ -163,12 +181,19 @@ async function createRequestContext(req: Request): Promise<Context> {
     auth: { storage: undefined, persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
   });
 
+  // Extract session_id and aal from the verified token's JWT payload.
+  const jwtPayload = decodeJwtPayload(token);
+  const sessionId = typeof jwtPayload?.["session_id"] === "string" ? jwtPayload["session_id"] : undefined;
+  const aal = typeof jwtPayload?.["aal"] === "string" ? jwtPayload["aal"] : undefined;
+
   return {
     supabase,
     supabaseAdmin,
     userClaims: {
       id: userId,
       email: data.user.email ?? undefined,
+      sessionId,
+      aal,
     },
   };
 }
@@ -181,6 +206,157 @@ function addCors(response: Response, headers: Headers): Response {
     statusText: response.statusText,
     headers: merged,
   });
+}
+
+// Decode JWT payload to extract session_id and aal without verifying — the token is already verified by getUser().
+function decodeJwtPayload(token: string): Record<string, unknown> | null {
+  try {
+    const parts = token.split(".");
+    if (parts.length !== 3) return null;
+    const payload = atob(parts[1].replace(/-/g, "+").replace(/_/g, "/"));
+    return JSON.parse(decodeURIComponent(escape(payload)));
+  } catch {
+    return null;
+  }
+}
+
+// HMAC-SHA-256 hash of the 2FA code using a server secret.
+async function hmacCode(value: string): Promise<string> {
+  const secret = Deno.env.get("TNB_2FA_HMAC_SECRET") ?? envKey("SUPABASE_SECRET_KEYS", "SUPABASE_SECRET_KEY", "SUPABASE_SERVICE_ROLE_KEY");
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", enc.encode(secret ?? "tnb-fallback"), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = await crypto.subtle.sign("HMAC", key, enc.encode(value));
+  return Array.from(new Uint8Array(sig), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+// Generate a 6-digit code from CSPRNG, preserving leading zeros.
+function generateCode(): string {
+  const buf = new Uint32Array(1);
+  crypto.getRandomValues(buf);
+  return String(buf[0] % 1000000).padStart(6, "0");
+}
+
+async function get2faSettings(ctx: Context, userId: string): Promise<Response> {
+  const { data, error } = await ctx.supabaseAdmin.rpc("tnb_2fa_state", {
+    _user_id: userId,
+    _session_id: ctx.userClaims?.sessionId ?? null,
+    _aal: ctx.userClaims?.aal ?? null,
+  });
+  // Fail closed: a database/RPC error must NOT return a fake "ready" state —
+  // that would silently disable 2FA enforcement during an outage.
+  if (error || !data) {
+    throw new ApiError("Nie udało się sprawdzić ustawień bezpieczeństwa.", 503, "state_check_failed");
+  }
+  return Response.json(data);
+}
+
+async function handleSet2faMethod(ctx: Context, userId: string, method: "none" | "totp", noticeVersion?: string): Promise<Response> {
+  const { data, error } = await ctx.supabaseAdmin.rpc("tnb_2fa_set_method", {
+    _user_id: userId,
+    _session_id: ctx.userClaims?.sessionId ?? null,
+    _aal: ctx.userClaims?.aal ?? null,
+    _method: method,
+    _notice_version: noticeVersion ?? null,
+  });
+  if (error) throw new ApiError("Nie udało się zapisać ustawienia 2FA.", 500, "db_error");
+  if (!data?.ok) {
+    const errCode = data?.error ?? "unknown";
+    const msg = errCode === "session_not_ready" ? "Sesja nie jest gotowa do zmiany metody. Ukończ najpierw bieżące logowanie."
+      : errCode === "totp_aal2_required" ? "Aby użyć aplikacji Authenticator, najpierw zweryfikuj czynnik TOTP."
+      : errCode === "notice_version_required" ? "Wymagane jest potwierdzenie informacji o odpowiedzialności."
+      : "Nie udało się zapisać ustawienia 2FA.";
+    return Response.json({ ok: false, error: errCode, message: msg }, { status: 400 });
+  }
+  return Response.json(data);
+}
+
+async function handleSend2faEmailCode(ctx: Context, userId: string, purpose: "login" | "enroll"): Promise<Response> {
+  const smtpState = smtpConfig();
+  if (!smtpState.configured) throw new ApiError("Wysyłka e-mail jest teraz niedostępna.", 503, "smtp_not_configured");
+
+  // Get recipient: verified_email for login, auth.users email for enroll
+  let recipient: string | null = null;
+  if (purpose === "login") {
+    const { data: settings } = await ctx.supabaseAdmin.from("user_2fa_settings").select("verified_email").eq("user_id", userId).single();
+    recipient = settings?.verified_email ?? null;
+  } else {
+    const { data: authUser } = await ctx.supabaseAdmin.auth.admin.getUserById(userId);
+    recipient = authUser?.user?.email ?? null;
+  }
+  if (!recipient) throw new ApiError("Nie można ustalić adresu e-mail.", 400, "no_recipient");
+
+  const code = generateCode();
+  const codeHash = await hmacCode(code);
+
+  const { data, error } = await ctx.supabaseAdmin.rpc("tnb_2fa_issue", {
+    _user_id: userId,
+    _session_id: ctx.userClaims?.sessionId ?? null,
+    _aal: ctx.userClaims?.aal ?? null,
+    _purpose: purpose,
+    _code_hash: codeHash,
+    _recipient: recipient,
+  });
+  if (error) throw new ApiError("Nie udało się wygenerować kodu.", 500, "db_error");
+  if (!data?.ok) {
+    const errCode = data?.error ?? "unknown";
+    const status = errCode === "rate_limited" || errCode === "rate_limited_hourly" ? 429 : 400;
+    const msg = errCode === "rate_limited" ? "Zbyt często prosisz o kod. Odczekaj minutę i spróbuj ponownie."
+      : errCode === "rate_limited_hourly" ? "Osiągnąłeś limit kodów na godzinę. Spróbuj później."
+      : errCode === "not_applicable" ? "Kod e-mail nie jest wymagany dla tej sesji."
+      : errCode === "session_not_ready" ? "Sesja nie jest gotowa do wydania kodu."
+      : "Nie udało się wysłać kodu.";
+    return Response.json({ ok: false, error: errCode, message: msg }, { status });
+  }
+
+  // Send the email — code is only in the message body, never in logs or responses.
+  const sender = smtpSender();
+  const subject = "Twój kod weryfikacyjny — Tata Na Baczności";
+  const inner = `<h1>Kod weryfikacyjny</h1><p>Użyj tego kodu, aby dokończyć logowanie lub włączyć weryfikację dwuskładnikową. Kod jest ważny 10 minut.</p><p style="font-size:32px;font-weight:700;letter-spacing:0.3em;text-align:center;padding:20px 0;">${code}</p><p>Jeśli nie prosiłeś o ten kod, zignoruj tę wiadomość — ktoś może próbować uzyskać dostęp do Twojego konta.</p>`;
+  try {
+    await sendSmtpMail({
+      to: recipient,
+      from: sender,
+      subject,
+      html: layout(inner, "Tata Na Baczności", subject),
+      text: `Kod weryfikacyjny: ${code}\n\nKod jest ważny 10 minut. Jeśli nie prosiłeś o ten kod, zignoruj tę wiadomość.`,
+    });
+  } catch (e) {
+    // Failed send invalidates only the issued challenge.
+    console.error("2FA email send failed");
+    throw new ApiError("Nie udało się wysłać kodu e-mail. Spróbuj ponownie.", 503, "smtp_send_failed");
+  }
+
+  return Response.json({ ok: true, challenge_id: data.challenge_id });
+}
+
+async function handleVerify2faEmailCode(
+  ctx: Context,
+  userId: string,
+  purpose: "login" | "enroll",
+  challengeId: string,
+  code: string,
+): Promise<Response> {
+  const codeHash = await hmacCode(code);
+  const { data, error } = await ctx.supabaseAdmin.rpc("tnb_2fa_verify", {
+    _user_id: userId,
+    _session_id: ctx.userClaims?.sessionId ?? null,
+    _aal: ctx.userClaims?.aal ?? null,
+    _purpose: purpose,
+    _challenge_id: challengeId,
+    _code_hash: codeHash,
+  });
+  if (error) throw new ApiError("Nie udało się zweryfikować kodu.", 500, "db_error");
+  if (!data?.ok) {
+    const errCode = data?.error ?? "unknown";
+    const msg = errCode === "wrong_code" ? `Nieprawidłowy kod. Pozostało prób: ${data?.attempts_remaining ?? 0}.`
+      : errCode === "expired" ? "Kod wygasł. Poproś o nowy."
+      : errCode === "blocked" ? "Zbyt wiele nieudanych prób. Poproś o nowy kod."
+      : errCode === "already_used" ? "Ten kod został już użyty. Poproś o nowy."
+      : errCode === "no_challenge" ? "Nie znaleziono kodu. Poproś o nowy."
+      : "Nie udało się zweryfikować kodu.";
+    return Response.json({ ok: false, error: errCode, message: msg }, { status: 400 });
+  }
+  return Response.json({ ok: true });
 }
 
 function nonEmptyString(value: unknown): string | null {
@@ -544,6 +720,14 @@ async function handleRequest(req: Request, ctx: Context): Promise<Response> {
           return Response.json(
             await setUserRole(ctx, actorId, parsed.data.id, parsed.data.role, parsed.data.grant),
           );
+        case "get2faSettings":
+          return await get2faSettings(ctx, actorId);
+        case "set2faMethod":
+          return await handleSet2faMethod(ctx, actorId, parsed.data.method, parsed.data.noticeVersion);
+        case "send2faEmailCode":
+          return await handleSend2faEmailCode(ctx, actorId, parsed.data.purpose);
+        case "verify2faEmailCode":
+          return await handleVerify2faEmailCode(ctx, actorId, parsed.data.purpose, parsed.data.challengeId, parsed.data.code);
       }
     } catch (error) {
       if (error instanceof ApiError) {
