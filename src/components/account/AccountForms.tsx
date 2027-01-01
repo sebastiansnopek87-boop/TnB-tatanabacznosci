@@ -105,7 +105,7 @@ export function ProfileCard({ user, onSaved }: { user: User; onSaved: (u: User) 
           <dd className="mt-2 space-y-2 text-sm leading-relaxed text-muted-foreground">
             <p>TNB to skrót od Tata Na Baczności. Kolejne dwie litery to inicjały imienia i nazwiska, a sześć losowych cyfr odróżnia Cię od osób z takimi samymi inicjałami.</p>
             <p>{ident.data?.tnb_id.startsWith("TNBXX-")?"XX zastępuje brakujące inicjały. Uzupełnij imię i nazwisko poniżej, aby je nadać. ":""}Po nadaniu inicjałów numer pozostaje stały, nawet jeśli zmienisz nazwisko lub nick.</p>
-            <p>W przyszłości numer ma pomóc powiązać Twoje zaproszenia do społeczności z poleceniami, konkursami i rabatami. Program zaproszeń jeszcze nie działa.</p>
+            <p>Twój numer TnB jest identyfikatorem w społeczności. Wkrótce umożliwi powiązywanie zaproszeń z poleceniami, konkursami i rabatami. Program zaproszeń jest w przygotowaniu — pojawi się w kolejnej aktualizacji.</p>
           </dd>
         </div>
       </dl>

@@ -1,4 +1,4 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { z } from "zod";
@@ -58,6 +58,8 @@ function AuthPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
+  const [consentTerms, setConsentTerms] = useState(false);
+  const [consentPrivacy, setConsentPrivacy] = useState(false);
   // MFA flow: when an admin logs in and MFA is required, we store the factor id
   // and show a code-entry form before completing sign-in.
   const [mfaFactorId, setMfaFactorId] = useState<string | null>(null);
@@ -276,8 +278,10 @@ function AuthPage() {
     if (password.length > 72) return setFieldErr({ password: "Hasło może mieć najwyżej 72 znaki." });
     if (password.length < 8) return setFieldErr({ password: "Hasło musi mieć co najmniej 8 znaków." });
     if (password !== password2) return setFieldErr({ password: "Hasła nie są identyczne." });
+    if (!consentTerms || !consentPrivacy) return setMsg({ tone: "error", text: "Musisz zaakceptować Regulamin i Politykę prywatności, aby założyć konto." });
     setBusy(true); setMsg(null);
-    const { data, error } = await supabase.auth.signUp({ email: email.trim(), password, options: { emailRedirectTo: `${window.location.origin}/auth` } })
+    const consentAt = new Date().toISOString();
+    const { data, error } = await supabase.auth.signUp({ email: email.trim(), password, options: { emailRedirectTo: `${window.location.origin}/auth`, data: { consent_terms: consentTerms, consent_privacy: consentPrivacy, consent_terms_at: consentAt, consent_privacy_at: consentAt } } })
       .catch(() => ({ data: null, error: { name: "AuthRetryableFetchError", status: 0, code: undefined, message: "network" } }));
     setBusy(false);
     if (error) {
@@ -466,6 +470,16 @@ function AuthPage() {
             {fieldErr.password && <p className="text-xs text-destructive">{fieldErr.password}</p>}
           </div>
           {msg && <AuthNotice tone={msg.tone}>{msg.text}</AuthNotice>}
+          <div className="space-y-3 rounded-sm border border-border/60 p-4">
+            <label className="flex items-start gap-3 text-xs leading-relaxed text-foreground/80">
+              <input type="checkbox" checked={consentTerms} onChange={(e) => setConsentTerms(e.target.checked)} className="mt-0.5 accent-[var(--color-gold)]" />
+              <span>Akceptuję <Link to="/regulamin" target="_blank" rel="noopener noreferrer" className="text-gold underline">Regulamin</Link>. *</span>
+            </label>
+            <label className="flex items-start gap-3 text-xs leading-relaxed text-foreground/80">
+              <input type="checkbox" checked={consentPrivacy} onChange={(e) => setConsentPrivacy(e.target.checked)} className="mt-0.5 accent-[var(--color-gold)]" />
+              <span>Przeczytałem/am i akceptuję <Link to="/polityka-prywatnosci" target="_blank" rel="noopener noreferrer" className="text-gold underline">Politykę prywatności</Link>. *</span>
+            </label>
+          </div>
           <Button type="submit" className="h-11 w-full uppercase tracking-[0.15em]" disabled={busy}>
             {busy ? "Zakładanie konta…" : "Załóż konto"}
           </Button>

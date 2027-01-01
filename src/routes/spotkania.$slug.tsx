@@ -122,7 +122,7 @@ function Registration({ m }: { m: MeetingDetail }) {
   const navigate = useNavigate();
   const [userId, setUserId] = useState<string | null | undefined>(undefined);
   const [name, setName] = useState(""); const [email, setEmail] = useState(""); const [phone, setPhone] = useState("");
-  const [message, setMessage] = useState(""); const [consent, setConsent] = useState(false); const [website, setWebsite] = useState("");
+  const [message, setMessage] = useState(""); const [consentData, setConsentData] = useState(false); const [consentTerms, setConsentTerms] = useState(false); const [website, setWebsite] = useState("");
   const [err, setErr] = useState<string | null>(null); const [busy, setBusy] = useState(false);
   const started = useRef(Date.now());
 
@@ -157,7 +157,8 @@ function Registration({ m }: { m: MeetingDetail }) {
     if (m.kind==="live" && name.trim().length < 3) return setErr("Podaj imię i nazwisko.");
     if ((m.kind==="live"||email.trim()) && !/^\S+@\S+\.\S+$/.test(email.trim())) return setErr("Podaj poprawny adres e-mail.");
     if (phone.trim() && !/^\+?[0-9 ()-]{7,20}$/.test(phone.trim())) return setErr("Podaj poprawny numer telefonu.");
-    if (!consent) return setErr("Zaakceptuj wymagane zgody.");
+    if (!consentData) return setErr("Musisz wyrazić zgodę na przetwarzanie danych.");
+    if (!consentTerms) return setErr("Musisz zaakceptować Regulamin i Politykę prywatności.");
     setBusy(true);
     try {
       let guestKey:string|undefined;
@@ -182,10 +183,16 @@ function Registration({ m }: { m: MeetingDetail }) {
       <label className="block text-sm text-foreground/85">Numer telefonu (opcjonalnie)<input className={`${input} mt-1`} type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={20} autoComplete="tel" /></label>
       <label className="block text-sm text-foreground/85">Wiadomość do organizatora (opcjonalnie)<textarea className={`${input} mt-1 min-h-24`} value={message} onChange={(e) => setMessage(e.target.value)} maxLength={1000} /></label>
       <label className="absolute -left-[9999px]" aria-hidden="true">Strona www<input tabIndex={-1} autoComplete="off" value={website} onChange={(e) => setWebsite(e.target.value)} /></label>
-      <label className="flex items-start gap-3 text-xs leading-relaxed text-foreground/80">
-        <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5 accent-[var(--color-gold)]" />
-        <span>Wyrażam zgodę na przetwarzanie moich danych w celu obsługi zgłoszenia na spotkanie. Akceptuję <Link to="/regulamin" className="text-gold underline">Regulamin</Link> i <Link to="/polityka-prywatnosci" className="text-gold underline">Politykę prywatności</Link>. *</span>
-      </label>
+      <div className="space-y-3">
+        <label className="flex items-start gap-3 text-xs leading-relaxed text-foreground/80">
+          <input type="checkbox" checked={consentData} onChange={(e) => setConsentData(e.target.checked)} className="mt-0.5 accent-[var(--color-gold)]" />
+          <span>Wyrażam zgodę na przetwarzanie moich danych (imię i nazwisko, e-mail, opcjonalnie telefon i wiadomość) w celu obsługi zgłoszenia na spotkanie TNB. *</span>
+        </label>
+        <label className="flex items-start gap-3 text-xs leading-relaxed text-foreground/80">
+          <input type="checkbox" checked={consentTerms} onChange={(e) => setConsentTerms(e.target.checked)} className="mt-0.5 accent-[var(--color-gold)]" />
+          <span>Akceptuję <Link to="/regulamin" className="text-gold underline">Regulamin</Link> i <Link to="/polityka-prywatnosci" className="text-gold underline">Politykę prywatności</Link>. *</span>
+        </label>
+      </div>
       {err && <p role="alert" className="text-sm text-destructive">{err}</p>}
       <button type="submit" disabled={busy} className={btn}>{busy ? "Wysyłanie…" : m.kind === "online" ? "Zapisz się na webinar" : "Zapisz się na spotkanie LIVE"}</button>
     </form>

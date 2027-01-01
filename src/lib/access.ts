@@ -76,7 +76,7 @@ export function afterSignIn(input: { adminOnly: boolean; stored: unknown }): str
   return stored ?? "/moje-tnb";
 }
 
-export type Role = "guest" | "user" | "admin" | "superadmin";
+export type Role = "guest" | "user" | "moderator" | "editor" | "support" | "admin" | "superadmin";
 export type RouteAccess = "public" | "signed-in" | "admin";
 
 // Route areas of the SPA. Superadmin is not a route level: superadmin-only
@@ -94,4 +94,5 @@ export function mayOpen(role: Role, pathname: string): "open" | "sign-in" | "den
   if (role === "guest") return "sign-in";
   if (need === "signed-in") return "open";
   return role === "admin" || role === "superadmin" ? "open" : "denied";
+// moderator/editor/support są rolami personalnymi — nie otwierają panelu administratora.
 }

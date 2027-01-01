@@ -144,7 +144,7 @@ export function MaterialsTab({ aiOn, openId, setOpenId }: { aiOn: boolean; openI
           <td className="p-2">{fmt(m.updated_at)}</td>
           <td className="p-2"><div className="flex flex-wrap gap-1">
             <Button size="sm" onClick={() => setOpenId(m.id)}>Otwórz</Button>
-            {!m.handoff_id && !["rejected", "archived"].includes(m.status) && <Button size="sm" variant="outline" onClick={async () => { if (!confirm("Odrzucić materiał? Treść i wersje zostaną zachowane.")) return; const r = await fix(status({ data: { id: m.id, status: "rejected" } })); r.ok ? q.refetch() : toast.error(r.error); }}>Odrzuć</Button>}
+            {!m.handoff_id && !["rejected", "archived"].includes(m.status) && <Button size="sm" variant="outline" onClick={async () => { if (!confirm("Odrzucić materiał? Treść i wersje zostaną zachowane.")) return; const r = await fix(status({ data: { id: m.id, status: "rejected" } })); if (r.ok) q.refetch(); else toast.error(r.error); }}>Odrzuć</Button>}
           </div></td></tr>)}</tbody>
       </table></div>}
     </div>

@@ -18,6 +18,7 @@ import { ModuleGate } from "@/components/tnb/ModuleGate";
 import { useModuleVisibility } from "@/hooks/use-module-visibility";
 import { PodcastPlaybackProvider } from "@/components/podcast/PodcastPlayback";
 import { ViewportSupportNotice } from "@/components/tnb/ViewportSupportNotice";
+import { VersionUpdateDialog } from "@/components/tnb/VersionUpdateDialog";
 import { brandSrc, useBrand } from "@/hooks/use-brand-settings";
 
 // Applies admin-set branding (favicon, share image, homepage SEO) to the document head.
@@ -192,6 +193,7 @@ function RootComponent() {
       <EntryController path={path} />
       <MaintenanceGate><PersistentAudioShell account={user?.id ?? "guest"} path={path}><ModuleGate><Outlet key={path === "/auth" || path === "/reset-password" ? "auth-flow" : user?.id ?? "guest"} /></ModuleGate></PersistentAudioShell></MaintenanceGate>
       <CookieConsent path={path} />
+      <VersionUpdateDialog />
       <Toaster position="bottom-right" />
     </QueryClientProvider>
   );

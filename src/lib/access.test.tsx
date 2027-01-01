@@ -57,6 +57,9 @@ describe("role matrix for routes", () => {
   const expected: Record<Role, { admin: string; account: string; open: string }> = {
     guest: { admin: "sign-in", account: "sign-in", open: "open" },
     user: { admin: "denied", account: "open", open: "open" },
+    moderator: { admin: "denied", account: "open", open: "open" },
+    editor: { admin: "denied", account: "open", open: "open" },
+    support: { admin: "denied", account: "open", open: "open" },
     admin: { admin: "open", account: "open", open: "open" },
     superadmin: { admin: "open", account: "open", open: "open" },
   };

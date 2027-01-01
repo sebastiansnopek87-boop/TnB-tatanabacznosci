@@ -31,7 +31,9 @@ type State = "checking" | "ready" | "invalid" | "done";
 const RECOVERY_SESSION_KEY = "tnb:recovery-session";
 function sessionIdFromToken(token: string): string | null {
   try {
-    const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+    const parts = token.split(".");
+    if (parts.length < 2) return null;
+    const payload = JSON.parse(atob(parts[1]!.replace(/-/g, "+").replace(/_/g, "/")));
     return typeof payload?.session_id === "string" ? payload.session_id : null;
   } catch {
     return null;

@@ -1,6 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 
 type Input<T = Record<string, unknown>> = { data: T };
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function invoke<T = any>(action: string, data?: unknown): Promise<T> {
   const body = data === undefined ? { action } : { action, data };
   const { data: result, error } = await supabase.functions.invoke<T>("tnb-editor-ai", { body });
