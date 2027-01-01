@@ -23,6 +23,37 @@ export const Route = createFileRoute("/reset-password")({
 
 type State = "checking" | "ready" | "invalid" | "done";
 
+// Register PASSWORD_RECOVERY at module load — Supabase may fire the event
+// before the ResetPage component mounts (INITIAL_SESSION then follows without
+// type=recovery in the URL). We remember the session_id (stable across token
+// refreshes, unlike access_token) of the recovery session and persist it in
+// sessionStorage so it survives a page reload within the same tab.
+const RECOVERY_SESSION_KEY = "tnb:recovery-session";
+function sessionIdFromToken(token: string): string | null {
+  try {
+    const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+    return typeof payload?.session_id === "string" ? payload.session_id : null;
+  } catch {
+    return null;
+  }
+}
+let recoverySessionId: string | null = sessionStorage.getItem(RECOVERY_SESSION_KEY);
+let recoveryListenerReady = false;
+function ensureRecoveryListener() {
+  if (recoveryListenerReady) return;
+  recoveryListenerReady = true;
+  supabase.auth.onAuthStateChange((event, session) => {
+    if (event === "PASSWORD_RECOVERY" && session?.access_token) {
+      const sid = sessionIdFromToken(session.access_token);
+      if (sid) { recoverySessionId = sid; sessionStorage.setItem(RECOVERY_SESSION_KEY, sid); }
+    }
+    if (event === "SIGNED_OUT") {
+      recoverySessionId = null; sessionStorage.removeItem(RECOVERY_SESSION_KEY);
+    }
+  });
+}
+ensureRecoveryListener();
+
 function ResetPage() {
   const navigate = useNavigate();
   const [state, setState] = useState<State>("checking");
@@ -36,10 +67,22 @@ function ResetPage() {
     const { errorCode } = readAuthUrlParams();
     if (errorCode) { setExpired(errorCode === "otp_expired"); setState("invalid"); return; }
     let settled = false;
-    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
-      if (session && (event === "PASSWORD_RECOVERY" || event === "SIGNED_IN" || event === "INITIAL_SESSION")) { settled = true; setState("ready"); }
+    // If PASSWORD_RECOVERY already fired before mount (or was persisted across
+    // a reload via sessionStorage), the current session's session_id matches.
+    supabase.auth.getSession().then(({ data }) => {
+      if (settled) return;
+      const sid = data.session?.access_token ? sessionIdFromToken(data.session.access_token) : null;
+      if (sid && sid === recoverySessionId) { settled = true; setState("ready"); }
     });
-    supabase.auth.getSession().then(({ data }) => { if (data.session) { settled = true; setState("ready"); } });
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      // Accept PASSWORD_RECOVERY directly, or INITIAL_SESSION when the
+      // session_id matches the one announced (and persisted) by a prior
+      // PASSWORD_RECOVERY. SIGNED_IN is explicitly rejected.
+      const sid = session?.access_token ? sessionIdFromToken(session.access_token) : null;
+      const isRecovery = event === "PASSWORD_RECOVERY" ||
+        (event === "INITIAL_SESSION" && !!sid && sid === recoverySessionId);
+      if (session && isRecovery) { settled = true; setState("ready"); }
+    });
     const t = setTimeout(() => { if (!settled) setState("invalid"); }, 4000);
     return () => { sub.subscription.unsubscribe(); clearTimeout(t); };
   }, []);
@@ -58,6 +101,8 @@ function ResetPage() {
       if (error.code === "weak_password") return setErr("Hasło jest zbyt słabe. Wybierz dłuższe lub mniej przewidywalne.");
       return setErr("Nie udało się ustawić hasła. Link mógł wygasnąć — poproś o nowy.");
     }
+    recoverySessionId = null;
+    sessionStorage.removeItem(RECOVERY_SESSION_KEY);
     window.history.replaceState(null, "", window.location.pathname);
     setState("done");
     toast.success("Hasło zostało zmienione.");

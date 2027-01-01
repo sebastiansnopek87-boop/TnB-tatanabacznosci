@@ -288,7 +288,7 @@ function AuthPage() {
         : "Nie udało się założyć konta. Spróbuj ponownie.";
       return setMsg({ tone: "error", text });
     }
-    if (data?.session) return goAfter();
+    if (data?.session) { setBusy(true); await completeSignIn(); setBusy(false); return; }
     setMode("register-sent");
   }
 

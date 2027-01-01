@@ -108,8 +108,10 @@ export async function adminResetPassword({ data }: { data: { id: string } }): Pr
   return invokeUsers<{ ok: true }>({ action: "adminResetPassword", ...data });
 }
 
-export async function resetUser2fa({ data }: { data: { id: string } }): Promise<{ ok: true }> {
-  return invokeUsers<{ ok: true }>({ action: "resetUser2fa", id: data.id });
+export async function resetUser2fa({ data }: { data: { id: string; eventId?: string } }): Promise<{ ok: true; authMfa?: "cleared" | "retained" | "incomplete" }> {
+  const body: Record<string, unknown> = { action: "resetUser2fa", id: data.id };
+  if (data.eventId) body["eventId"] = data.eventId;
+  return invokeUsers<{ ok: true; authMfa?: "cleared" | "retained" | "incomplete" }>(body);
 }
 
 export async function unbanUser({ data }: { data: { id: string } }): Promise<{ ok: true }> {

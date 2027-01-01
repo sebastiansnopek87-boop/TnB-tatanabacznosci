@@ -85,6 +85,7 @@ function UserDetail({ id }: { id: string }) {
   const [reason, setReason] = useState("");
   const [untilLocal, setUntilLocal] = useState("");
   const [resetAck, setResetAck] = useState(false);
+  const [reset2faEventId, setReset2faEventId] = useState<string | null>(null);
   const m = useMutation({
     mutationFn: (v: { role: string; grant: boolean }) => setUserRole({ data: { id, role: v.role as never, grant: v.grant } }),
     onSuccess: () => { toast.success("Zapisano zmianę roli."); qc.invalidateQueries({ queryKey: ["admin-user", id] }); qc.invalidateQueries({ queryKey: ["admin-users"] }); },
@@ -94,13 +95,39 @@ function UserDetail({ id }: { id: string }) {
     mutationFn: async () => {
       if (accountAction === "ban") return banUser({ data: { id, reason: reason.trim() } });
       if (accountAction === "suspend") return suspendUser({ data: { id, until: new Date(untilLocal).toISOString(), reason: reason.trim() } });
-      if (accountAction === "reset-2fa") return resetUser2fa({ data: { id } });
+      if (accountAction === "reset-2fa") {
+        const key = `tnb:reset-2fa:${id}`;
+        let eventId = sessionStorage.getItem(key);
+        if (!eventId) {
+          eventId = crypto.randomUUID();
+          sessionStorage.setItem(key, eventId);
+        }
+        return resetUser2fa({ data: { id, eventId } });
+      }
       if (accountAction === "unban") return unbanUser({ data: { id } });
       return adminResetPassword({ data: { id } });
     },
-    onSuccess: () => {
-      toast.success(accountAction === "ban" ? "Konto zostało zablokowane." : accountAction === "suspend" ? "Konto zostało zawieszone." : accountAction === "reset-2fa" ? "Zresetowano weryfikację dwuskładnikową TNB." : accountAction === "unban" ? "Konto zostało odblokowane." : "Wysłano link do resetu hasła.");
-      setAccountAction(null); setReason(""); setUntilLocal(""); setResetAck(false);
+    onSuccess: (result) => {
+      if (accountAction === "reset-2fa") {
+        const authMfa = "authMfa" in result ? (result as { authMfa?: string }).authMfa : undefined;
+        if (authMfa === "incomplete") {
+          toast.warning("Nie usunięto wszystkich czynników Authenticator. Ponowne potwierdzenie wznowi reset z tym samym identyfikatorem.");
+          qc.invalidateQueries({ queryKey: ["admin-user", id] });
+          return;
+        }
+        if (authMfa === "retained") {
+          toast.success("Zresetowano ustawienia 2FA TNB. Zachowano czynnik Authenticator administratora.");
+          sessionStorage.removeItem(`tnb:reset-2fa:${id}`);
+        } else if (authMfa === "cleared") {
+          toast.success("Zresetowano weryfikację dwuskładnikową TNB.");
+          sessionStorage.removeItem(`tnb:reset-2fa:${id}`);
+        } else {
+          toast.warning("Zresetowano tylko ustawienia 2FA TNB. Usunięcie czynnika Authenticator nie zostało potwierdzone.");
+        }
+      } else {
+        toast.success(accountAction === "ban" ? "Konto zostało zablokowane." : accountAction === "suspend" ? "Konto zostało zawieszone." : accountAction === "unban" ? "Konto zostało odblokowane." : "Wysłano link do resetu hasła.");
+      }
+      setAccountAction(null); setReason(""); setUntilLocal(""); setResetAck(false); setReset2faEventId(null);
       qc.invalidateQueries({ queryKey: ["admin-user", id] });
       qc.invalidateQueries({ queryKey: ["admin-users"] });
     },
@@ -118,6 +145,12 @@ function UserDetail({ id }: { id: string }) {
   ];
   function openAccount(action: AccountAction) {
     setAccountAction(action); setReason(""); setUntilLocal(""); setResetAck(false);
+    if (action === "reset-2fa") {
+      // Resume an existing pending reset for this account if one was stored.
+      setReset2faEventId(sessionStorage.getItem(`tnb:reset-2fa:${id}`));
+    } else {
+      setReset2faEventId(null);
+    }
   }
   function submitAccount(e: MouseEvent<HTMLButtonElement>) {
     e.preventDefault();
@@ -179,7 +212,7 @@ function UserDetail({ id }: { id: string }) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-      <AlertDialog open={!!accountAction} onOpenChange={(o) => { if (!o && !accountBusy) { setAccountAction(null); setReason(""); setUntilLocal(""); setResetAck(false); } }}>
+      <AlertDialog open={!!accountAction} onOpenChange={(o) => { if (!o && !accountBusy) { setAccountAction(null); setReason(""); setUntilLocal(""); setResetAck(false); setReset2faEventId(null); } }}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>

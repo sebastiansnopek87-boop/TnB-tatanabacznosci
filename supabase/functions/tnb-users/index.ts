@@ -2,7 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { corsHeaders as supabaseCorsHeaders } from "npm:@supabase/supabase-js@2.117.2/cors";
 import { readAdminMfaState } from "../_shared/admin-mfa.ts";
-import { smtpConfig, smtpSender, sendSmtpMail } from "../_shared/smtp.ts";
+import { smtpConfig, smtpSender, sendSmtpMail, loadSmtpFromVault } from "../_shared/smtp.ts";
 import { layout } from "../_shared/email-layout.ts";
 
 type Context = {
@@ -56,7 +56,7 @@ const RequestSchema = z.discriminatedUnion("action", [
     reason: z.string().trim().min(1).max(200),
   }),
   z.object({ action: z.literal("adminResetPassword"), id: z.string().uuid() }),
-  z.object({ action: z.literal("resetUser2fa"), id: z.string().uuid() }),
+  z.object({ action: z.literal("resetUser2fa"), id: z.string().uuid(), eventId: z.string().uuid().optional() }),
   z.object({ action: z.literal("unbanUser"), id: z.string().uuid() }),
   z.object({
     action: z.literal("set2faMethod"),
@@ -285,6 +285,12 @@ async function handleSet2faMethod(ctx: Context, userId: string, method: "none" |
 }
 
 async function handleSend2faEmailCode(ctx: Context, userId: string, purpose: "login" | "enroll"): Promise<Response> {
+  // Load SMTP config from Vault before checking — smtpConfig() only reads env if Vault hasn't set runtime config.
+  try {
+    await loadSmtpFromVault(() => ctx.supabaseAdmin.rpc("tnb_smtp_get_config"));
+  } catch {
+    // Vault read failed — fall back to env SMTP config in smtpConfig().
+  }
   const smtpState = smtpConfig();
   if (!smtpState.configured) {
     const suffix = purpose === "login" ? " Jeśli problem się powtarza, skontaktuj się z obsługą." : "";
@@ -751,41 +757,81 @@ async function setUserRole(
   await requireAdmin(ctx, actorId);
   await requireSuperadmin(ctx, actorId);
 
-  // Atomic database procedure serializes role changes and protects the last superadmin.
-  const { error } = await ctx.supabaseAdmin.rpc("admin_set_user_role", {
-    _actor_id: actorId,
-    _target_user_id: targetId,
-    _role: role,
-    _grant: grant,
-  });
+  // Serialize with resetUser2fa when granting admin/superadmin — prevents a race
+  // where a role change happens between resetUser2fa's role check and factor deletion.
+  const needsLock = grant && (role === "admin" || role === "superadmin");
+  let lockHolder: string | null = null;
+  if (needsLock) {
+    lockHolder = await acquireGlobalModerationLock(ctx);
+    if (!lockHolder) {
+      throw new ApiError("Inna operacja na kontach jest w toku. Spróbuj ponownie za chwilę.", 503, "lock_busy");
+    }
+  }
+  try {
+    // R5: Reject admin grant if there is ANY unresolved resetUser2fa for this user
+    // (pending, or ok with auth_mfa=deleting/incomplete). No date filter — an Edge
+    // timeout can leave auth_mfa=deleting indefinitely, and we must not grant admin
+    // while factor deletion status is unknown.
+    if (needsLock) {
+      const { data: unresolvedReset, error: resetErr } = await ctx.supabaseAdmin
+        .from("admin_events")
+        .select("result,detail")
+        .eq("type", "resetUser2fa")
+        .eq("object_id", targetId)
+        .or("result.eq.pending,result.eq.ok")
+        .order("created_at", { ascending: false })
+        .limit(1);
+      if (resetErr) {
+        throw new ApiError("Nie udało się sprawdzić stanu resetu 2FA.", 503, "database_error");
+      }
+      const resetResult = unresolvedReset?.[0]?.result ?? "";
+      const resetDetail = unresolvedReset?.[0]?.detail ?? "";
+      if (
+        resetResult === "pending" ||
+        resetDetail.includes("auth_mfa=deleting") ||
+        resetDetail.includes("auth_mfa=incomplete")
+      ) {
+        throw new ApiError("Trwa resetowanie 2FA tego konta. Dokończ reset przed nadaniem roli.", 409, "reset_in_progress");
+      }
+    }
+    // Atomic database procedure serializes role changes and protects the last superadmin.
+    const { error } = await ctx.supabaseAdmin.rpc("admin_set_user_role", {
+      _actor_id: actorId,
+      _target_user_id: targetId,
+      _role: role,
+      _grant: grant,
+    });
 
-  if (error) {
-    const known = Object.entries(roleErrorMessages)
-      .find(([key]) => error.message?.includes(key));
+    if (error) {
+      const known = Object.entries(roleErrorMessages)
+        .find(([key]) => error.message?.includes(key));
 
-    if (known) {
-      const [code, info] = known;
+      if (known) {
+        const [code, info] = known;
+        await logEvent(ctx, {
+          type: grant ? "role_granted" : "role_revoked",
+          actor: actorId,
+          objectId: targetId,
+          result: "denied",
+          detail: "role=" + role + "; " + code,
+        });
+        throw new ApiError(info.message, info.status, code);
+      }
+
       await logEvent(ctx, {
         type: grant ? "role_granted" : "role_revoked",
         actor: actorId,
         objectId: targetId,
-        result: "denied",
-        detail: "role=" + role + "; " + code,
+        result: "failed",
+        detail: "role=" + role,
       });
-      throw new ApiError(info.message, info.status, code);
+      throw new ApiError("Nie udało się zmienić roli.", 500, "role_update_failed");
     }
 
-    await logEvent(ctx, {
-      type: grant ? "role_granted" : "role_revoked",
-      actor: actorId,
-      objectId: targetId,
-      result: "failed",
-      detail: "role=" + role,
-    });
-    throw new ApiError("Nie udało się zmienić roli.", 500, "role_update_failed");
+    return { ok: true as const };
+  } finally {
+    if (needsLock) await releaseAccountLock(ctx, lockHolder);
   }
-
-  return { ok: true as const };
 }
 
 
@@ -956,20 +1002,221 @@ async function adminResetPassword(ctx: Context, actorId: string, id: string): Pr
   }
 }
 
-async function resetUser2fa(ctx: Context, actorId: string, id: string): Promise<{ ok: true }> {
+async function resetUser2fa(ctx: Context, actorId: string, id: string, eventIdFromClient?: string): Promise<{ ok: true; authMfa?: "cleared" | "retained" | "incomplete" }> {
   await requireAdmin(ctx, actorId);
   await requireReady2fa(ctx, actorId);
-  const eventId = await writePendingModeration(ctx, {
-    type: "resetUser2fa",
-    actor: actorId,
-    objectId: id,
-    detail: "Administracyjny reset 2FA TNB",
-  });
+
+  const clientEventId = eventIdFromClient ?? crypto.randomUUID();
+
+  // R6: managedEventId tracks only the event we own and may settle.
+  // It stays null until we acquire the lock AND verify/create our pending event.
+  // The catch block only settles a non-null managedEventId, so a lock_busy or
+  // event_mismatch rejection never marks a concurrent request's event as failed.
+  let managedEventId: string | null = null;
+  let lockHolder: string | null = null;
   try {
-    await readAuthUser(ctx, id);
-    // Atomic RPC: resets user_2fa_settings to method='none', clears challenges,
-    // and settles the admin_events row from pending to ok in one transaction.
-    // If the event row is no longer pending, the function raises and the reset is rolled back.
+    lockHolder = await acquireGlobalModerationLock(ctx);
+    if (!lockHolder) {
+      throw new ApiError("Inna operacja na kontach jest w toku. Spróbuj ponownie za chwilę.", 503, "lock_busy");
+    }
+
+    // R6: Read priorEvent under the lock with type/actor/object_id verification.
+    const { data: existingEvent, error: readErr } = await ctx.supabaseAdmin
+      .from("admin_events")
+      .select("id,result,detail,type,actor,object_id")
+      .eq("id", clientEventId)
+      .limit(1);
+    if (readErr) {
+      throw new ApiError("Nie udało się odczytać zdarzenia moderacji.", 503, "event_log_failed");
+    }
+
+    const priorEvent = existingEvent?.[0];
+
+    // R6: Verify the event belongs to this operation.
+    if (priorEvent) {
+      if (priorEvent.type !== "resetUser2fa" || priorEvent.actor !== actorId || priorEvent.object_id !== id) {
+        throw new ApiError("Zdarzenie moderacji nie pasuje do tej operacji.", 400, "event_mismatch");
+      }
+
+      // R7: If RPC already succeeded (result='ok'), check factor deletion status.
+      if (priorEvent.result === "ok") {
+        const detail = priorEvent.detail ?? "";
+        if (detail.includes("auth_mfa=retained")) return { ok: true, authMfa: "retained" };
+        if (detail.includes("auth_mfa=cleared")) return { ok: true, authMfa: "cleared" };
+
+        // RPC done but factor deletion was incomplete — resume without re-running RPC.
+        const factorMatch = detail.match(/factor_ids=([^\s;]*)/);
+        if (!factorMatch) {
+          return { ok: true, authMfa: "incomplete" };
+        }
+        const resumeFactorIds = factorMatch[1] !== "none" && factorMatch[1] !== ""
+          ? factorMatch[1].split(",").filter(Boolean)
+          : [];
+        if (resumeFactorIds.length === 0) {
+          // R10: Persist cleared result before returning — otherwise an incomplete
+          // detail blocks admin role grant even though all factors were deleted.
+          const { error: clearErr } = await ctx.supabaseAdmin.from("admin_events").update({
+            detail: "Administracyjny reset 2FA TNB; auth_mfa=cleared",
+          }).eq("id", clientEventId).eq("result", "ok");
+          if (clearErr) {
+            throw new ApiError("Nie udało się zapisać wyniku resetu 2FA.", 503, "event_log_failed");
+          }
+          return { ok: true, authMfa: "cleared" };
+        }
+
+        // R5: Re-check roles under the lock before resuming deletion.
+        const resumeRolesMap = await rolesFor(ctx, [id]);
+        const resumeRoles = resumeRolesMap.get(id) ?? [];
+        if (resumeRoles.includes("admin") || resumeRoles.includes("superadmin")) {
+          // Account became admin after the original reset — keep TOTP.
+          const { error: retErr } = await ctx.supabaseAdmin.from("admin_events").update({
+            detail: "Administracyjny reset 2FA TNB; auth_mfa=retained",
+          }).eq("id", clientEventId).eq("result", "ok");
+          if (retErr) {
+            throw new ApiError("Nie udało się zapisać wyniku resetu 2FA.", 503, "event_log_failed");
+          }
+          return { ok: true, authMfa: "retained" };
+        }
+
+        // R7: Fetch current factors to skip already-deleted ones.
+        const { data: currentFactors, error: listErr } = await ctx.supabaseAdmin.auth.admin.mfa.listFactors({ userId: id });
+        const existingFactorIds: Set<string> | null = listErr || !currentFactors?.factors
+          ? null
+          : new Set((currentFactors.factors as Array<{ id: string; factor_type: string }>)
+              .filter((f) => f.factor_type === "totp")
+              .map((f) => f.id));
+
+        const failedDeletions: string[] = [];
+        for (const factorId of resumeFactorIds) {
+          // R7: Skip factors confirmed absent — already deleted in a prior attempt.
+          if (existingFactorIds !== null && !existingFactorIds.has(factorId)) continue;
+          let deleted = false;
+          try {
+            const { error: delError } = await ctx.supabaseAdmin.auth.admin.mfa.deleteFactor({ userId: id, factorId });
+            deleted = !delError;
+          } catch {
+            deleted = false;
+          }
+          if (!deleted) {
+            // R7: Re-check whether the factor still exists — a deleteFactor error
+            // may mean the factor was already removed (e.g. lost response in a
+            // prior attempt). Only count as failed if it truly still exists.
+            let stillExists = true;
+            try {
+              const { data: recheck, error: reErr } = await ctx.supabaseAdmin.auth.admin.mfa.listFactors({ userId: id });
+              if (!reErr && recheck?.factors) {
+                stillExists = (recheck.factors as Array<{ id: string; factor_type: string }>)
+                  .some((f) => f.id === factorId && f.factor_type === "totp");
+              }
+            } catch {
+              /* Can't confirm — assume it still exists (safe default). */
+            }
+            if (stillExists) failedDeletions.push(factorId);
+          }
+        }
+        const authMfaResult = failedDeletions.length > 0 ? "incomplete" : "cleared";
+        const { error: finErr } = await ctx.supabaseAdmin.from("admin_events").update({
+          detail: authMfaResult === "incomplete"
+            ? `Administracyjny reset 2FA TNB; auth_mfa=incomplete; factor_ids=${resumeFactorIds.join(",")}; failed=${failedDeletions.join(",")}`
+            : `Administracyjny reset 2FA TNB; auth_mfa=cleared`,
+        }).eq("id", clientEventId).eq("result", "ok");
+        if (finErr) {
+          throw new ApiError("Nie udało się zapisać wyniku resetu 2FA.", 503, "event_log_failed");
+        }
+        return { ok: true, authMfa: authMfaResult };
+      }
+    }
+
+    // Determine eventId and factor IDs from plan.
+    // Initialize to clientEventId so TypeScript can prove it's always assigned —
+    // the ok-branch returns early, and pending/failed/denied overrides below.
+    let eventId: string = clientEventId;
+    let totpFactorIds: string[] = [];
+    let hasStoredPlan = false;
+
+    // R8: Read factor_ids from priorEvent for pending, failed, AND denied —
+    // a failed retry must reuse the original plan, not fetch a fresh factor list.
+    if (priorEvent && (priorEvent.result === "pending" || priorEvent.result === "failed" || priorEvent.result === "denied")) {
+      eventId = priorEvent.id;
+      const detail = priorEvent.detail ?? "";
+      const planMatch = detail.match(/factor_ids=([^\s;]*)/);
+      if (planMatch) {
+        hasStoredPlan = true;
+        totpFactorIds = planMatch[1] !== "none" && planMatch[1] !== ""
+          ? planMatch[1].split(",").filter(Boolean)
+          : [];
+      }
+      // R8: Reset failed/denied back to pending WITHOUT overwriting detail (preserve plan).
+      if (priorEvent.result === "failed" || priorEvent.result === "denied") {
+        const { error: updErr } = await ctx.supabaseAdmin.from("admin_events").update({
+          result: "pending",
+          actor: actorId,
+          object_id: id,
+          type: "resetUser2fa",
+        }).eq("id", clientEventId).in("result", ["failed", "denied"]);
+        if (updErr) {
+          throw new ApiError("Nie udało się zapisać zdarzenia moderacji.", 503, "event_log_failed");
+        }
+      }
+      // R6: We now own this event and may settle it on failure.
+      managedEventId = eventId;
+    } else if (!priorEvent) {
+      eventId = clientEventId;
+      const { error: insErr } = await ctx.supabaseAdmin.from("admin_events").insert({
+        id: clientEventId,
+        type: "resetUser2fa",
+        actor: actorId,
+        object_kind: "user",
+        object_id: id,
+        result: "pending",
+        detail: "Administracyjny reset 2FA TNB",
+      });
+      if (insErr) {
+        throw new ApiError("Nie udało się zapisać zdarzenia moderacji.", 503, "event_log_failed");
+      }
+      managedEventId = eventId;
+    }
+
+    const target = await readAuthUser(ctx, id);
+
+    // R5: Check roles UNDER the lock — if admin/superadmin, keep TOTP.
+    const rolesMap = await rolesFor(ctx, [id]);
+    const targetRoles = rolesMap.get(id) ?? [];
+    const isAdminAccount = targetRoles.includes("admin") || targetRoles.includes("superadmin");
+
+    // R8: Fetch factors only when we don't have a stored plan and account is not admin.
+    if (!hasStoredPlan && !isAdminAccount) {
+      const { data: factorsData, error: factorsError } = await ctx.supabaseAdmin.auth.admin.mfa.listFactors({ userId: id });
+      if (factorsError || !factorsData?.factors) {
+        throw new ApiError("Nie udało się odczytać czynników 2FA.", 503, "reset_2fa_failed");
+      }
+      totpFactorIds = (factorsData.factors as Array<{ id: string; factor_type: string }>)
+        .filter((f) => f.factor_type === "totp")
+        .map((f) => f.id);
+    }
+
+    // R8: Write the plan BEFORE RPC with .select("id").single() — abort if the
+    // plan didn't persist, so RPC never runs without a known factor list.
+    if (isAdminAccount) {
+      const { error: planErr } = await ctx.supabaseAdmin.from("admin_events").update({
+        detail: "Administracyjny reset 2FA TNB; auth_mfa=retained",
+      }).eq("id", eventId).eq("result", "pending").select("id").single();
+      if (planErr) {
+        throw new ApiError("Nie udało się zapisać planu resetu 2FA.", 503, "event_log_failed");
+      }
+    } else {
+      const planDetail = totpFactorIds.length > 0
+        ? `Administracyjny reset 2FA TNB; auth_mfa=incomplete; factor_ids=${totpFactorIds.join(",")}`
+        : `Administracyjny reset 2FA TNB; auth_mfa=incomplete; factor_ids=none`;
+      const { error: planErr } = await ctx.supabaseAdmin.from("admin_events").update({
+        detail: planDetail,
+      }).eq("id", eventId).eq("result", "pending").select("id").single();
+      if (planErr) {
+        throw new ApiError("Nie udało się zapisać planu resetu 2FA.", 503, "event_log_failed");
+      }
+    }
+
+    // Atomic RPC: resets TNB 2FA settings and settles admin_events to ok.
     const { error } = await ctx.supabaseAdmin.rpc("tnb_admin_reset_user_2fa", {
       _user_id: id,
       _event_id: eventId,
@@ -978,17 +1225,87 @@ async function resetUser2fa(ctx: Context, actorId: string, id: string): Promise<
     if (error) {
       throw new ApiError("Nie udało się zresetować weryfikacji dwuskładnikowej.", 503, "reset_2fa_failed");
     }
-    // RPC settled the event atomically; mark as settled to prevent double-settle in catch.
-    return { ok: true };
-  } catch (error) {
-    if (error instanceof ApiError && (error.status === 400 || error.status === 403 || error.status === 404)) {
-      await settleModeration(ctx, eventId, "denied");
+
+    // After RPC, delete only planned TOTP factors.
+    let authMfaResult: "cleared" | "retained" | "incomplete" = "cleared";
+    if (isAdminAccount) {
+      authMfaResult = "retained";
+    } else if (totpFactorIds.length > 0) {
+      // R5: Write deleting status before deleteFactor.
+      const { error: delStatusErr } = await ctx.supabaseAdmin.from("admin_events").update({
+        detail: `Administracyjny reset 2FA TNB; auth_mfa=deleting; factor_ids=${totpFactorIds.join(",")}`,
+      }).eq("id", eventId).eq("result", "ok");
+      if (delStatusErr) {
+        throw new ApiError("Nie udało się zapisać stanu usuwania 2FA.", 503, "event_log_failed");
+      }
+      const failedDeletions: string[] = [];
+      for (const factorId of totpFactorIds) {
+        let deleted = false;
+        try {
+          const { error: delError } = await ctx.supabaseAdmin.auth.admin.mfa.deleteFactor({ userId: id, factorId });
+          deleted = !delError;
+        } catch {
+          deleted = false;
+        }
+        if (!deleted) {
+          // R7: Re-check whether the factor still exists — a deleteFactor error
+          // may mean the factor was already removed. Only count as failed if it
+          // truly still exists.
+          let stillExists = true;
+          try {
+            const { data: recheck, error: reErr } = await ctx.supabaseAdmin.auth.admin.mfa.listFactors({ userId: id });
+            if (!reErr && recheck?.factors) {
+              stillExists = (recheck.factors as Array<{ id: string; factor_type: string }>)
+                .some((f) => f.id === factorId && f.factor_type === "totp");
+            }
+          } catch {
+            /* Can't confirm — assume it still exists (safe default). */
+          }
+          if (stillExists) failedDeletions.push(factorId);
+        }
+      }
+      if (failedDeletions.length > 0) {
+        authMfaResult = "incomplete";
+        // R7: Preserve factor_ids alongside failed.
+        const { error: incErr } = await ctx.supabaseAdmin.from("admin_events").update({
+          detail: `Administracyjny reset 2FA TNB; auth_mfa=incomplete; factor_ids=${totpFactorIds.join(",")}; failed=${failedDeletions.join(",")}`,
+        }).eq("id", eventId).eq("result", "ok");
+        if (incErr) {
+          throw new ApiError("Nie udało się zapisać wyniku resetu 2FA.", 503, "event_log_failed");
+        }
+      } else {
+        const { error: clrErr } = await ctx.supabaseAdmin.from("admin_events").update({
+          detail: `Administracyjny reset 2FA TNB; auth_mfa=cleared`,
+        }).eq("id", eventId).eq("result", "ok");
+        if (clrErr) {
+          throw new ApiError("Nie udało się zapisać wyniku resetu 2FA.", 503, "event_log_failed");
+        }
+      }
     } else {
-      // settleModeration only updates WHERE result='pending', so it won't overwrite
-      // an atomically settled 'ok' from the RPC.
-      await settleModeration(ctx, eventId, "failed");
+      // No TOTP factors — fully cleared.
+      const { error: clrErr } = await ctx.supabaseAdmin.from("admin_events").update({
+        detail: `Administracyjny reset 2FA TNB; auth_mfa=cleared`,
+      }).eq("id", eventId).eq("result", "ok");
+      if (clrErr) {
+        throw new ApiError("Nie udało się zapisać wyniku resetu 2FA.", 503, "event_log_failed");
+      }
+    }
+
+    return { ok: true, authMfa: authMfaResult };
+  } catch (error) {
+    // R6: Only settle the event we actually own and set to pending.
+    // A lock_busy or event_mismatch rejection leaves managedEventId null.
+    if (managedEventId) {
+      if (error instanceof ApiError && (error.status === 400 || error.status === 403 || error.status === 404)) {
+        await settleModeration(ctx, managedEventId, "denied");
+      } else {
+        // settleModeration only updates WHERE result='pending', so it won't overwrite 'ok'.
+        await settleModeration(ctx, managedEventId, "failed");
+      }
     }
     throw error;
+  } finally {
+    await releaseAccountLock(ctx, lockHolder);
   }
 }
 
@@ -1081,7 +1398,7 @@ async function handleRequest(req: Request, ctx: Context): Promise<Response> {
         case "adminResetPassword":
           return Response.json(await adminResetPassword(ctx, actorId, parsed.data.id));
         case "resetUser2fa":
-          return Response.json(await resetUser2fa(ctx, actorId, parsed.data.id));
+          return Response.json(await resetUser2fa(ctx, actorId, parsed.data.id, parsed.data.eventId));
         case "unbanUser":
           return Response.json(await unbanUser(ctx, actorId, parsed.data.id));
       }

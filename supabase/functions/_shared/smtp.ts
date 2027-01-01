@@ -21,16 +21,30 @@ export type SmtpConfig = {
 let runtimeConfig: SmtpConfig | null = null;
 let runtimeSender = "";
 export function setSmtpRuntimeConfig(config: SmtpConfig | null, sender = "") { runtimeConfig = config; runtimeSender = sender.toLowerCase(); }
-export async function loadSmtpFromVault(fetchConfig: () => PromiseLike<{ data: unknown; error: unknown }>): Promise<void> {
+export async function readSmtpFromVault(fetchConfig: () => PromiseLike<{ data: unknown; error: unknown }>): Promise<{ config: SmtpConfig; sender: string } | null> {
   const { data, error } = await fetchConfig();
-  if (error || !data || typeof data !== "object") { setSmtpRuntimeConfig(null); return; }
+  if (error || !data || typeof data !== "object") return null;
   const row = data as Record<string, unknown>, port = Number(row.port);
   if (typeof row.host !== "string" || !row.host || typeof row.username !== "string" || !row.username ||
       typeof row.password !== "string" || !row.password || typeof row.from !== "string" ||
       !Number.isInteger(port) || port < 1 || port > 65535 || port === 25 || port === 587) {
-    setSmtpRuntimeConfig(null); return;
+    return null;
   }
-  setSmtpRuntimeConfig({ host: row.host, port, secure: row.secure === true || row.secure === "true", user: row.username, password: row.password }, row.from);
+  const senderRaw = (row.from as string).trim().toLowerCase();
+  if (!/^[^\s@<>"]+@[^\s@<>]+\.[a-z]{2,}$/i.test(senderRaw)) return null;
+  return {
+    config: { host: row.host, port, secure: row.secure === true || row.secure === "true", user: row.username, password: row.password },
+    sender: senderRaw,
+  };
+}
+
+export async function loadSmtpFromVault(fetchConfig: () => PromiseLike<{ data: unknown; error: unknown }>): Promise<void> {
+  const result = await readSmtpFromVault(fetchConfig);
+  if (result) {
+    setSmtpRuntimeConfig(result.config, result.sender);
+  } else {
+    setSmtpRuntimeConfig(null);
+  }
 }
 export function smtpSender(): string { return (runtimeConfig ? runtimeSender : env("SMTP_FROM")).toLowerCase(); }
 
@@ -105,17 +119,24 @@ export async function verifySmtp(): Promise<void> {
   await transport(config).verify();
 }
 
-export async function sendSmtpMail(message: SmtpMessage): Promise<{ messageId: string | null }> {
-  const state = smtpConfig();
-  if (!state.configured) throw new Error(state.reason ?? "smtp_not_configured");
-  const config: SmtpConfig = runtimeConfig ?? {
-    host: state.host!,
-    port: state.port!,
-    secure: state.secure,
-    user: env("SMTP_USERNAME") || env("SMTP_USER"),
-    password: Deno.env.get("SMTP_PASSWORD") ?? Deno.env.get("SMTP_PASS") ?? "",
-  };
-  const configuredSender = (runtimeConfig ? runtimeSender : env("SMTP_FROM")).toLowerCase();
+export async function sendSmtpMail(message: SmtpMessage, override?: { config: SmtpConfig; sender: string }): Promise<{ messageId: string | null }> {
+  let config: SmtpConfig;
+  let configuredSender: string;
+  if (override) {
+    config = override.config;
+    configuredSender = override.sender;
+  } else {
+    const state = smtpConfig();
+    if (!state.configured) throw new Error(state.reason ?? "smtp_not_configured");
+    config = runtimeConfig ?? {
+      host: state.host!,
+      port: state.port!,
+      secure: state.secure,
+      user: env("SMTP_USERNAME") || env("SMTP_USER"),
+      password: Deno.env.get("SMTP_PASSWORD") ?? Deno.env.get("SMTP_PASS") ?? "",
+    };
+    configuredSender = (runtimeConfig ? runtimeSender : env("SMTP_FROM")).toLowerCase();
+  }
   const messageSender = (message.from.match(/<([^>]+)>/)?.[1] ?? message.from).trim().toLowerCase();
   if (messageSender !== configuredSender) throw new Error("smtp_sender_mismatch");
   if (message.unsubscribeUrl && !/^https:\/\/pmdfiipontreuclfumdh\.supabase\.co\/functions\/v1\/tnb-newsletter\?one_click=[0-9a-f-]{36}$/i.test(message.unsubscribeUrl)) throw new Error("invalid_unsubscribe_url");
