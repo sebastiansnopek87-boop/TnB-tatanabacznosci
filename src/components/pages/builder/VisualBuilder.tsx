@@ -136,6 +136,7 @@ export function VisualBuilder({ id, onClose, onFormView }: { id: string; onClose
     window.addEventListener("keydown", h); return () => window.removeEventListener("keydown", h);
   }, []);
 
+  const [preparing, setPreparing] = useState(false);
   const revision = useRef(0);
   const writing = useRef(false);
   usePendingEdits(saveState.dirty || saveState.busy, "Szkic strony");
@@ -161,6 +162,33 @@ export function VisualBuilder({ id, onClose, onFormView }: { id: string; onClose
     if (d && meta && !same(d, meta.live)) toast.message("Szkic zapisany — strona publiczna pozostaje bez zmian, dopóki nie klikniesz „Opublikuj”.");
     if (to === "list") onClose(); else onFormView();
   }
+  async function companyText(key: "regulamin"|"polityka-prywatnosci") {
+    const [lib,platform,cart] = await Promise.all([
+      import("./legalDraft"),
+      import("@/lib/api/platform").then(api=>api.getPlatformSettings()),
+      key==="regulamin"?import("@/lib/api/basket").then(api=>api.catalog()):undefined
+    ]);
+    return lib.renderLegal(key,lib.legalIdentity(platform.settings,cart));
+  }
+  async function prepareLegal(refresh:boolean) {
+    const key=meta?.system_key;
+    if(!d || preparing || (key!=="regulamin" && key!=="polityka-prywatnosci"))return;
+    if(!confirm(refresh?"Zaktualizować pierwszy akapit danych firmy i zachować pozostałe zmiany?":"Zastąpić bieżący szkic projektem TnB? Zmiana obejmie wszystkie sekcje i wstęp. Sprawdź dane rejestrowe, datę, terminy i faktyczne działanie usług przed zatwierdzeniem."))return;
+    const start=revision.current;
+    setPreparing(true);
+    try {
+      const blocks=await companyText(key);
+      if(start!==revision.current) throw Error("Treść zmieniła się podczas pobierania danych. Spróbuj ponownie.");
+      const first=blocks[0]!;
+      const prev=d.sections[0];
+      if(refresh && (!prev || prev.heading!==first.heading || prev.hidden)) throw Error("Nie rozpoznano pierwszej sekcji projektu. Sprawdź nagłówek i widoczność.");
+      const sections=refresh?d.sections.map((s,i)=>i?s:{...s,body:first.body+[...s.body.split("\n").slice(1)].map(line=>"\n"+line).join("")}):blocks.map(block=>({...newSection("text"),...block}));
+      change(o=>({...o,sections,intro:refresh?o.intro:""}));
+      setLegalConfirmation(null); setSel({i:0,el:"section"}); setRightOpen(true);
+      toast.success("Sprawdź szkic. W pierwszej sekcji dopisz w osobnym wierszu właściwy rejestr, organ rejestrowy i datę wejścia w życie.");
+    } catch(e) {toast.error(e instanceof Error?e.message:"Nie pobrano danych firmy.");}
+    finally {setPreparing(false);}
+  }
   async function publish() {
     if (!d || !meta) return;
     if (targetFor(d.slug)?.[0]==="menu") {
@@ -173,6 +201,17 @@ export function VisualBuilder({ id, onClose, onFormView }: { id: string; onClose
     const legal = isLegalKey(meta.system_key);
     const expectedDigest = legal ? await legalDigest(d) : undefined;
     if (legal && legalConfirmation !== JSON.stringify(d)) return;
+    const key=meta.system_key;
+    if ((key==="regulamin"||key==="polityka-prywatnosci") && d.sections[0]?.heading===(key==="regulamin"?"§ 1. Kto prowadzi TnB":"1. Kto odpowiada za dane")) {
+      const start=revision.current;
+      try {
+        const [first]=await companyText(key);
+        if(start!==revision.current || d.sections[0]?.hidden || first?.body.split("\n")[0]!==d.sections[0]?.body.split("\n")[0]) {
+          setLegalConfirmation(null);
+          toast.error("Sprawdź pierwszy akapit. Odśwież dane firmy i ponownie zatwierdź wersję.");return;
+        }
+      } catch(e) {toast.error(e instanceof Error?e.message:"Nie zweryfikowano danych firmy.");return;}
+    }
     if (saveState.dirty && !(await save(false))) return;
     setSaveState((s) => ({ ...s, busy: true }));
     try {
@@ -324,6 +363,10 @@ export function VisualBuilder({ id, onClose, onFormView }: { id: string; onClose
         <Button size="icon" variant="ghost" aria-label="Historia wersji" title="Historia wersji" disabled={saveState.busy} onClick={openHistory}><History className="h-4 w-4" /></Button>
         <Button size="icon" variant="ghost" aria-label="Zasięg edytora" title="Co można edytować wizualnie" onClick={() => setModal("coverage")}><Info className="h-4 w-4" /></Button>
         {meta.system_key !== "home" && <Button size="sm" variant="ghost" className="hidden sm:inline-flex" disabled={saveState.busy} onClick={() => exit("form")}>Widok formularza</Button>}
+        {(meta.system_key==="regulamin" || meta.system_key==="polityka-prywatnosci") && <>
+          <Button size="sm" variant="outline" disabled={preparing||saveState.busy} onClick={()=>prepareLegal(false)}>Wstaw projekt TnB</Button>
+          <Button size="sm" variant="outline" disabled={preparing||saveState.busy} onClick={()=>prepareLegal(true)}>Odśwież dane firmy</Button>
+        </>}
         <Button size="sm" variant="outline" disabled={saveState.busy} onClick={() => save(true)}>Zapisz szkic</Button>
         <Button size="sm" disabled={saveState.busy} onClick={() => { setLegalConfirmation(null); setModal("publish"); }}>Opublikuj</Button>
         <Button size="icon" variant="ghost" aria-label="Panel ustawień" onClick={() => {if(window.innerWidth<1024)setLeft(null);setRightOpen((r) => !r);}}><PanelRight className="h-4 w-4" /></Button>
