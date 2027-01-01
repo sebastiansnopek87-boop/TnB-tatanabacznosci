@@ -1,6 +1,6 @@
 import { AlertTriangle } from "lucide-react";
 import { getLegalPage, type LegalPage } from "@/config/site-settings";
-import { PageSections } from "@/components/pages/PageView";
+import { LegalReader } from "@/components/pages/LegalReader";
 import { pageImageUrl, type PublicPage } from "@/lib/pages";
 import { legalReady } from "@/lib/legal-pages";
 import { PageHeading, PageShell } from "./PageShell";
@@ -23,12 +23,14 @@ export function legalHead(slug: LegalPage["slug"], page?: PublicPage | null) {
 
 export function LegalPageView({ slug, page }: { slug: LegalPage["slug"]; page?: PublicPage | null }) {
   const p = getLegalPage(slug);
-  const ready = !!page && legalReady(slug, page);
+  if (page && legalReady(slug, page)) return <PageShell>
+    <LegalReader title={page.title || p.title} intro={page.intro} rows={page.sections} imageSrc={file=>pageImageUrl(page.id,file)} />
+  </PageShell>;
   return (
     <PageShell>
       <PageHeading eyebrow="Informacje" title={p.title} />
       <div className="px-5 py-14 lg:px-14 lg:py-20">
-        {!ready && (
+        
           <div role="alert" className="flex max-w-3xl gap-4 border border-gold/50 bg-surface p-6">
             <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-gold" strokeWidth={1.5} />
             <div>
@@ -39,9 +41,8 @@ export function LegalPageView({ slug, page }: { slug: LegalPage["slug"]; page?: 
               </p>
             </div>
           </div>
-        )}
+
       </div>
-      {page && <PageSections sections={page.sections} imageSrc={(file) => pageImageUrl(page.id, file)} />}
     </PageShell>
   );
 }
