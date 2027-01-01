@@ -505,10 +505,10 @@ export function VisualBuilder({ id, onClose, onFormView }: { id: string; onClose
       {saveTpl && sel && d.sections[sel.i] && <SaveTemplateDialog pageId={id} sections={d.sections} sel={sel} onClose={() => setSaveTpl(false)} onSaved={() => { tpl.reload(); setLeft("elements"); }} />}
       {modal && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-background/80 p-4" onClick={() => setModal(null)}>
-          <div className="max-h-[85vh] w-full max-w-2xl overflow-y-auto border border-border/60 bg-card p-5" onClick={(e) => e.stopPropagation()}>
+          <div className={"max-h-[85vh] w-full overflow-y-auto border border-border/60 bg-card "+(modal==="fields"?"max-w-6xl p-3":"max-w-2xl p-5")} onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between"><h2 className="font-display text-xl font-semibold uppercase">{modal === "fields" ? "Treść i dane dokumentu" : modal === "history" ? "Historia wersji" : modal === "coverage" ? "Zasięg edycji wizualnej" : "Opublikować zmiany?"}</h2><button aria-label="Zamknij" onClick={() => setModal(null)}><X className="h-4 w-4" /></button></div>
             {modal === "fields" && <>
-              <LegalFields rows={d.sections} terms={meta.system_key==="regulamin"} onChange={(field,value)=>{
+              <LegalFields title={d.title} intro={d.intro} imageSrc={f=>urls[f]} rows={d.sections} terms={meta.system_key==="regulamin"} onChange={(field,value)=>{
                 setLegalConfirmation(null);
                 setSections(rows=>rows.map(s=>s.id===field?{...s,body:value,textFormats:{}}:s),"field-"+field);
               }}/>
