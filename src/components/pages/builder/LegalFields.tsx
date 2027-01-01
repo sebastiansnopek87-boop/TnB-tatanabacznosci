@@ -1,3 +1,4 @@
+import { LegalReader } from "../LegalReader";
 import type { PageSection } from "@/lib/pages";
 
 export function missingLegalFields(rows: PageSection[], terms: boolean): string[] {
@@ -9,18 +10,11 @@ export function missingLegalFields(rows: PageSection[], terms: boolean): string[
   });
 }
 
-export function LegalFields({rows,terms,onChange}:{rows:PageSection[];terms:boolean;onChange:(id:string,value:string)=>void}) {
+export function LegalFields({title,intro,rows,terms,imageSrc,onChange}:{title:string;intro:string;rows:PageSection[];terms:boolean;imageSrc:(file:string)=>string|undefined;onChange:(id:string,value:string)=>void}) {
   const missing=missingLegalFields(rows,terms);
-  return <div className="space-y-4 text-sm">
-    <p>Każdy dokument ma własne pola. Wpisz dane ręcznie. Puste pola nie są uzupełniane z innych miejsc. Sprawdź treść, wybierz „Zapisz i opublikuj” i potwierdź wersję. „Zapisz szkic” zachowa zmiany tylko w panelu.</p>
-    <div role="status" className="border border-gold/50 p-3">{missing.length?"Pozostawiono puste lub ukryte pola: "+missing.join(" • "):"Pola wypełnione. Sprawdź treść przed publikacją."}</div>
-    {rows.map(row=>{
-      if(!row.id.startsWith("tnbfield"))return row.hidden?null:<section key={row.id}><h3 className="text-gold font-semibold">{row.heading}</h3><p className="whitespace-pre-line break-words leading-relaxed">{row.body}</p></section>;
-      const empty=row.body.startsWith("[Uzupełnij:");
-      return <label key={row.id} className="block border border-gold/40 p-3">
-        <span className="block font-semibold text-gold">{row.heading}{row.hidden?" (odkryj sekcję w edytorze)":""}</span>
-        <textarea className="mt-2 block w-full bg-background p-3 text-base border border-border" rows={2} maxLength={1000} placeholder={empty?row.body:"Wpisz treść"} value={empty?"":row.body} onChange={e=>onChange(row.id,e.target.value)} />
-      </label>
-    })}
-  </div>
+  return <>
+    <p className="my-3 text-sm">Wpisz dane bezpośrednio w dokumencie. Puste pola będą widoczne jako kreska. Zapis szkicu pozostawia obecną wersję na stronie.</p>
+    <div role="status" className="text-sm text-gold">{missing.length?"Puste lub ukryte pola: "+missing.join(" • "):"Pola wypełnione. Sprawdź treść przed publikacją."}</div>
+    <LegalReader title={title} intro={intro} rows={rows} imageSrc={imageSrc} editField={onChange}/>
+  </>;
 }
