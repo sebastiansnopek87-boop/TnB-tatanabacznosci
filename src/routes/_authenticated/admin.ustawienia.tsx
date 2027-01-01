@@ -204,7 +204,7 @@ function PlatformSettings() {
           <Input id="ch" disabled={ro} value={f.contact_hours} maxLength={200} onChange={(e) => set("contact_hours", e.target.value)} placeholder="np. Pon–Pt 9:00–17:00" /></div>
       </Section>
 
-      <Section title="Dane firmy i podmiotu prawnego" hint="Wyświetlane w stopce i na stronie Kontakt tylko wtedy, gdy są uzupełnione. Puste pole = dane ukryte.">
+      <Section title="Dane firmy i podmiotu prawnego" hint="Te dane dotyczą stopki i kontaktu. Dane w regulaminie i polityce prywatności wpisujesz osobno w edytorze każdej strony.">
         <div className="space-y-2"><Label htmlFor="cln">Pełna nazwa prawna</Label>
           <Input id="cln" disabled={ro} value={f.company_legal_name} maxLength={200} onChange={(e) => set("company_legal_name", e.target.value)} /></div>
         <div className="space-y-2"><Label htmlFor="clf">Forma prawna</Label>
