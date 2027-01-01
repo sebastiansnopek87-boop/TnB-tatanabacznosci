@@ -1,3 +1,4 @@
+import { LegalFields, missingLegalFields } from "./LegalFields";
 import { CellDrop, cells, pack, widgets, tile, container, type Widget } from "../Widgets";
 import { CellTools } from "./CellTools";
 import { useQueryClient } from "@tanstack/react-query";
@@ -75,7 +76,7 @@ export function VisualBuilder({ id, onClose, onFormView }: { id: string; onClose
   const [saveState, setSaveState] = useState<{ dirty: boolean; at: string | null; err: string | null; busy: boolean }>({ dirty: false, at: null, err: null, busy: false });
   const [urls, setUrls] = useState<Record<string, string>>({});
   const [overflow, setOverflow] = useState<number[]>([]);
-  const [modal, setModal] = useState<null | "history" | "coverage" | "publish">(null);
+  const [modal, setModal] = useState<null | "history" | "coverage" | "publish" | "fields">(null);
   const [legalConfirmation, setLegalConfirmation] = useState<string | null>(null);
   const [versions, setVersions] = useState<PageVersion[] | null>(null);
   const [preview, setPreview] = useState<PageVersion | null>(null);
@@ -171,6 +172,7 @@ export function VisualBuilder({ id, onClose, onFormView }: { id: string; onClose
       }
     }
     const legal = isLegalKey(meta.system_key);
+    if(legal && missingLegalFields(d.sections,meta.system_key==="regulamin").length){setModal("fields");return;}
     const expectedDigest = legal ? await legalDigest(d) : undefined;
     if (legal && legalConfirmation !== JSON.stringify(d)) return;
     if (saveState.dirty && !(await save(false))) return;
@@ -324,8 +326,9 @@ export function VisualBuilder({ id, onClose, onFormView }: { id: string; onClose
         <Button size="icon" variant="ghost" aria-label="Historia wersji" title="Historia wersji" disabled={saveState.busy} onClick={openHistory}><History className="h-4 w-4" /></Button>
         <Button size="icon" variant="ghost" aria-label="Zasięg edytora" title="Co można edytować wizualnie" onClick={() => setModal("coverage")}><Info className="h-4 w-4" /></Button>
         {meta.system_key !== "home" && <Button size="sm" variant="ghost" className="hidden sm:inline-flex" disabled={saveState.busy} onClick={() => exit("form")}>Widok formularza</Button>}
+        {isLegalKey(meta.system_key)&&d.sections.some(s=>s.id==="tnbv2p1")&&<Button size="sm" variant="outline" disabled={saveState.busy} onClick={()=>setModal("fields")}>Treść i dane dokumentu</Button>}
         <Button size="sm" variant="outline" disabled={saveState.busy} onClick={() => save(true)}>Zapisz szkic</Button>
-        <Button size="sm" disabled={saveState.busy} onClick={() => { setLegalConfirmation(null); setModal("publish"); }}>Opublikuj</Button>
+        <Button size="sm" disabled={saveState.busy} onClick={() => { setLegalConfirmation(null); setModal(isLegalKey(meta.system_key)&&missingLegalFields(d.sections,meta.system_key==="regulamin").length?"fields":"publish"); }}>Opublikuj</Button>
         <Button size="icon" variant="ghost" aria-label="Panel ustawień" onClick={() => {if(window.innerWidth<1024)setLeft(null);setRightOpen((r) => !r);}}><PanelRight className="h-4 w-4" /></Button>
       </div>
 
@@ -504,7 +507,17 @@ export function VisualBuilder({ id, onClose, onFormView }: { id: string; onClose
       {modal && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-background/80 p-4" onClick={() => setModal(null)}>
           <div className="max-h-[85vh] w-full max-w-2xl overflow-y-auto border border-border/60 bg-card p-5" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between"><h2 className="font-display text-xl font-semibold uppercase">{modal === "history" ? "Historia wersji" : modal === "coverage" ? "Zasięg edycji wizualnej" : "Opublikować zmiany?"}</h2><button aria-label="Zamknij" onClick={() => setModal(null)}><X className="h-4 w-4" /></button></div>
+            <div className="flex items-center justify-between"><h2 className="font-display text-xl font-semibold uppercase">{modal === "fields" ? "Treść i dane dokumentu" : modal === "history" ? "Historia wersji" : modal === "coverage" ? "Zasięg edycji wizualnej" : "Opublikować zmiany?"}</h2><button aria-label="Zamknij" onClick={() => setModal(null)}><X className="h-4 w-4" /></button></div>
+            {modal === "fields" && <>
+              <LegalFields rows={d.sections} terms={meta.system_key==="regulamin"} onChange={(field,value)=>{
+                setLegalConfirmation(null);
+                setSections(rows=>rows.map(s=>s.id===field?{...s,body:value,textFormats:{}}:s),"field-"+field);
+              }}/>
+              <div className="sticky bottom-0 flex gap-2 bg-card py-3">
+                <Button disabled={saveState.busy} onClick={async()=>{if(await save(true))setModal(null)}}>Zapisz szkic</Button>
+                <Button variant="outline" onClick={()=>setModal(null)}>Wróć do podglądu</Button>
+              </div>
+            </>}
             {modal === "publish" && (
               <div className="mt-4 space-y-3 text-sm">
                 <p className="text-muted-foreground">Szkic zastąpi publiczną wersję strony {pagePath({ slug: d.slug, system_key: meta.system_key })}. Poprzednia wersja zostanie w historii i można ją przywrócić.</p>
