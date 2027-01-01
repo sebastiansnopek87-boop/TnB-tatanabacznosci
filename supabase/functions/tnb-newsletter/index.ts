@@ -234,30 +234,33 @@ async function subscribe(db: Db, req: Request, data: z.infer<typeof subscribeSch
     const { count } = await db.from("newsletter_subscribers").select("id", { count: "exact", head: true }).eq("ip_hash", ipHash).gte("updated_at", since);
     if ((count ?? 0) >= 5) throw new Error("Zbyt wiele prób. Spróbuj ponownie później.");
   }
-  const { data: settings } = await db.from("email_settings").select("newsletter_double_opt_in,delivery_mode,sender_name,sender_local_part,sender_domain,reply_to").eq("id", 1).maybeSingle();
+  const { data: settings } = await db.from("email_settings").select("delivery_mode,sender_name,reply_to,newsletter_double_opt_in").eq("id", 1).maybeSingle();
   const double = !!settings?.newsletter_double_opt_in;
-  await loadSmtpFromVault(() => db.rpc("tnb_smtp_get_config"));
-  if (double && (settings?.delivery_mode !== "live" || !smtpConfig().configured)) throw new Error("Potwierdzanie zapisu wymaga aktywnej i skonfigurowanej wysyłki SMTP.");
   const now = new Date().toISOString();
-  const status = double ? "pending" : "active";
   const consent = {
     consent_text: CONSENT_TEXT, consent_version: CONSENT_VERSION, consent_given_at: now,
     opt_in_method: double ? "double" : "single", ip_hash: ipHash, user_agent: ua, updated_at: now,
   };
   const find = async () => {
     const { data: rows, error } = await db.from("newsletter_subscribers")
-      .select("id,status,subscribe_count").ilike("email", exactPattern(data.email)).limit(1);
+      .select("id,status,subscribe_count,confirm_token").ilike("email", exactPattern(data.email)).limit(1);
     if (error) { console.error("newsletter lookup", error.message); throw new Error(SAVE_FAILED); }
     return rows?.[0] ?? null;
   };
   let existing = await find();
   if (existing?.status === "active") return { status: "already" as const };
+  if (double) {
+    await loadSmtpFromVault(() => db.rpc("tnb_smtp_get_config"));
+    if (settings?.delivery_mode !== "live" || !smtpConfig().configured) throw new Error("Potwierdzanie zapisu wymaga aktywnej i skonfigurowanej wysyłki SMTP.");
+  }
+  const status = double ? "pending" : "active";
   let id = "";
   const confirmToken = crypto.randomUUID();
+  let effectiveToken = confirmToken;
   if (!existing) {
     const { data: row, error } = await db.from("newsletter_subscribers").insert({
       ...consent, first_name: data.first_name || null, email: data.email, status, source: data.source, confirmed_at: double ? null : now,
-      confirm_token: confirmToken,
+      confirm_token: double ? confirmToken : null,
     }).select("id").single();
     if (error?.code === "23505") {
       // The same address was stored by a parallel request: answer from the stored row.
@@ -268,46 +271,55 @@ async function subscribe(db: Db, req: Request, data: z.infer<typeof subscribeSch
     else id = row.id;
   }
   if (existing) {
-    const { data: updated, error } = await db.from("newsletter_subscribers").update({
+    if (existing.status === "pending" && existing.confirm_token) effectiveToken = existing.confirm_token;
+    // Optymistyczna kontrola współbieżności: aktualizuj tylko gdy status i confirm_token
+    // w bazie nadal są takie same jak odczytane — równoległe ponowienie nie nadpisze tokenu.
+    let updateQuery = db.from("newsletter_subscribers").update({
       ...consent, first_name: data.first_name || null, status, unsubscribed_at: null, confirmed_at: double ? null : now,
-      confirm_token: confirmToken, subscribe_count: existing.subscribe_count + 1,
-    }).eq("id", existing.id).select("id");
+      confirm_token: double ? effectiveToken : null, subscribe_count: existing.subscribe_count + 1,
+    }).eq("id", existing.id).eq("status", existing.status);
+    if (existing.confirm_token) updateQuery = updateQuery.eq("confirm_token", existing.confirm_token);
+    else updateQuery = updateQuery.is("confirm_token", null);
+    const { data: updated, error } = await updateQuery.select("id");
     if (error || !updated?.length) { console.error("newsletter update", error?.message ?? "no row changed"); throw new Error(SAVE_FAILED); }
     id = existing.id;
   }
   await notifyAdmin(db, id, now);
-  if (double) {
-    const to = data.email;
-    const from = `${settings?.sender_name ?? "Tata Na Baczności"} <${smtpSender()}>`;
-    const link = (Deno.env.get("PUBLIC_SITE_URL") || "https://tatanabacznosci.pl").replace(/\/+$/, "") + "/newsletter/potwierdz?token=" + confirmToken;
-    const { data: log, error: logError } = await db.from("email_notification_log").insert({
-      kind: "newsletter_confirmation", related_id: id, template_key: "newsletter_confirmation",
-      idempotency_key: "newsletter-confirm-" + confirmToken, mode: "live", recipient: to,
-      payload: {}, retryable: false, status: "sending",
-    }).select("id").single();
-    if (logError || !log) throw new Error("Nie udało się przygotować wiadomości potwierdzającej.");
-    try {
-      const sent = await sendSmtpMail({
-        to, from, replyTo: settings?.reply_to ?? null,
-        subject: "Potwierdź zapis do newslettera Tata Na Baczności",
-        html: layout(`<h1>Potwierdź zapis do newslettera</h1><p>Dzień dobry,</p><p>Otrzymaliśmy prośbę o zapis do newslettera Tata Na Baczności. Aby otrzymywać kolejne wiadomości, potwierdź swój adres e-mail.</p><p><a class="btn" href="${link}">Potwierdź zapis</a></p><p>Jeśli to nie Ty, zignoruj tę wiadomość.</p>`, "Tata Na Baczności", "Potwierdź zapis do newslettera"),
-        text: emailTextFooter(`Dzień dobry,\n\nOtrzymaliśmy prośbę o zapis do newslettera Tata Na Baczności.\nPotwierdź zapis: ${link}\n\nJeśli to nie Ty, zignoruj tę wiadomość.`),
-      });
-      await db.from("email_notification_log").update({ status: "sent", provider_message_id: sent.messageId, attempts: 1, updated_at: new Date().toISOString() }).eq("id", log.id);
-    } catch (error) {
-      const reason = error instanceof Error ? error.message.slice(0, 300) : "smtp_delivery_failed";
-      await db.from("email_notification_log").update({ status: "failed", reason, attempts: 1, updated_at: new Date().toISOString() }).eq("id", log.id);
-      throw new Error("Nie udało się wysłać wiadomości potwierdzającej. Spróbuj ponownie później.");
-    }
+  if (!double) return { status: existing ? "resubscribed" as const : "subscribed" as const };
+  const to = data.email;
+  const from = `${settings?.sender_name ?? "Tata Na Baczności"} <${smtpSender()}>`;
+  const link = (Deno.env.get("PUBLIC_SITE_URL") || "https://tatanabacznosci.pl").replace(/\/+$/, "") + "/newsletter/potwierdz?token=" + effectiveToken;
+  const { data: log, error: logError } = await db.from("email_notification_log").insert({
+    kind: "newsletter_confirmation", related_id: id, template_key: "newsletter_confirmation",
+    idempotency_key: "newsletter-confirm-" + crypto.randomUUID(), mode: "live", recipient: to,
+    payload: {}, retryable: false, status: "sending",
+  }).select("id").single();
+  if (logError || !log) throw new Error("Nie udało się przygotować wiadomości potwierdzającej.");
+  const logId = log.id;
+  try {
+    const sent = await sendSmtpMail({
+      to, from, replyTo: settings?.reply_to ?? null,
+      subject: "Potwierdź zapis do newslettera Tata Na Baczności",
+      html: layout(`<h1>Potwierdź zapis do newslettera</h1><p>Dzień dobry,</p><p>Otrzymaliśmy prośbę o zapis do newslettera Tata Na Baczności. Aby otrzymywać kolejne wiadomości, potwierdź swój adres e-mail.</p><p><a class="btn" href="${link}">Potwierdź zapis</a></p><p>Jeśli to nie Ty, zignoruj tę wiadomość.</p>`, "Tata Na Baczności", "Potwierdź zapis do newslettera"),
+      text: emailTextFooter(`Dzień dobry,\n\nOtrzymaliśmy prośbę o zapis do newslettera Tata Na Baczności.\nPotwierdź zapis: ${link}\n\nJeśli to nie Ty, zignoruj tę wiadomość.`),
+    });
+    await db.from("email_notification_log").update({ status: "sent", provider_message_id: sent.messageId, attempts: 1, updated_at: new Date().toISOString() }).eq("id", logId);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message.slice(0, 300) : "smtp_delivery_failed";
+    await db.from("email_notification_log").update({ status: "failed", reason, attempts: 1, updated_at: new Date().toISOString() }).eq("id", logId);
+    throw new Error("Nie udało się wysłać wiadomości potwierdzającej. Spróbuj ponownie później.");
   }
-  return { status: double ? "pending" as const : existing ? "resubscribed" as const : "subscribed" as const };
+  return { status: "pending" as const };
 }
 async function confirm(db: Db, token: string) {
   const now = new Date().toISOString();
-  const { data: row } = await db.from("newsletter_subscribers").select("id,status").eq("confirm_token", token).maybeSingle();
-  if (row?.status === "pending") {
-    await db.from("newsletter_subscribers").update({ status: "active", confirmed_at: now, confirm_token: null, updated_at: now }).eq("id", row.id).eq("status", "pending");
-  }
+  const { data: row, error: lookupError } = await db.from("newsletter_subscribers").select("id,status").eq("confirm_token", token).maybeSingle();
+  if (lookupError) throw new Error("Nie udało się potwierdzić zapisu. Spróbuj ponownie.");
+  if (!row || row.status === "unsubscribed") throw new Error("Link jest nieprawidłowy lub wygasł.");
+  if (row.status === "active") return { ok: true as const };
+  if (row.status !== "pending") throw new Error("Link jest nieprawidłowy lub wygasł.");
+  const { data: updated, error } = await db.from("newsletter_subscribers").update({ status: "active", confirmed_at: now, updated_at: now }).eq("id", row.id).eq("status", "pending").eq("confirm_token", token).select("id");
+  if (error || !updated?.length) throw new Error("Nie udało się potwierdzić zapisu. Spróbuj ponownie.");
   return { ok: true as const };
 }
 async function unsubscribe(db: Db, data: z.infer<typeof unsubscribeSchema>) {

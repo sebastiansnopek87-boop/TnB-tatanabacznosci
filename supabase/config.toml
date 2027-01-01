@@ -130,3 +130,6 @@ verify_jwt = false
 
 [functions.tnb-shop-trials]
 verify_jwt = true
+
+[functions.tnb-library-restore-20261228]
+verify_jwt = false
