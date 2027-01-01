@@ -1,16 +1,27 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import type { ReactNode } from "react";
 import { PageSections } from "@/components/pages/PageView";
+import { LegalDocumentView } from "@/components/tnb/LegalDocumentView";
 import { legalDigest } from "./legal-approval";
 import { hasLegalContent } from "./legal-pages";
-import { isContentSlug, linkTarget, newSection, normalizePublicPage, normalizeSections, publicButtons, type PageSection } from "./pages";
+import { LEGAL_KEYS, type LegalKey } from "./legal-pages";
+import { isContentSlug, linkTarget, newSection, normalizePublicPage, normalizeSections, publicButtons, type PageSection, type PublicPage } from "./pages";
+
+// Mocks so LegalDocumentView can render in SSR without a router or query provider.
+const mockPlatform = vi.hoisted(() => ({ data: null as Record<string, unknown> | null }));
+vi.mock("@/hooks/use-platform-settings", () => ({ usePlatformSettings: () => mockPlatform }));
+vi.mock("@tanstack/react-router", async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  return { ...actual, Link: ({ to, children, ...props }: { to: string; children: ReactNode; [k: string]: unknown }) => <a href={to} {...props}>{children}</a> };
+});
 
 // Test fixtures only: shapes as stored in site_pages.sections / articles.sections.
 const stored = {
-  id: "abc123", kind: "text", eyebrow: "Wstęp", layout: "right", display: "full", decorative: false, heading: "Nagłówek", body: "Akapit pierwszy.\n\nAkapit drugi.",
+  id: "abc123", kind: "text" as const, eyebrow: "Wstęp", layout: "right" as const, display: "full" as const, decorative: false, heading: "Nagłówek", body: "Akapit pierwszy.\n\nAkapit drugi.",
   image: null, imageAlt: "", caption: "", quoteAuthor: "", buttons: [{ label: "Dołącz", href: "/auth?tryb=rejestracja" }], items: [], hidden: false, optional: false,
 };
-const values = { ...stored, id: "val1", kind: "values", buttons: [], items: [{ title: "Odwaga", body: "Opis wartości" }, { title: "Wierność", body: "Drugi opis" }] };
+const values = { ...stored, id: "val1", kind: "values" as const, buttons: [], items: [{ title: "Odwaga", body: "Opis wartości" }, { title: "Wierność", body: "Drugi opis" }] };
 
 describe("normalizeSections", () => {
   it("returns well-formed stored sections unchanged", () => {
@@ -166,5 +177,151 @@ describe("public section renderer", () => {
     const html = render(damaged);
     expect(html).toContain("Zwykły tekst");
     expect(html).not.toContain("[object Object]");
+  });
+});
+
+describe("LegalDocumentView", () => {
+  const readyPage = (slug: LegalKey = "regulamin", sections: PageSection[] = [{ ...stored, id: "s1", buttons: [], heading: "§ 1. Postanowienia ogólne", body: "Treść regulaminu." }, { ...stored, id: "s2", buttons: [], heading: "§ 2. Definicje", body: "Definicje pojęć." }, { ...stored, id: "s3", buttons: [], heading: "§ 3. Konto", body: "Zasady konta." }]): PublicPage => ({
+    id: "00000000-0000-4000-8000-000000000010",
+    slug,
+    system_key: slug,
+    title: slug === "regulamin" ? "Regulamin" : slug === "polityka-prywatnosci" ? "Polityka prywatności" : "Polityka cookies",
+    intro: "Opis dokumentu.",
+    sections,
+    seo_title: "",
+    seo_description: "",
+    published_at: "2026-12-01T10:00:00Z",
+    updated_at: "2026-12-02T10:00:00Z",
+    status: "published",
+    legal_approved: true,
+  });
+  const render = (slug: LegalKey, page: PublicPage | null, platformData: Record<string, unknown> | null = null) => {
+    mockPlatform.data = platformData;
+    return renderToStaticMarkup(<LegalDocumentView slug={slug} page={page} />);
+  };
+
+  it("renders a ready document with title, TOC, anchored sections and content", () => {
+    const html = render("regulamin", readyPage());
+    expect(html).toContain("Regulamin");
+    expect(html).toContain("Spis treści");
+    expect(html).toContain("§ 1. Postanowienia ogólne");
+    expect(html).toContain("Treść regulaminu.");
+    expect(html).toContain('id="legal-section-');
+    // Three sections → TOC with three entries
+    expect(html.match(/legal-toc-desktop/g)).toBeTruthy();
+  });
+
+  it("shows the alert and no TOC or print button when the document is missing (null)", () => {
+    const html = render("regulamin", null);
+    expect(html).toContain("Treść wymaga uzupełnienia");
+    expect(html).not.toContain("Spis treści");
+    expect(html).not.toContain("Drukuj");
+  });
+
+  it("shows the alert when the page exists but is not approved", () => {
+    const unapproved = { ...readyPage(), legal_approved: false };
+    const html = render("regulamin", unapproved);
+    expect(html).toContain("Treść wymaga uzupełnienia");
+    expect(html).not.toContain("Drukuj");
+  });
+
+  it("hides TOC when fewer than 3 sections have a heading", () => {
+    const two = readyPage("regulamin", [{ ...stored, id: "a", buttons: [], heading: "§ 1. A", body: "Treść A." }, { ...stored, id: "b", buttons: [], heading: "§ 2. B", body: "Treść B." }]);
+    const html = render("regulamin", two);
+    expect(html).not.toContain("Spis treści");
+    // Content still renders
+    expect(html).toContain("Treść A.");
+  });
+
+  it("renders unique anchors even with repeated headings", () => {
+    const same = readyPage("regulamin", [
+      { ...stored, id: "x1", buttons: [], heading: "§ 1. Duplikat", body: "A." },
+      { ...stored, id: "x2", buttons: [], heading: "§ 2. Duplikat", body: "B." },
+      { ...stored, id: "x3", buttons: [], heading: "§ 3. Duplikat", body: "C." },
+    ]);
+    const html = render("regulamin", same);
+    const anchors = html.match(/id="legal-section-[^"]+"/g);
+    expect(anchors).toHaveLength(3);
+    expect(new Set(anchors).size).toBe(3);
+  });
+
+  it("shows the publication date in a time element when published_at is valid", () => {
+    const html = render("regulamin", readyPage());
+    expect(html).toContain("<time");
+    expect(html).toContain("Data publikacji:");
+  });
+
+  it("hides the date when published_at is null", () => {
+    const noDate = { ...readyPage(), published_at: null };
+    const html = render("regulamin", noDate);
+    expect(html).not.toContain("Data publikacji");
+    expect(html).not.toContain("<time");
+  });
+
+  it("hides the date when published_at is invalid", () => {
+    const badDate = { ...readyPage(), published_at: "not-a-date" };
+    const html = render("regulamin", badDate);
+    expect(html).not.toContain("Data publikacji");
+  });
+
+  it("renders the operator data block from platform settings", () => {
+    const html = render("regulamin", readyPage(), {
+      company_legal_name: "Firma Testowa",
+      company_nip: "1234567890",
+      contact_email: "kontakt@test.pl",
+    });
+    expect(html).toContain("Dane operatora TnB");
+    expect(html).toContain("Firma Testowa");
+    expect(html).toContain("1234567890");
+    expect(html).toContain("kontakt@test.pl");
+    expect(html).toContain('id="legal-operator"');
+  });
+
+  it("hides the operator block when all company and contact fields are empty", () => {
+    const html = render("regulamin", readyPage(), {});
+    expect(html).not.toContain("Dane operatora TnB");
+    expect(html).not.toContain('id="legal-operator"');
+  });
+
+  it("shows the operator block when only contact email is provided", () => {
+    const html = render("regulamin", readyPage(), { contact_email: "kontakt@test.pl" });
+    expect(html).toContain("Dane operatora TnB");
+    expect(html).toContain("kontakt@test.pl");
+  });
+
+  it("shows address from any address field, not just street", () => {
+    const html = render("regulamin", readyPage(), { company_address_city: "Warszawa" });
+    expect(html).toContain("Warszawa");
+  });
+
+  it("renders navigation between three documents with current marked", () => {
+    const html = render("regulamin", readyPage());
+    expect(html).toContain("Dokumenty");
+    expect(html).toContain("Regulamin");
+    expect(html).toContain("Polityka prywatności");
+    expect(html).toContain("Polityka cookies");
+    expect(html).toContain('aria-current="page"');
+    expect(html).toContain("Czytasz teraz");
+  });
+
+  it("renders CookieSettings on /polityka-cookies even when not ready", () => {
+    const html = render("polityka-cookies", null);
+    expect(html).toContain("Zmień ustawienia cookies");
+  });
+
+  it("does not render CookieSettings on other documents", () => {
+    const html = render("regulamin", readyPage("regulamin"));
+    expect(html).not.toContain("Zmień ustawienia cookies");
+  });
+
+  it("renders older content blocks (cards, images, buttons) from stored sections", () => {
+    const page = readyPage("regulamin", [
+      { ...values, buttons: [], id: "v1" },
+      { ...stored, id: "t1", buttons: [], heading: "§ 2. Test", body: "Treść sekcji." },
+      { ...stored, id: "t2", buttons: [], heading: "§ 3. Test2", body: "Treść2." },
+    ]);
+    const html = render("regulamin", page);
+    expect(html).toContain("Odwaga");
+    expect(html).toContain("Wierność");
   });
 });

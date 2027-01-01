@@ -18,6 +18,7 @@ import {
   adminSaveDraft, adminCheckSlug, adminCreatePageUpload, adminGetPage, adminListPages, adminPageImageUrls, adminSavePage, adminSetPageStatus,
 } from "@/lib/api/pages";
 import { LEGAL_KEYS, isLegalKey } from "@/lib/legal-pages";
+import { legalTemplate } from "@/lib/legal-templates";
 import { homeDefaultSections } from "@/lib/home-content";
 import { PAGE_STATUS, SYSTEM_PAGES, normalizeSections, pagePath, type PageSection } from "@/lib/pages";
 
@@ -92,7 +93,7 @@ function Editor({ id, systemKey, onClose, onVisual }: { id: string | null; syste
   const qc = useQueryClient();
   const getFn = adminGetPage; const saveFn = adminSavePage; const statusFn = adminSetPageStatus;
   const slugFn = adminCheckSlug; const upFn = adminCreatePageUpload; const urlsFn = adminPageImageUrls;
-  const [d, setD] = useState<Draft>(() => systemKey ? { ...EMPTY, system_key: systemKey, slug: systemKey, title: SYSTEM_PAGES[systemKey]?.label ?? "" } : EMPTY);
+  const [d, setD] = useState<Draft>(() => systemKey ? { ...EMPTY, system_key: systemKey, slug: systemKey, title: SYSTEM_PAGES[systemKey]?.label ?? "", sections: id === null && isLegalKey(systemKey) ? legalTemplate(systemKey) : [] } : EMPTY);
   const [pageId, setPageId] = useState<string | null>(id);
   const [loading, setLoading] = useState(!!id);
   const [busy, setBusy] = useState(false);
@@ -184,7 +185,7 @@ function Editor({ id, systemKey, onClose, onVisual }: { id: string | null; syste
         <Button size="sm" disabled={busy} onClick={async () => { if (!dirty || await save()) onVisual(pageId); }}>Edytuj wizualnie</Button>
       </div>}
 
-      {isLegalKey(d.system_key) && <p role="alert" className="border border-gold/40 p-3 text-sm text-gold">Dokument prawny zatwierdzisz i opublikujesz w edytorze wizualnym. Sam zapis szkicu nie oznacza zatwierdzenia.</p>}
+      {isLegalKey(d.system_key) && <p role="alert" className="border border-gold/40 p-3 text-sm text-gold">Dokument prawny zatwierdzisz i opublikujesz w edytorze wizualnym. Sam zapis szkicu nie oznacza zatwierdzenia. {d.sections.length > 0 && "Wczytano roboczy szablon treści — zastąp oznaczenia [DO UZUPEŁNIENIA] i [DO WERYFIKACJI] własną treścią, a dane operatora uzupełnij w Ustawieniach platformy."}</p>}
       <Field label="Tytuł strony"><Input value={d.title} onChange={(e) => set({ title: e.target.value })} maxLength={200} /></Field>
       <Field label="Adres strony">
         {system ? <p className="text-sm text-muted-foreground">{system.path} — stały adres z menu, nie podlega zmianie.</p> : (

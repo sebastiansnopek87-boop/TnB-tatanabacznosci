@@ -1,9 +1,8 @@
-import { AlertTriangle } from "lucide-react";
 import { getLegalPage, type LegalPage } from "@/config/site-settings";
-import { PageSections } from "@/components/pages/PageView";
-import { pageImageUrl, type PublicPage } from "@/lib/pages";
+import type { PublicPage } from "@/lib/pages";
 import { legalReady } from "@/lib/legal-pages";
-import { PageHeading, PageShell } from "./PageShell";
+import { PageShell } from "./PageShell";
+import { LegalDocumentView } from "./LegalDocumentView";
 
 export function legalHead(slug: LegalPage["slug"], page?: PublicPage | null) {
   const p = getLegalPage(slug);
@@ -22,26 +21,9 @@ export function legalHead(slug: LegalPage["slug"], page?: PublicPage | null) {
 }
 
 export function LegalPageView({ slug, page }: { slug: LegalPage["slug"]; page?: PublicPage | null }) {
-  const p = getLegalPage(slug);
-  const ready = !!page && legalReady(slug, page);
   return (
     <PageShell>
-      <PageHeading eyebrow="Informacje" title={p.title} />
-      <div className="px-5 py-14 lg:px-14 lg:py-20">
-        {!ready && (
-          <div role="alert" className="flex max-w-3xl gap-4 border border-gold/50 bg-surface p-6">
-            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-gold" strokeWidth={1.5} />
-            <div>
-              <p className="text-[0.8rem] uppercase tracking-[0.14em] text-gold">Treść wymaga uzupełnienia</p>
-              <p className="mt-2 text-[0.9rem] leading-[1.7] text-muted-foreground">
-                Ten dokument nie został jeszcze dodany ani zatwierdzony. Przed publikacją serwisu treść musi zostać
-                uzupełniona i zweryfikowana.
-              </p>
-            </div>
-          </div>
-        )}
-      </div>
-      {page && <PageSections sections={page.sections} imageSrc={(file) => pageImageUrl(page.id, file)} />}
+      <LegalDocumentView slug={slug} page={page} />
     </PageShell>
   );
 }
