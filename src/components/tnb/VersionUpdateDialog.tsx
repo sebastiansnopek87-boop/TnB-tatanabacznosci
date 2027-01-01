@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { RefreshCw } from "lucide-react";
+import { RefreshCw, Sparkles, X } from "lucide-react";
 
 declare const __TNB_VERSION__: string;
 
@@ -21,10 +20,16 @@ async function fetchVersion(signal: AbortSignal): Promise<string> {
 }
 
 /**
- * Wykrywa nową wersję aplikacji porównując identyfikator załadowanego buildu
- * (__TNB_VERSION__) z identyfikatorem z /tnb-version.json. Gdy się różnią,
- * pokazuje okienko z przyciskiem „Odśwież stronę". Nie odświeża automatycznie.
- * Po zamknięciu nie pokazuje ponownie tego samego wydania w tym samym dokumencie.
+ * Dymek o nowej wersji TnB w górnej części strony.
+ *
+ * Co 60s sprawdza /tnb-version.json i porównuje z __TNB_VERSION__
+ * z tnbVersionPlugin (vite.config.ts). Gdy się różnią, pokazuje
+ * szklany dymek na górze strony z przyciskiem „Odśwież stronę".
+ * Nie odświeża automatycznie. Po zamknięciu nie pokazuje ponownie
+ * tego samego wydania w tym samym dokumencie.
+ *
+ * Mechanizmy bezpieczeństwa: AbortController z 10s timeout,
+ * obsługa visibility change, dismissed ref, window.confirm przed reload.
  */
 export function VersionUpdateDialog() {
   const [open, setOpen] = useState(false);
@@ -73,31 +78,57 @@ export function VersionUpdateDialog() {
     };
   }, []);
 
-  function handleClose(next: boolean) {
-    if (!next && open) dismissed.current = latest.current;
-    setOpen(next);
+  function handleDismiss() {
+    dismissed.current = latest.current;
+    setOpen(false);
+  }
+
+  function handleReload() {
+    if (window.confirm("Odświeżenie strony usunie niezapisane dane. Odświeżyć teraz?")) {
+      window.location.reload();
+    }
   }
 
   if (!open) return null;
 
   return (
-    <Dialog open={open} onOpenChange={handleClose}>
-      <DialogContent className="border-gold/30 bg-card">
-        <DialogHeader>
-          <DialogTitle className="font-display text-xl font-semibold uppercase">
-            Jest nowa wersja TnB
-          </DialogTitle>
-          <DialogDescription className="text-[0.95rem] leading-[1.75] text-foreground/80">
-            Odśwież stronę, żeby zobaczyć ostatnie zmiany.
-          </DialogDescription>
-        </DialogHeader>
-        <div className="mt-4 flex justify-end gap-3">
-          <Button variant="outline" onClick={() => handleClose(false)}>Później</Button>
-          <Button onClick={() => { if (window.confirm("Odświeżenie strony usunie niezapisane dane. Odświeżyć teraz?")) window.location.reload(); }}>
-            <RefreshCw className="mr-2 h-4 w-4" /> Odśwież stronę
+    <div
+      role="alert"
+      aria-live="polite"
+      className="tnb-version-toast"
+    >
+      <div className="tnb-version-toast__glass" />
+      <div className="tnb-version-toast__glow" />
+      <div className="tnb-version-toast__inner">
+        <span className="tnb-version-toast__icon" aria-hidden="true">
+          <Sparkles className="h-4 w-4" />
+        </span>
+        <div className="tnb-version-toast__body">
+          <p className="tnb-version-toast__title">Jest nowa wersja TnB</p>
+          <p className="tnb-version-toast__desc">Odśwież stronę, żeby zobaczyć ostatnie zmiany.</p>
+        </div>
+        <div className="tnb-version-toast__actions">
+          <Button
+            variant="ghost"
+            size="sm"
+            className="tnb-version-toast__later"
+            onClick={handleDismiss}
+          >
+            Później
+          </Button>
+          <Button size="sm" className="tnb-version-toast__reload" onClick={handleReload}>
+            <RefreshCw className="mr-1.5 h-3.5 w-3.5" /> Odśwież stronę
           </Button>
         </div>
-      </DialogContent>
-    </Dialog>
+        <button
+          type="button"
+          className="tnb-version-toast__close"
+          aria-label="Zamknij"
+          onClick={handleDismiss}
+        >
+          <X className="h-3.5 w-3.5" />
+        </button>
+      </div>
+    </div>
   );
 }
