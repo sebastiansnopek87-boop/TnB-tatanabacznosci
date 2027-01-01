@@ -1,4 +1,4 @@
-import { LegalFields, missingLegalFields } from "./LegalFields";
+import { LegalFields } from "./LegalFields";
 import { CellDrop, cells, pack, widgets, tile, container, type Widget } from "../Widgets";
 import { CellTools } from "./CellTools";
 import { useQueryClient } from "@tanstack/react-query";
@@ -172,7 +172,6 @@ export function VisualBuilder({ id, onClose, onFormView }: { id: string; onClose
       }
     }
     const legal = isLegalKey(meta.system_key);
-    if(legal && missingLegalFields(d.sections,meta.system_key==="regulamin").length){setModal("fields");return;}
     const expectedDigest = legal ? await legalDigest(d) : undefined;
     if (legal && legalConfirmation !== JSON.stringify(d)) return;
     if (saveState.dirty && !(await save(false))) return;
@@ -328,7 +327,7 @@ export function VisualBuilder({ id, onClose, onFormView }: { id: string; onClose
         {meta.system_key !== "home" && <Button size="sm" variant="ghost" className="hidden sm:inline-flex" disabled={saveState.busy} onClick={() => exit("form")}>Widok formularza</Button>}
         {isLegalKey(meta.system_key)&&d.sections.some(s=>s.id==="tnbv2p1")&&<Button size="sm" variant="outline" disabled={saveState.busy} onClick={()=>setModal("fields")}>Treść i dane dokumentu</Button>}
         <Button size="sm" variant="outline" disabled={saveState.busy} onClick={() => save(true)}>Zapisz szkic</Button>
-        <Button size="sm" disabled={saveState.busy} onClick={() => { setLegalConfirmation(null); setModal(isLegalKey(meta.system_key)&&missingLegalFields(d.sections,meta.system_key==="regulamin").length?"fields":"publish"); }}>Opublikuj</Button>
+        <Button size="sm" disabled={saveState.busy} onClick={() => { setLegalConfirmation(null); setModal("publish"); }}>Opublikuj</Button>
         <Button size="icon" variant="ghost" aria-label="Panel ustawień" onClick={() => {if(window.innerWidth<1024)setLeft(null);setRightOpen((r) => !r);}}><PanelRight className="h-4 w-4" /></Button>
       </div>
 
@@ -513,8 +512,9 @@ export function VisualBuilder({ id, onClose, onFormView }: { id: string; onClose
                 setLegalConfirmation(null);
                 setSections(rows=>rows.map(s=>s.id===field?{...s,body:value,textFormats:{}}:s),"field-"+field);
               }}/>
-              <div className="sticky bottom-0 flex gap-2 bg-card py-3">
-                <Button disabled={saveState.busy} onClick={async()=>{if(await save(true))setModal(null)}}>Zapisz szkic</Button>
+              <div className="sticky bottom-0 flex flex-wrap gap-2 bg-card py-3">
+                <Button disabled={saveState.busy} onClick={()=>{setLegalConfirmation(null);setModal("publish")}}>Zapisz i opublikuj</Button>
+                <Button variant="outline" disabled={saveState.busy} onClick={async()=>{if(await save(true))setModal(null)}}>Zapisz szkic</Button>
                 <Button variant="outline" onClick={()=>setModal(null)}>Wróć do podglądu</Button>
               </div>
             </>}
