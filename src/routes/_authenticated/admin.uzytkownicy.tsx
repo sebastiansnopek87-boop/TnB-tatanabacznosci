@@ -4,7 +4,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useState, useEffect, type MouseEvent } from "react";
 import { toast } from "sonner";
-import { listUsers, getUserDetail, setUserRole, banUser, suspendUser, adminResetPassword, resetUser2fa, unbanUser, ROLE_VALUES } from "@/lib/api/users";
+import { listUsers, getUserDetail, banUser, suspendUser, adminResetPassword, resetUser2fa, unbanUser } from "@/lib/api/users";
 import { errMsg, fmtDate } from "@/components/admin/format";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,29 +16,30 @@ export const Route = createFileRoute("/_authenticated/admin/uzytkownicy")({ vali
 export const ROLE_LABELS: Record<string, string> = {
   superadmin: "Superadministrator", admin: "Administrator", moderator: "Moderator", editor: "Redaktor", support: "Obsługa użytkowników", premium: "Premium (podcast)",
 };
+function accountAccess(roles:string[]) {
+  const labels=roles.filter(r=>r!=="admin" || !roles.includes("superadmin"))
+    .map(r=>r.startsWith("team:") ? r.slice(5) : ROLE_LABELS[r] ?? r);
+  return ["Użytkownik", ...new Set(labels)].join(" · ");
+}
 const sel = "h-9 rounded-md border border-input bg-background px-2 text-sm";
 
 function UsersPage() {
   const { record } = Route.useSearch();
   const [q, setQ] = useState(""); const [applied, setApplied] = useState("");
-  const [role, setRole] = useState(""); const [status, setStatus] = useState(""); const [page, setPage] = useState(0);
+  const [status, setStatus] = useState(""); const [page, setPage] = useState(0);
   const [open, setOpen] = useState<string | null>(record ?? null);
   useEffect(() => { setOpen(record ?? null); }, [record]);
   const { data, error, isFetching } = useQuery({
-    queryKey: ["admin-users", applied, role, status, page],
-    queryFn: () => listUsers({ data: { q: applied, role: role as never, status: status as never, page } }),
+    queryKey: ["admin-users", applied, status, page],
+    queryFn: () => listUsers({ data: { q: applied, role: "", status: status as never, page } }),
   });
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
 
   return (
     <div className="space-y-6">
-      <h1 className="font-display text-3xl font-semibold uppercase">Użytkownicy</h1>
+      <h1 className="font-display text-3xl font-semibold uppercase">Konta</h1>
       <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); setPage(0); setApplied(q); }}>
         <Input className="max-w-xs" placeholder="E-mail, imię, nazwisko, nick, TNB ID" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Szukaj" />
-        <select className={sel} value={role} onChange={(e) => { setPage(0); setRole(e.target.value); }} aria-label="Rola">
-          <option value="">Wszystkie role</option><option value="none">Użytkownik (bez roli)</option>
-          {ROLE_VALUES.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
-        </select>
         <select className={sel} value={status} onChange={(e) => { setPage(0); setStatus(e.target.value); }} aria-label="Status">
           <option value="">Każdy status</option><option value="confirmed">E-mail potwierdzony</option><option value="unconfirmed">E-mail niepotwierdzony</option>
         </select>
@@ -54,7 +55,7 @@ function UsersPage() {
                 <span className="min-w-0 flex-1 truncate font-medium">{u.email ?? "—"}{u.name && <span className="ml-2 text-muted-foreground">{u.name}</span>}{u.tnb_id && <span className="ml-2 font-mono text-xs text-gold/80">{u.tnb_id}</span>}</span>
                 <span className="text-xs text-muted-foreground">{fmtDate(u.created_at)}</span>
                 <span className={u.confirmed ? "text-xs text-foreground/70" : "text-xs text-destructive"}>{u.confirmed ? "Potwierdzony" : "Niepotwierdzony"}</span>
-                <span className="text-xs text-gold">{u.roles.length ? u.roles.map((r) => ROLE_LABELS[r] ?? r).join(", ") : "Użytkownik"}</span>
+                <span className="text-xs text-gold">{accountAccess(u.roles)}</span>
               </button>
             ))}
           </div>)}
@@ -80,17 +81,11 @@ type AccountAction = "ban" | "suspend" | "reset" | "reset-2fa" | "unban";
 function UserDetail({ id }: { id: string }) {
   const qc = useQueryClient();
   const { data: u, error } = useQuery({ queryKey: ["admin-user", id], queryFn: () => getUserDetail({ data: { id } }) });
-  const [confirm, setConfirm] = useState<{ role: string; grant: boolean } | null>(null);
   const [accountAction, setAccountAction] = useState<AccountAction | null>(null);
   const [reason, setReason] = useState("");
   const [untilLocal, setUntilLocal] = useState("");
   const [resetAck, setResetAck] = useState(false);
   const [reset2faEventId, setReset2faEventId] = useState<string | null>(null);
-  const m = useMutation({
-    mutationFn: (v: { role: string; grant: boolean }) => setUserRole({ data: { id, role: v.role as never, grant: v.grant } }),
-    onSuccess: () => { toast.success("Zapisano zmianę roli."); qc.invalidateQueries({ queryKey: ["admin-user", id] }); qc.invalidateQueries({ queryKey: ["admin-users"] }); },
-    onError: (e) => toast.error(errMsg(e)),
-  });
   const accountM = useMutation({
     mutationFn: async () => {
       if (accountAction === "ban") return banUser({ data: { id, reason: reason.trim() } });
@@ -181,37 +176,10 @@ function UserDetail({ id }: { id: string }) {
         </div>
       </div>
       <CommentApproval id={id} />
-      <div>
-        <h3 className="eyebrow text-gold">Role</h3>
-        {!u.canManage && <p className="mt-2 text-xs text-muted-foreground">Role może zmieniać tylko superadministrator.</p>}
-        <ul className="mt-2 space-y-2">
-          {ROLE_VALUES.map((r) => {
-            const on = u.roles.includes(r);
-            return (
-              <li key={r} className="flex items-center justify-between gap-3 border border-border/60 px-3 py-2">
-                <span className={on ? "text-gold" : "text-foreground/70"}>{ROLE_LABELS[r]}{on ? " ✓" : ""}</span>
-                {u.canManage && <Button size="sm" variant={on ? "outline" : "default"} disabled={m.isPending} onClick={() => setConfirm({ role: r, grant: !on })}>{on ? "Odbierz" : "Nadaj"}</Button>}
-              </li>
-            );
-          })}
-        </ul>
-        <p className="mt-2 text-xs text-muted-foreground">Moderator obsługuje zgłoszenia w zakładce Społeczność → Centrum moderacji. Dostęp do panelu administracyjnego wymaga roli Administrator.</p>
+      <div><h3 className="eyebrow text-gold">Dostęp do aplikacji</h3>
+        <p>{accountAccess(u.roles)}</p>
+        <p className="text-sm text-muted-foreground">Role zmienia wyłącznie superadministrator w zakładce Zespół → Przypisania.</p>
       </div>
-      <AlertDialog open={!!confirm} onOpenChange={(o) => !o && setConfirm(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{confirm?.grant ? "Nadać rolę?" : "Odebrać rolę?"}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {confirm && `${confirm.grant ? "Nadajesz" : "Odbierasz"} rolę „${ROLE_LABELS[confirm.role]}” kontu ${u.email ?? ""}.`}
-              {u.isSelf && confirm && !confirm.grant ? " To Twoje własne konto." : ""} Zmiana zostanie zapisana w Dzienniku zdarzeń.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Anuluj</AlertDialogCancel>
-            <AlertDialogAction onClick={() => { if (confirm) m.mutate(confirm); setConfirm(null); }}>Potwierdź</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
       <AlertDialog open={!!accountAction} onOpenChange={(o) => { if (!o && !accountBusy) { setAccountAction(null); setReason(""); setUntilLocal(""); setResetAck(false); setReset2faEventId(null); } }}>
         <AlertDialogContent>
           <AlertDialogHeader>

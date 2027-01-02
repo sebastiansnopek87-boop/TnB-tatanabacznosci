@@ -491,7 +491,7 @@ async function requireSuperadmin(ctx: Context, userId: string): Promise<void> {
   throw new ApiError("Tylko superadministrator może zmieniać role.", 403, "forbidden");
 }
 
-async function rolesFor(ctx: Context, ids: string[]): Promise<Map<string, string[]>> {
+async function rolesFor(ctx: Context, ids: string[], withTeam = false): Promise<Map<string, string[]>> {
   const map = new Map<string, string[]>();
   if (!ids.length) return map;
 
@@ -504,6 +504,16 @@ async function rolesFor(ctx: Context, ids: string[]): Promise<Map<string, string
 
   for (const row of data ?? []) {
     map.set(row.user_id, [...(map.get(row.user_id) ?? []), row.role]);
+  }
+  if (!withTeam) return map;
+  const { data: assignments, error: teamError } = await ctx.supabaseAdmin
+    .from("team_assignments").select("user_id,team_roles!inner(name)")
+    .in("user_id",ids).is("revoked_at",null).is("team_roles.deleted_at",null)
+    .or("expires_at.is.null,expires_at.gt."+new Date().toISOString());
+  if(teamError) throw new ApiError("Nie udało się odczytać przypisań zespołu.",503,"team_read_failed");
+  for(const item of assignments ?? []) {
+    const name=item.team_roles?.name;
+    if(name) map.set(item.user_id,[...(map.get(item.user_id) ?? []),"team:"+name]);
   }
   return map;
 }
@@ -637,7 +647,7 @@ async function listUsers(
 
     const ids = data.users.map((user: AuthUser) => user.id);
     const [roles, tnbIds, canManage] = await Promise.all([
-      rolesFor(ctx, ids),
+      rolesFor(ctx, ids, true),
       tnbIdsFor(ctx, ids),
       isSuperadmin(ctx, actorId),
     ]);
@@ -666,7 +676,7 @@ async function listUsers(
 
     const ids = data.users.map((user: AuthUser) => user.id);
     const [roles, tnbIds] = await Promise.all([
-      rolesFor(ctx, ids),
+      rolesFor(ctx, ids, true),
       tnbIdsFor(ctx, ids),
     ]);
 
@@ -708,7 +718,7 @@ async function getUserDetail(ctx: Context, actorId: string, targetId: string) {
   }
 
   const [roles, tnbIds, canManage] = await Promise.all([
-    rolesFor(ctx, [targetId]),
+    rolesFor(ctx, [targetId], true),
     tnbIdsFor(ctx, [targetId]),
     isSuperadmin(ctx, actorId),
   ]);
@@ -757,6 +767,9 @@ async function setUserRole(
   await requireAdmin(ctx, actorId);
   await requireSuperadmin(ctx, actorId);
 
+  if (grant && role !== "admin" && role !== "superadmin" && role !== "premium") {
+    throw new ApiError("Role pracownicze nadajesz w zakładce Zespół → Przypisania.", 409, "team_role_required");
+  }
   // Serialize with resetUser2fa when granting admin/superadmin — prevents a race
   // where a role change happens between resetUser2fa's role check and factor deletion.
   const needsLock = grant && (role === "admin" || role === "superadmin");

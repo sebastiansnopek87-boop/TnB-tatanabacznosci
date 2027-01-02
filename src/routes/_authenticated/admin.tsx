@@ -141,7 +141,7 @@ const groups = [
   {name:"Społeczność",icon:MessagesSquare,links:[task("spolecznosc","Wpisy i moderacja","komentarze zgłoszenia"),task("zgloszenia-glos","Zgłoszenia Głosu TnB")]},
   {name:"Spotkania",icon:CalendarDays,links:[task("spotkania","Webinary i spotkania na żywo","piknik festyn warsztaty kalendarz wydarzenie"),task("rozmowy","Rozmowy 1:1 i Zoom","rezerwacje dostępność terminy pokój")]},
   {name:"Komunikacja",icon:Mail,links:[task("wiadomosci","Wiadomości kontaktowe"),{...newsletter,hash:"",words:"premiera subskrybenci"},task("szablony","Szablony wiadomości","email"),task("zdarzenia","Zdarzenia i reguły","automatyzacja"),task("powiadomienia","Historia wysyłek","powiadomienia"),task("ustawienia-email","Poczta SMTP","email")]},
-  {name:"System",icon:Settings,links:[task("uzytkownicy","Konta i uprawnienia","role akceptacja profile użytkownik"),task("bezpieczenstwo","Centrum Bezpieczeństwa"),task("dziennik","Dziennik zdarzeń","historia zmian")]},
+  {name:"System",icon:Settings,links:[task("uzytkownicy","Konta","akceptacja profile użytkownik"),task("bezpieczenstwo","Centrum Bezpieczeństwa"),task("dziennik","Dziennik zdarzeń","historia zmian")]},
   {name:"Zespół",icon:Users,links:[task("zespol","Zespół i uprawnienia","role zadania zatwierdzenia uprawnienia")]}
 ];
 const keyOf=(t:Task)=>t.to+(t.hash?"#"+t.hash:"");

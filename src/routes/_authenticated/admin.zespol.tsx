@@ -20,7 +20,12 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Checkbox } from "@/components/ui/checkbox";
-import { listUsers } from "@/lib/api/users";
+import { listUsers, setUserRole, type UserRole } from "@/lib/api/users";
+const systemLabels: Record<UserRole,string> = {admin:"Administrator",superadmin:"Superadministrator",premium:"Premium (podcast)",editor:"Redaktor",moderator:"Moderator",support:"Obsługa użytkowników"};
+function refreshRoles(qc:ReturnType<typeof useQueryClient>){
+  for(const key of ["team-assignments","team-roles","team-perms-self","team-user-search","admin-user","admin-users","admin-status"])
+    void qc.invalidateQueries({queryKey:[key]});
+}
 
 export const Route = createFileRoute("/_authenticated/admin/zespol")({
   head: () => ({
@@ -77,8 +82,8 @@ function TeamCenter() {
           Zarządzaj rolami zespołowymi, uprawnieniami, zadaniami i wnioskami o zatwierdzenie. Role pracownicze są niezależne od uprawnień użytkowników (zakupy, subskrypcje, Premium).
         </p>
       </div>
-      <Tabs defaultValue="roles">
-        <TabsList className="flex flex-wrap">
+      <Tabs defaultValue="assignments">
+        <TabsList className="flex h-auto flex-wrap">
           <TabsTrigger value="roles">Role</TabsTrigger>
           <TabsTrigger value="assignments">Przypisania</TabsTrigger>
           <TabsTrigger value="tasks">Zadania</TabsTrigger>
@@ -265,29 +270,38 @@ function RoleEditor({ role, onClose }: { role: { id?: string; key?: string; name
 
 function AssignmentsTab() {
   const qc = useQueryClient();
+  const {data: me}=useQuery({queryKey:["team-perms-self"],queryFn:getMyPermissions});
+  const canEdit=me?.is_superadmin===true;
   const { data, error } = useQuery({ queryKey: ["team-assignments"], queryFn: () => listAssignments() });
-  const { data: rolesData } = useQuery({ queryKey: ["team-roles"], queryFn: listRoles });
+  const { data: rolesData,error:rolesError } = useQuery({ queryKey: ["team-roles"], queryFn: listRoles });
   const [assignDialog, setAssignDialog] = useState(false);
   const [revokeTarget, setRevokeTarget] = useState<TeamAssignment | null>(null);
 
   const revokeM = useMutation({
-    mutationFn: (id: string) => revokeAssignment({ assignmentId: id }),
-    onSuccess: () => { toast.success("Rolę odebrano."); setRevokeTarget(null); qc.invalidateQueries({ queryKey: ["team-assignments"] }); },
+    mutationFn: async (id:string)=>{
+      if(!canEdit || revokeTarget?.id!==id) throw new Error("Brak uprawnień.");
+      if(id.startsWith("system:")) await setUserRole({data:{id:revokeTarget.user_id,role:revokeTarget.role_key as UserRole,grant:false}});
+      else await revokeAssignment({assignmentId:id});
+    },
+    onSuccess: () => { toast.success("Odebrano dostęp."); setRevokeTarget(null); refreshRoles(qc); },
     onError: (e) => toast.error(errMsg(e)),
   });
 
   if (error) return <p className="text-sm text-destructive">{errMsg(error)}</p>;
   if (!data) return <p className="text-sm text-muted-foreground">Ładowanie…</p>;
 
-  const active = data.assignments.filter((a) => !a.revoked_at);
-  const revoked = data.assignments.filter((a) => a.revoked_at);
+  const rows=data.assignments.map(a=>a.id.startsWith("system:")?{...a,role_name:systemLabels[a.role_key as UserRole]}:a);
+  const current=(a:TeamAssignment)=>!a.revoked_at && (!a.expires_at || Date.parse(a.expires_at)>Date.now());
+  const active=rows.filter(current);
+  const revoked=rows.filter(a=>!current(a));
 
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-semibold">Przypisania ról ({active.length} aktywnych)</h2>
-        <Button onClick={() => setAssignDialog(true)}>Przypisz rolę</Button>
+        {canEdit ? <Button disabled={!rolesData} onClick={() => setAssignDialog(true)}>Przypisz rolę</Button> : <span className="text-sm">Tylko superadministrator może zmieniać role.</span>}
       </div>
+      {rolesError && <p role="alert">{errMsg(rolesError)}</p>}
       <div className="divide-y divide-border/60 border border-border/60">
         {active.map((a) => (
           <div key={a.id} className="flex flex-wrap items-center gap-3 p-3 text-sm">
@@ -297,29 +311,29 @@ function AssignmentsTab() {
               {a.expires_at && <span className="ml-2 text-xs text-muted-foreground">do {fmtDate(a.expires_at)}</span>}
             </span>
             <span className="text-xs text-muted-foreground">{fmtDate(a.assigned_at)}</span>
-            <Button size="sm" variant="outline" onClick={() => setRevokeTarget(a)}>Odbierz</Button>
+            {canEdit && <Button size="sm" variant="outline" onClick={()=>setRevokeTarget(a)}>Odbierz</Button>}
           </div>
         ))}
         {active.length === 0 && <p className="p-4 text-sm text-muted-foreground">Brak aktywnych przypisań.</p>}
       </div>
       {revoked.length > 0 && (
         <details>
-          <summary className="cursor-pointer py-2 text-sm text-muted-foreground">Historia odebranych ({revoked.length})</summary>
+          <summary className="cursor-pointer py-2 text-sm text-muted-foreground">Historia ról zespołowych ({revoked.length})</summary>
           <div className="divide-y divide-border/60 border border-border/60">
             {revoked.map((a) => (
               <div key={a.id} className="flex flex-wrap items-center gap-3 p-3 text-sm opacity-60">
                 <span className="min-w-0 flex-1 truncate">{a.user_email ?? a.user_id} — {a.role_name ?? a.role_key}</span>
-                <span className="text-xs">odebrano {fmtDate(a.revoked_at)}</span>
+                <span className="text-xs">{a.revoked_at?"odebrano "+fmtDate(a.revoked_at):"wygasło "+fmtDate(a.expires_at)}</span>
               </div>
             ))}
           </div>
         </details>
       )}
-      {assignDialog && rolesData && <AssignDialog roles={rolesData.roles} onClose={() => setAssignDialog(false)} />}
-      <AlertDialog open={!!revokeTarget} onOpenChange={(o) => !o && setRevokeTarget(null)}>
+      {canEdit && assignDialog && rolesData && <AssignDialog roles={rolesData.roles} onClose={() => setAssignDialog(false)} />}
+      <AlertDialog open={canEdit && !!revokeTarget} onOpenChange={(o) => !o && setRevokeTarget(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Odebrać rolę „{revokeTarget?.role_name}„?</AlertDialogTitle>
+            <AlertDialogTitle>Odebrać rolę „{revokeTarget?.role_name}”?</AlertDialogTitle>
             <AlertDialogDescription>Użytkownik {revokeTarget?.user_email ?? ""} straci dostęp do narzędzi tej roli natychmiast.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -340,35 +354,22 @@ function AssignDialog({ roles, onClose }: { roles: TeamRole[]; onClose: () => vo
   const [roleId, setRoleId] = useState("");
   const [expiresAt, setExpiresAt] = useState("");
   const { data: myPerms } = useQuery({ queryKey: ["team-perms-self"], queryFn: getMyPermissions, staleTime: 30000 });
-  const selectedRole = roles.find((r) => r.id === roleId);
-  const isSystemAdmin = selectedRole?.is_system === true && selectedRole.key === "admin";
-  const isSystemSuperadmin = selectedRole?.is_system === true && selectedRole.key === "superadmin";
-  const isSuperadmin = myPerms?.is_superadmin ?? false;
-  const needsApproval = isSystemAdmin && !isSuperadmin;
-  const canAssignDirectly = isSuperadmin || (!isSystemAdmin && !isSystemSuperadmin);
-  const { data: approvalsData, error: approvalError, isFetching: isFetchingApproval } = useQuery({
-    queryKey: ["team-approvals", "assign-role", selectedUser, roleId],
-    queryFn: () => listApprovals({ assignment: { userId: selectedUser!, roleId } }),
-    enabled: needsApproval && !!selectedUser,
-    staleTime: 0,
-    gcTime: 0,
-  });
-  const approvalId = needsApproval && !approvalError && !isFetchingApproval ? approvalsData?.approvals[0]?.id : undefined;
+  const system=roleId.startsWith("system:");
+  const isSuperadmin=myPerms?.is_superadmin===true;
 
-  const { data: usersData } = useQuery({
+  const { data: usersData,error:searchError } = useQuery({
     queryKey: ["team-user-search", applied],
     queryFn: () => listUsers({ data: { q: applied, role: "", status: "", page: 0 } }),
-    enabled: applied.length > 0,
+    enabled: isSuperadmin,
   });
 
   const m = useMutation({
-    mutationFn: () => {
-      const base = expiresAt
-        ? { userId: selectedUser!, roleId, expiresAt: new Date(expiresAt).toISOString() }
-        : { userId: selectedUser!, roleId };
-      return assignRole(approvalId ? { ...base, approvalId } : base);
+    mutationFn: async () => {
+      if(!isSuperadmin || !selectedUser || !roleId) throw new Error("Wybierz konto i rolę.");
+      if(system) await setUserRole({data:{id:selectedUser,role:roleId.slice(7) as UserRole,grant:true}});
+      else await assignRole({userId:selectedUser,roleId,...(expiresAt?{expiresAt:new Date(expiresAt).toISOString()}:{})});
     },
-    onSuccess: () => { toast.success("Rolę przypisano."); onClose(); qc.invalidateQueries({ queryKey: ["team-assignments"] }); qc.invalidateQueries({ queryKey: ["team-approvals"] }); },
+    onSuccess: () => { toast.success("Zapisano przypisanie."); onClose(); refreshRoles(qc); },
     onError: (e) => toast.error(errMsg(e)),
   });
 
@@ -380,8 +381,8 @@ function AssignDialog({ roles, onClose }: { roles: TeamRole[]; onClose: () => vo
           <div className="space-y-2">
             <label className="block text-sm"><span className="text-muted-foreground">Szukaj użytkownika</span>
               <div className="flex gap-2">
-                <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="E-mail, imię, nick" onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); setApplied(search); } }} />
-                <Button variant="outline" onClick={() => setApplied(search)}>Szukaj</Button>
+                <Input value={search} onChange={(e) => {setSelectedUser(null);setSearch(e.target.value)}} placeholder="E-mail, imię, nick" onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); (setSelectedUser(null),setApplied(search.trim())); } }} />
+                <Button variant="outline" onClick={() => (setSelectedUser(null),setApplied(search.trim()))}>Szukaj</Button>
               </div>
             </label>
             {usersData && (
@@ -399,26 +400,18 @@ function AssignDialog({ roles, onClose }: { roles: TeamRole[]; onClose: () => vo
           <label className="block text-sm"><span className="text-muted-foreground">Rola</span>
             <select className="mt-1 block min-h-11 w-full rounded border border-border bg-background px-2 text-base" value={roleId} onChange={(e) => setRoleId(e.target.value)}>
               <option value="">Wybierz rolę…</option>
-              {roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+              <optgroup label="Zespół">{roles.map((r)=><option key={r.id} value={r.id}>{r.name}</option>)}</optgroup>
+              <optgroup label="Administracja"><option value="system:admin">Administrator</option><option value="system:superadmin">Superadministrator</option></optgroup>
+              <optgroup label="Dostęp do treści"><option value="system:premium">Premium (podcast)</option></optgroup>
             </select>
           </label>
-          {isSystemSuperadmin && !isSuperadmin && <p className="text-sm text-muted-foreground">Tę rolę może przypisać wyłącznie superadministrator.</p>}
-          {needsApproval && (
-            <div className="rounded border border-gold/40 bg-gold/5 p-3 text-sm">
-              <p className="font-medium">Ta rola wymaga zatwierdzenia superadmina.</p>
-              {!selectedUser ? <p>Wybierz użytkownika, aby sprawdzić wniosek.</p>
-                : isFetchingApproval ? <p role="status">Sprawdzanie zatwierdzenia…</p>
-                : approvalError ? <p role="alert" className="text-destructive">{errMsg(approvalError)}</p>
-                : approvalId ? <p className="mt-1 text-muted-foreground">Znaleziono zatwierdzony wniosek. Przypisanie zostanie wykonane jako realizacja wniosku.</p>
-                : <p className="mt-1 text-muted-foreground">Utwórz wniosek w zakładce „Zatwierdzenia” z operacją „assign_role”, typem „user”, identyfikatorem użytkownika i wybierz tę rolę.</p>}
-            </div>
-          )}
-          <label className="block text-sm"><span className="text-muted-foreground">Wygasa (opcjonalnie — dostęp czasowy)</span>
-            <Input type="datetime-local" value={expiresAt} onChange={(e) => setExpiresAt(e.target.value)} />
-          </label>
+          {searchError && <p role="alert">{errMsg(searchError)}</p>}
+          {system ? <p className="text-sm">Dostęp bezterminowy. Superadministrator musi mieć także rolę Administrator.</p> :
+          <label className="block text-sm">Wygasa (opcjonalnie)<Input type="datetime-local" value={expiresAt} onChange={e=>setExpiresAt(e.target.value)}/></label>}
+          {selectedUser && <p className="break-all">Wybrane konto: {usersData?.rows.find(u=>u.id===selectedUser)?.email ?? selectedUser}</p>}
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={onClose}>Anuluj</Button>
-            <Button disabled={m.isPending || !selectedUser || !roleId || (!canAssignDirectly && !approvalId)} onClick={() => m.mutate()}>{m.isPending ? "Przypisywanie…" : "Przypisz"}</Button>
+            <Button disabled={m.isPending || !selectedUser || !roleId || !isSuperadmin} onClick={() => m.mutate()}>{m.isPending ? "Przypisywanie…" : "Przypisz"}</Button>
           </div>
         </div>
       </DialogContent>
@@ -640,23 +633,20 @@ function CreateApprovalDialog({ onClose }: { onClose: () => void }) {
   const [targetType, setTargetType] = useState("user");
   const [targetId, setTargetId] = useState("");
   const [reason, setReason] = useState("");
-  const [roleId, setRoleId] = useState("");
-  const { data: rolesData } = useQuery({ queryKey: ["team-roles"], queryFn: listRoles });
 
   const m = useMutation({
-    mutationFn: () => createApproval({ operationType, targetType, targetId, reason, ...(roleId ? { roleId } : {}) }),
+    mutationFn: () => createApproval({ operationType, targetType, targetId, reason }),
     onSuccess: () => { toast.success("Wniosek utworzony. Superadministrator otrzyma powiadomienie."); onClose(); qc.invalidateQueries({ queryKey: ["team-approvals"] }); },
     onError: (e) => toast.error(errMsg(e)),
   });
 
-  const isRoleAssignment = operationType.toLowerCase().includes("assign_role") || operationType.toLowerCase().includes("rola");
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
         <DialogHeader><DialogTitle>Wniosek o zatwierdzenie</DialogTitle></DialogHeader>
         <div className="space-y-4">
-          <label className="block text-sm"><span className="text-muted-foreground">Operacja (np. assign_role, usunięcie użytkownika, zmiana rachunku wypłat)</span>
+          <label className="block text-sm"><span className="text-muted-foreground">Operacja (np. usunięcie użytkownika, zmiana rachunku wypłat)</span>
             <Input className="mt-1" value={operationType} onChange={(e) => setOperationType(e.target.value)} maxLength={100} />
           </label>
           <label className="block text-sm"><span className="text-muted-foreground">Typ obiektu</span>
@@ -667,17 +657,9 @@ function CreateApprovalDialog({ onClose }: { onClose: () => void }) {
               <option value="other">Inne</option>
             </select>
           </label>
-          <label className="block text-sm"><span className="text-muted-foreground">Identyfikator obiektu (UUID użytkownika dla przypisania roli)</span>
+          <label className="block text-sm"><span className="text-muted-foreground">Identyfikator obiektu</span>
             <Input className="mt-1" value={targetId} onChange={(e) => setTargetId(e.target.value)} maxLength={200} />
           </label>
-          {isRoleAssignment && rolesData && (
-            <label className="block text-sm"><span className="text-muted-foreground">Rola (dla operacji przypisania roli)</span>
-              <select className="mt-1 block min-h-11 w-full rounded border border-border bg-background px-2 text-base" value={roleId} onChange={(e) => setRoleId(e.target.value)}>
-                <option value="">Wybierz rolę…</option>
-                {rolesData.roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-              </select>
-            </label>
-          )}
           <label className="block text-sm"><span className="text-muted-foreground">Uzasadnienie</span>
             <Textarea className="mt-1" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} rows={3} />
           </label>

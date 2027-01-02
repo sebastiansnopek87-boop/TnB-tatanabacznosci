@@ -19,7 +19,7 @@ export type TeamAssignment = {
   role_id: string;
   role_key: string | null;
   role_name: string | null;
-  assigned_by: string;
+  assigned_by: string | null;
   assigned_at: string;
   expires_at: string | null;
   revoked_at: string | null;
@@ -112,7 +112,7 @@ export function getRolePermissions(data: { roleId: string }): Promise<{ role: Om
 export function listAssignments(data?: { userId?: string }): Promise<{ assignments: TeamAssignment[] }> {
   return invokeTeam("listAssignments", data ?? {});
 }
-export function assignRole(data: { userId: string; roleId: string; expiresAt?: string; approvalId?: string }): Promise<{ ok: true; id: string }> {
+export function assignRole(data: { userId: string; roleId: string; expiresAt?: string }): Promise<{ ok: true; id: string }> {
   return invokeTeam("assignRole", data);
 }
 export function revokeAssignment(data: { assignmentId: string }): Promise<{ ok: true }> {

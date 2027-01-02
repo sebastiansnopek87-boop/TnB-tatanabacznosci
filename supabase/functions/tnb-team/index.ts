@@ -336,7 +336,7 @@ async function listRoles(ctx: Context): Promise<Response> {
       .from("team_assignments")
       .select("id", { count: "exact", head: true })
       .eq("role_id", role.id)
-      .is("revoked_at", null);
+      .is("revoked_at", null).or("expires_at.is.null,expires_at.gt."+new Date().toISOString());
     result.push({ ...role, permissions_count: permCount ?? 0, assignments_count: assignCount ?? 0 });
   }
   return Response.json({ roles: result });
@@ -346,7 +346,7 @@ async function createRole(ctx: Context, input: {
   key: string; name: string; description: string; permissions: string[];
 }): Promise<Response> {
   await requireSuperadmin(ctx);
-  // Sprawdź unikalność klucza.
+  if (["superadmin","admin","premium","editor","support"].includes(input.key)) throw new ApiError("Zastrzeżony klucz roli.",400,"reserved_role");
   const { data: existing } = await ctx.supabaseAdmin.from("team_roles").select("id").eq("key", input.key).is("deleted_at", null).limit(1);
   if (Array.isArray(existing) && existing.length > 0) {
     throw new ApiError("Rola o tym kluczu już istnieje.", 409, "duplicate_key");
@@ -469,69 +469,40 @@ async function listAssignments(ctx: Context, input: { userId?: string }): Promis
       revoked_at: a.revoked_at,
     });
   }
-  return Response.json({ assignments: result });
+  let systemQuery = ctx.supabaseAdmin.from("user_roles").select("user_id,role,created_at");
+  if(input.userId) systemQuery=systemQuery.eq("user_id",input.userId);
+  const {data: system,error: systemError}=await systemQuery;
+  if(systemError) throw new ApiError("Nie udało się odczytać dostępów systemowych.",503,"db_error");
+  const extra=await Promise.all((system??[]).map(async (row:{user_id:string;role:string;created_at:string})=>({
+    id:"system:"+row.user_id+":"+row.role,user_id:row.user_id,user_email:await getUserEmail(ctx,row.user_id),
+    role_id:"system:"+row.role,role_key:row.role,role_name:row.role,assigned_by:null,
+    assigned_at:row.created_at,expires_at:null,revoked_at:null
+  })));
+  return Response.json({ assignments: [...result,...extra] });
 }
 
 async function assignRole(ctx: Context, input: {
   userId: string; roleId: string; expiresAt?: string; approvalId?: string;
 }): Promise<Response> {
-  await requireAdmin(ctx);
+  await requireSuperadmin(ctx);
+  if(input.approvalId) throw new ApiError("Uprawnienia zmienia bezpośrednio superadministrator.",400,"approval_not_applicable");
+  if(input.expiresAt && Date.parse(input.expiresAt)<=Date.now()) throw new ApiError("Wybierz przyszły termin.",400,"expired");
   // Sprawdź rolę.
   const { data: role } = await ctx.supabaseAdmin.from("team_roles").select("id, key, is_system").eq("id", input.roleId).is("deleted_at", null).single();
   if (!role) throw new ApiError("Rola nie została znaleziona.", 404, "not_found");
 
-  const isSystemAdmin = role.is_system && role.key === "admin";
-  const isSystemSuperadmin = role.is_system && role.key === "superadmin";
-
-  // Tylko rola systemowa admin może być nadana przez administratora na podstawie
-  // zatwierdzonego wniosku. Dla wszystkich pozostałych ról (w tym superadmin)
-  // approvalId jest odrzucane — nie można nim obejść requireSuperadmin ani
-  // oznaczyć niepowiązanego wniosku jako wykonanego.
-  if (input.approvalId && !isSystemAdmin) {
-    throw new ApiError("Wniosek o zatwierdzenie nie dotyczy tej operacji.", 400, "approval_not_applicable");
-  }
-
-  // superadmin oraz admin bez wniosku zawsze wymagają requireSuperadmin.
-  if (isSystemSuperadmin || (isSystemAdmin && !input.approvalId)) {
-    await requireSuperadmin(ctx);
-  }
-
-  // Sprawdź czy już nie ma aktywnego przypisania tej roli.
-  const { data: existing } = await ctx.supabaseAdmin
+  if(["admin","superadmin","premium"].includes(role.key)) throw new ApiError("Wybierz dostęp systemowy.",400,"reserved_role");
+  const { data: existing,error: checkError } = await ctx.supabaseAdmin
     .from("team_assignments")
     .select("id")
     .eq("user_id", input.userId)
     .eq("role_id", input.roleId)
     .is("revoked_at", null)
-    .limit(1);
+    .or("expires_at.is.null,expires_at.gt."+new Date().toISOString()).limit(1);
+  if(checkError) throw new ApiError("Nie udało się sprawdzić przypisań.",503,"db_error");
   if (Array.isArray(existing) && existing.length > 0) {
     throw new ApiError("Ten użytkownik ma już tę rolę.", 409, "already_assigned");
   }
-
-  // Dla roli admin z approvalId: zablokuj wniosek atomowo przed insercją.
-  // Warunkowy UPDATE sprawdza wszystkie ograniczenia (status, executed_at,
-  // wnioskodawca, operacja, cel, rola, wygaśnięcie) w jednej operacji DB.
-  // Jeśli 0 wierszy zostało zmienionych — wniosek był nieważny.
-  if (isSystemAdmin && input.approvalId) {
-    const nowIso = new Date().toISOString();
-    const { data: locked, error: lockErr } = await ctx.supabaseAdmin.from("team_approvals")
-      .update({ status: "executed", executed_at: nowIso })
-      .eq("id", input.approvalId)
-      .eq("status", "approved")
-      .is("executed_at", null)
-      .eq("requested_by", ctx.userClaims!.id)
-      .eq("action_key", "assign_role")
-      .eq("target_kind", "user")
-      .eq("target_id", input.userId)
-      .eq("payload->>userId", input.userId)
-      .eq("payload->>roleId", input.roleId)
-      .or("expires_at.is.null,expires_at.gt." + nowIso)
-      .select("id");
-    if (lockErr || !Array.isArray(locked) || locked.length === 0) {
-      throw new ApiError("Wniosek nie został zatwierdzony, wygasł, dotyczy innej operacji lub został już wykonany.", 400, "approval_invalid");
-    }
-  }
-
   const { data, error } = await ctx.supabaseAdmin.from("team_assignments").insert({
     user_id: input.userId,
     role_id: input.roleId,
@@ -539,10 +510,7 @@ async function assignRole(ctx: Context, input: {
     expires_at: input.expiresAt ?? null,
   }).select("id").single();
   if (error) {
-    // Przywróć wniosek do statusu approved, jeśli blokada została zastosowana.
-    if (isSystemAdmin && input.approvalId) {
-      await ctx.supabaseAdmin.from("team_approvals").update({ status: "approved", executed_at: null }).eq("id", input.approvalId);
-    }
+    if(error.code==="23505") throw new ApiError("To przypisanie już istnieje.",409,"already_assigned");
     throw new ApiError("Nie udało się przypisać roli.", 500, "db_error");
   }
 
@@ -550,13 +518,13 @@ async function assignRole(ctx: Context, input: {
     action: "role_assigned",
     targetType: "user",
     targetId: input.userId,
-    detail: role.key + (input.expiresAt ? " do " + input.expiresAt : "") + (input.approvalId ? " (wniosek " + input.approvalId + ")" : ""),
+    detail: role.key + (input.expiresAt ? " do " + input.expiresAt : ""),
   });
   return Response.json({ ok: true, id: data.id });
 }
 
 async function revokeAssignment(ctx: Context, input: { assignmentId: string }): Promise<Response> {
-  await requireAdmin(ctx);
+  await requireSuperadmin(ctx);
   const { data: assignment } = await ctx.supabaseAdmin
     .from("team_assignments")
     .select("id, user_id, role_id, team_roles(key, is_system)")
@@ -565,14 +533,9 @@ async function revokeAssignment(ctx: Context, input: { assignmentId: string }): 
     .single();
   if (!assignment) throw new ApiError("Przypisanie nie zostało znalezione lub już odebrane.", 404, "not_found");
 
-  // Role systemowe superadmin i admin wymagają superadmina do odebrania.
-  if (assignment.team_roles?.is_system && (assignment.team_roles?.key === "superadmin" || assignment.team_roles?.key === "admin")) {
-    await requireSuperadmin(ctx);
-  }
-
   const { error } = await ctx.supabaseAdmin.from("team_assignments")
-    .update({ revoked_at: new Date().toISOString() })
-    .eq("id", input.assignmentId);
+    .update({ revoked_at: new Date().toISOString(), revoked_by: ctx.userClaims!.id })
+    .eq("id", input.assignmentId).is("revoked_at",null).select("id").single();
   if (error) throw new ApiError("Nie udało się odebrać roli.", 500, "db_error");
 
   await logActivity(ctx, {
@@ -791,6 +754,7 @@ async function createApproval(ctx: Context, input: {
   operationType: string; targetType: string; targetId: string; reason: string; expiresAt?: string; roleId?: string;
 }): Promise<Response> {
   await requireAdmin(ctx);
+  if(input.roleId || input.operationType.trim().toLowerCase()==="assign_role") throw new ApiError("Role nadaje superadministrator w zakładce Przypisania.",400,"direct_only");
   const { data, error } = await ctx.supabaseAdmin.from("team_approvals").insert({
     action_key: input.operationType,
     target_kind: input.targetType,
