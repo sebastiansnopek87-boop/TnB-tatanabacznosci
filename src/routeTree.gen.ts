@@ -66,6 +66,7 @@ import { Route as AuthenticatedAdminUzytkownicyRouteImport } from './routes/_aut
 import { Route as AuthenticatedAdminWiadomosciRouteImport } from './routes/_authenticated/admin.wiadomosci'
 import { Route as AuthenticatedAdminZamowieniaRouteImport } from './routes/_authenticated/admin.zamowienia'
 import { Route as AuthenticatedAdminZdarzeniaRouteImport } from './routes/_authenticated/admin.zdarzenia'
+import { Route as AuthenticatedAdminZespolRouteImport } from './routes/_authenticated/admin.zespol'
 import { Route as AuthenticatedAdminZgloszeniaGlosRouteImport } from './routes/_authenticated/admin.zgloszenia-glos'
 import { Route as SpotkaniaRezerwacjaTokenRouteImport } from './routes/spotkania.rezerwacja.$token'
 import { Route as SpotkaniaZgloszenieTokenRouteImport } from './routes/spotkania.zgloszenie.$token'
@@ -380,6 +381,12 @@ const AuthenticatedAdminZdarzeniaRoute =
     path: '/zdarzenia',
     getParentRoute: () => AuthenticatedAdminRoute,
   } as any)
+const AuthenticatedAdminZespolRoute =
+  AuthenticatedAdminZespolRouteImport.update({
+    id: '/zespol',
+    path: '/zespol',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminZgloszeniaGlosRoute =
   AuthenticatedAdminZgloszeniaGlosRouteImport.update({
     id: '/zgloszenia-glos',
@@ -461,6 +468,7 @@ export interface FileRoutesByFullPath {
   '/admin/wiadomosci': typeof AuthenticatedAdminWiadomosciRoute
   '/admin/zamowienia': typeof AuthenticatedAdminZamowieniaRoute
   '/admin/zdarzenia': typeof AuthenticatedAdminZdarzeniaRoute
+  '/admin/zespol': typeof AuthenticatedAdminZespolRoute
   '/admin/zgloszenia-glos': typeof AuthenticatedAdminZgloszeniaGlosRoute
   '/spotkania/rezerwacja/$token': typeof SpotkaniaRezerwacjaTokenRoute
   '/spotkania/zgloszenie/$token': typeof SpotkaniaZgloszenieTokenRoute
@@ -522,6 +530,7 @@ export interface FileRoutesByTo {
   '/admin/wiadomosci': typeof AuthenticatedAdminWiadomosciRoute
   '/admin/zamowienia': typeof AuthenticatedAdminZamowieniaRoute
   '/admin/zdarzenia': typeof AuthenticatedAdminZdarzeniaRoute
+  '/admin/zespol': typeof AuthenticatedAdminZespolRoute
   '/admin/zgloszenia-glos': typeof AuthenticatedAdminZgloszeniaGlosRoute
   '/spotkania/rezerwacja/$token': typeof SpotkaniaRezerwacjaTokenRoute
   '/spotkania/zgloszenie/$token': typeof SpotkaniaZgloszenieTokenRoute
@@ -586,6 +595,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/wiadomosci': typeof AuthenticatedAdminWiadomosciRoute
   '/_authenticated/admin/zamowienia': typeof AuthenticatedAdminZamowieniaRoute
   '/_authenticated/admin/zdarzenia': typeof AuthenticatedAdminZdarzeniaRoute
+  '/_authenticated/admin/zespol': typeof AuthenticatedAdminZespolRoute
   '/_authenticated/admin/zgloszenia-glos': typeof AuthenticatedAdminZgloszeniaGlosRoute
   '/spotkania/rezerwacja/$token': typeof SpotkaniaRezerwacjaTokenRoute
   '/spotkania/zgloszenie/$token': typeof SpotkaniaZgloszenieTokenRoute
@@ -650,6 +660,7 @@ export interface FileRouteTypes {
     | '/admin/wiadomosci'
     | '/admin/zamowienia'
     | '/admin/zdarzenia'
+    | '/admin/zespol'
     | '/admin/zgloszenia-glos'
     | '/spotkania/rezerwacja/$token'
     | '/spotkania/zgloszenie/$token'
@@ -711,6 +722,7 @@ export interface FileRouteTypes {
     | '/admin/wiadomosci'
     | '/admin/zamowienia'
     | '/admin/zdarzenia'
+    | '/admin/zespol'
     | '/admin/zgloszenia-glos'
     | '/spotkania/rezerwacja/$token'
     | '/spotkania/zgloszenie/$token'
@@ -774,6 +786,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/wiadomosci'
     | '/_authenticated/admin/zamowienia'
     | '/_authenticated/admin/zdarzenia'
+    | '/_authenticated/admin/zespol'
     | '/_authenticated/admin/zgloszenia-glos'
     | '/spotkania/rezerwacja/$token'
     | '/spotkania/zgloszenie/$token'
@@ -1217,6 +1230,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminZdarzeniaRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/_authenticated/admin/zespol': {
+      id: '/_authenticated/admin/zespol'
+      path: '/zespol'
+      fullPath: '/admin/zespol'
+      preLoaderRoute: typeof AuthenticatedAdminZespolRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
     '/_authenticated/admin/zgloszenia-glos': {
       id: '/_authenticated/admin/zgloszenia-glos'
       path: '/zgloszenia-glos'
@@ -1273,6 +1293,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminWiadomosciRoute: typeof AuthenticatedAdminWiadomosciRoute
   AuthenticatedAdminZamowieniaRoute: typeof AuthenticatedAdminZamowieniaRoute
   AuthenticatedAdminZdarzeniaRoute: typeof AuthenticatedAdminZdarzeniaRoute
+  AuthenticatedAdminZespolRoute: typeof AuthenticatedAdminZespolRoute
   AuthenticatedAdminZgloszeniaGlosRoute: typeof AuthenticatedAdminZgloszeniaGlosRoute
   AuthenticatedAdminIndexRoute: typeof AuthenticatedAdminIndexRoute
 }
@@ -1304,6 +1325,7 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminWiadomosciRoute: AuthenticatedAdminWiadomosciRoute,
   AuthenticatedAdminZamowieniaRoute: AuthenticatedAdminZamowieniaRoute,
   AuthenticatedAdminZdarzeniaRoute: AuthenticatedAdminZdarzeniaRoute,
+  AuthenticatedAdminZespolRoute: AuthenticatedAdminZespolRoute,
   AuthenticatedAdminZgloszeniaGlosRoute: AuthenticatedAdminZgloszeniaGlosRoute,
   AuthenticatedAdminIndexRoute: AuthenticatedAdminIndexRoute,
 }

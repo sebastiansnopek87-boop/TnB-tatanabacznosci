@@ -125,6 +125,9 @@ content_path = "./supabase/templates/magic_link.html"
 subject = "Potwierdź zmianę adresu e-mail w TNB"
 content_path = "./supabase/templates/email_change.html"
 
+[functions.tnb-team]
+verify_jwt = true
+
 [functions.tnb-alerts]
 verify_jwt = false
 

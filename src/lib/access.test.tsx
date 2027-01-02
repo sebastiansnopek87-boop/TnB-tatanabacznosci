@@ -118,7 +118,7 @@ describe("getAdminStatus (MOCK backend)", () => {
   it("grants only on an explicit true and names the account it checked", async () => {
     getUser.mockResolvedValue({ data: { user }, error: null });
     rpc.mockImplementation((fn: string) => fn === "admin_mfa_state" ? Promise.resolve({ data: "off", error: null }) : Promise.resolve({ data: true, error: null }));
-    expect(await getAdminStatus()).toEqual({ userId: A, isAdmin: true, email: "a@example.com", mfaState: "off" });
+    expect(await getAdminStatus()).toEqual({ userId: A, isAdmin: true, isTeamMember: false, email: "a@example.com", mfaState: "off" });
     expect(rpc).toHaveBeenCalledWith("has_role", { _user_id: A, _role: "admin" });
   });
   it.each([["true"], [1], [{ ok: true }], [null], [undefined], [false]])("does not grant on %j", async (answer) => {
@@ -247,9 +247,9 @@ describe("backend role checks (source contract, not a deployed function)", () =>
   const src = (name: string) => readdirSync(`${FUNCTIONS_DIR}/${name}`).filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts")).map((f) => readFileSync(`${FUNCTIONS_DIR}/${name}/${f}`, "utf8")).join("\n");
   const functions = readdirSync(FUNCTIONS_DIR).filter((n) => n.startsWith("tnb-") && existsSync(`${FUNCTIONS_DIR}/${n}/index.ts`)).sort();
   // Functions that expose admin or superadmin operations, and the ones that deliberately do not.
-  const WITH_ROLE_CHECK = ["tnb-admin", "tnb-article-newsletter", "tnb-articles", "tnb-brand", "tnb-consult", "tnb-editor-ai", "tnb-editor-materials", "tnb-library-admin", "tnb-library-delivery", "tnb-media-admin", "tnb-meetings", "tnb-notifications", "tnb-orders", "tnb-pages", "tnb-payments", "tnb-platform", "tnb-podcast", "tnb-shop-trials", "tnb-templates", "tnb-users", "tnb-voice", "tnb-youtube"];
+  const WITH_ROLE_CHECK = ["tnb-admin", "tnb-article-newsletter", "tnb-articles", "tnb-brand", "tnb-consult", "tnb-editor-ai", "tnb-editor-materials", "tnb-library-admin", "tnb-library-delivery", "tnb-media-admin", "tnb-meetings", "tnb-notifications", "tnb-orders", "tnb-pages", "tnb-payments", "tnb-platform", "tnb-podcast", "tnb-shop-trials", "tnb-team", "tnb-templates", "tnb-users", "tnb-voice", "tnb-youtube"];
   const NO_ADMIN_OPERATIONS = ["tnb-alerts", "tnb-assets", "tnb-avatar", "tnb-contact", "tnb-guest-comments", "tnb-health", "tnb-media", "tnb-newsletter", "tnb-recommend"];
-  const checksAdmin = (code: string) => /_role: "admin"|row\.role === "admin"|hasRole\(ctx(?:, \w+)?, "admin"\)|roleCheck\([\w.]+, [\w.]+, "admin"\)/.test(code);
+  const checksAdmin = (code: string) => /_role: "admin"|row\.role === "admin"|hasRole\(ctx(?:, \w+)?, "admin"\)|roleCheck\([\w.]+, [\w.]+, "admin"\)|isAppRole\(ctx, "admin"\)/.test(code);
   const adminActions = (code: string) => [...new Set([...code.matchAll(/"(admin[A-Z][A-Za-z]+)"/g)].map((m) => m[1]!))];
 
   it("classifies every function in the repository, so a new one needs an explicit decision", () => {
@@ -340,8 +340,10 @@ describe("backend role checks (source contract, not a deployed function)", () =>
     expect(code).toMatch(/if \(error\) return \{ data: false/);
   });
   it("role checks on the service connection take the account from the verified session, never from the request", () => {
+    // `id` is allowed for tnb-team/activeTaskAssignees: it loops over user_id values read from
+    // team_assignments on the service connection (database-sourced), not from the request body.
     for (const name of functions) {
-      for (const m of src(name).matchAll(/roleCheck\([\w.]+, ([\w.]+), "/g)) expect(["user.id", "data.user.id", "ctx.userId", "userId", "viewer"], `${name}: ${m[1]}`).toContain(m[1]);
+      for (const m of src(name).matchAll(/roleCheck\([\w.]+, ([\w.]+), "/g)) expect(["user.id", "data.user.id", "ctx.userId", "userId", "viewer", "id"], `${name}: ${m[1]}`).toContain(m[1]);
     }
   });
 

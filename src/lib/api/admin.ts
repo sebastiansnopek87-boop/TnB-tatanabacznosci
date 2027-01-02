@@ -101,8 +101,22 @@ export async function getAdminStatus(): Promise<AdminStatus> {
   });
   if (roleError) throw new Error("Nie udało się sprawdzić uprawnień administratora.");
   const roleOk = roleGranted(isAdmin);
-  const mfaState = roleOk ? await readAdminMfaState() : null;
-  return { userId: user.id, isAdmin: roleOk, email: user.email ?? null, mfaState };
+  // Team assignments: non-admin users with active team roles can enter a filtered panel.
+  let isTeamMember = false;
+  if (!roleOk) {
+    const { data: teamPerms, error: teamError } = await (supabase.rpc as unknown as (
+      name: string,
+      args: Record<string, unknown>,
+    ) => Promise<{ data: unknown; error: unknown }>)("team_user_permissions", {
+      p_user_id: user.id,
+    });
+    if (!teamError && Array.isArray(teamPerms) && (teamPerms as unknown[]).length > 0) {
+      isTeamMember = true;
+    }
+  }
+  const needsMfa = roleOk || isTeamMember;
+  const mfaState = needsMfa ? await readAdminMfaState() : null;
+  return { userId: user.id, isAdmin: roleOk, isTeamMember, email: user.email ?? null, mfaState };
 }
 
 export function getDashboard(): Promise<Dashboard> {

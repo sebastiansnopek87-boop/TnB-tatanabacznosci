@@ -4,7 +4,7 @@
 
 export type AdminMfaState = "off" | "verified" | "required" | "unavailable";
 export type AuthStatus = "loading" | "signed-in" | "signed-out";
-export type AdminStatus = { userId: string; isAdmin: boolean; email: string | null; mfaState: AdminMfaState | null };
+export type AdminStatus = { userId: string; isAdmin: boolean; isTeamMember: boolean; email: string | null; mfaState: AdminMfaState | null };
 export type AdminGate = "checking" | "signed-out" | "allowed" | "denied" | "mfa-required" | "error";
 
 const SESSION_ERROR = /^Sesja wygasła/;
@@ -18,8 +18,10 @@ export function isAdminStatus(value: unknown): value is AdminStatus {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
   const v = value as Record<string, unknown>;
   const isAdmin = v["isAdmin"] === true;
-  // null mfaState is valid only for non-admins; an admin must carry a concrete state.
-  const mfaOk = isAdmin
+  const isTeamMember = v["isTeamMember"] === true;
+  const needsMfa = isAdmin || isTeamMember;
+  // null mfaState is valid only for non-admins/non-team; an admin or team member must carry a concrete state.
+  const mfaOk = needsMfa
     ? typeof v["mfaState"] === "string" && MFA_STATES.includes(v["mfaState"])
     : v["mfaState"] === null || (typeof v["mfaState"] === "string" && MFA_STATES.includes(v["mfaState"]));
   return typeof v["userId"] === "string" && v["userId"].length > 0 && typeof v["isAdmin"] === "boolean"
@@ -46,7 +48,7 @@ export function adminGate(input: { auth: AuthStatus; userId: string | null; stat
   if (!isAdminStatus(status)) return "error";
   // An answer cached for another account (previous sign-in in this tab) is never used.
   if (status.userId !== userId) return error ? "error" : "checking";
-  if (!status.isAdmin) return "denied";
+  if (!status.isAdmin && !status.isTeamMember) return "denied";
   // MFA: the backend re-checks on every action; this gate only decides what the browser shows.
   const mfa = status.mfaState;
   if (mfa === "required") return "mfa-required";

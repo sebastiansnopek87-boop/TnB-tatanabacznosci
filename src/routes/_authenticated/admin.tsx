@@ -5,10 +5,12 @@ import { supabase } from "@/integrations/supabase/client";
 import { getAdminStatus } from "@/lib/api/admin";
 import { Button } from "@/components/ui/button";
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, ArrowUpRight, ArrowUp, ArrowDown, SlidersHorizontal, Search, Star, PanelLeft, CalendarDays, MessagesSquare, PanelsTopLeft, CreditCard, LayoutDashboard, FileText, Mail, Settings, Menu, X, LogOut } from "lucide-react";
+import { ChevronDown, ArrowUpRight, ArrowUp, ArrowDown, SlidersHorizontal, Search, Star, PanelLeft, CalendarDays, MessagesSquare, PanelsTopLeft, CreditCard, LayoutDashboard, FileText, Mail, Settings, Menu, X, LogOut, Users } from "lucide-react";
 import { errMsg } from "@/components/admin/format";
 import { useAuth } from "@/hooks/use-auth";
 import { adminGate, isAdminStatus, returnSearch } from "@/lib/access";
+import { getMyPermissions } from "@/lib/api/team";
+import { canSeeMenuLink } from "@/lib/team-permissions";
 
 export const Route = createFileRoute("/_authenticated/admin")({
   head: () => ({
@@ -139,7 +141,8 @@ const groups = [
   {name:"Społeczność",icon:MessagesSquare,links:[task("spolecznosc","Wpisy i moderacja","komentarze zgłoszenia"),task("zgloszenia-glos","Zgłoszenia Głosu TnB")]},
   {name:"Spotkania",icon:CalendarDays,links:[task("spotkania","Webinary i spotkania na żywo","piknik festyn warsztaty kalendarz wydarzenie"),task("rozmowy","Rozmowy 1:1 i Zoom","rezerwacje dostępność terminy pokój")]},
   {name:"Komunikacja",icon:Mail,links:[task("wiadomosci","Wiadomości kontaktowe"),{...newsletter,hash:"",words:"premiera subskrybenci"},task("szablony","Szablony wiadomości","email"),task("zdarzenia","Zdarzenia i reguły","automatyzacja"),task("powiadomienia","Historia wysyłek","powiadomienia"),task("ustawienia-email","Poczta SMTP","email")]},
-  {name:"System",icon:Settings,links:[task("uzytkownicy","Konta i uprawnienia","role akceptacja profile użytkownik"),task("bezpieczenstwo","Centrum Bezpieczeństwa"),task("dziennik","Dziennik zdarzeń","historia zmian")]}
+  {name:"System",icon:Settings,links:[task("uzytkownicy","Konta i uprawnienia","role akceptacja profile użytkownik"),task("bezpieczenstwo","Centrum Bezpieczeństwa"),task("dziennik","Dziennik zdarzeń","historia zmian")]},
+  {name:"Zespół",icon:Users,links:[task("zespol","Zespół i uprawnienia","role zadania zatwierdzenia uprawnienia")]}
 ];
 const keyOf=(t:Task)=>t.to+(t.hash?"#"+t.hash:"");
 const all=groups.flatMap(g=>g.links);
@@ -170,12 +173,39 @@ function Workspace({account,email,signOut}:{account:string;email:string;signOut:
   const [custom,setCustom]=useState(false);
   const brand=useBrand();
   const logo=brandSrc(brand?.logo);
+  const { data: teamPerms } = useQuery({ queryKey: ["team-perms-self"], queryFn: getMyPermissions, staleTime: 30000 });
+  const isSuperadmin = teamPerms?.is_superadmin ?? false;
+  const isAdminRole = teamPerms?.is_admin ?? false;
+  const userPerms = teamPerms?.permissions ?? [];
+  const [preview, setPreview] = useState<{ roleName: string; permissions: string[] } | null>(() => {
+    try {
+      const raw = sessionStorage.getItem("tnb.team.preview");
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed.roleName === "string" && Array.isArray(parsed.permissions)) return parsed;
+      return null;
+    } catch { return null; }
+  });
+  function exitPreview() {
+    sessionStorage.removeItem("tnb.team.preview");
+    setPreview(null);
+  }
+  const effPerms = preview ? preview.permissions : userPerms;
+  const effIsSuperadmin = preview ? false : isSuperadmin;
+  const effIsAdmin = preview ? false : isAdminRole;
+  const visibleGroups = groups.map((g) => ({
+    ...g,
+    links: g.links.filter((t) => {
+      if (g.name === "Zespół") return effIsSuperadmin || effIsAdmin || effPerms.some((p) => p.startsWith("team."));
+      return canSeeMenuLink(effPerms, t.to, t.hash, { isSuperadmin: effIsSuperadmin, isAdmin: effIsAdmin });
+    }),
+  })).filter((g) => g.links.length > 0);
   const navigate=useNavigate();
   const location=useRouterState({select:r=>r.location});
   const path=location.pathname.replace(/\/$/,"");
   const home=path==="/admin";
   const current=findTask(path+"#"+location.hash)||findTask(path)||(home?findTask("/admin#pulpit"):undefined);
-  const active=groups.find(g=>current&&g.links.includes(current));
+  const active=visibleGroups.find(g=>current&&g.links.includes(current));
   const first=useRef(true);
   const close=()=>{modal.current?.close();drawer.current?.close()};
   function launch(settings=false){
@@ -246,7 +276,7 @@ function Workspace({account,email,signOut}:{account:string;email:string;signOut:
         {!small&&<span className="font-display text-lg leading-tight">Tata na Baczności<span className="block font-sans text-xs text-muted-foreground">Panel administratora</span></span>}
       </Link>
       <nav aria-label="Menu panelu" className="flex-1 space-y-1">
-        {groups.map(g=>{
+        {visibleGroups.map(g=>{
           const open=prefs.opened.includes(g.name),Icon=g.icon;
           return <div key={g.name}>
             <button type="button" title={g.name} aria-label={g.name} aria-expanded={!small&&open}
@@ -286,6 +316,11 @@ function Workspace({account,email,signOut}:{account:string;email:string;signOut:
         <button className={control+" ml-auto px-2"} title="Dostosuj panel" aria-label="Dostosuj panel" onClick={()=>launch(true)}><SlidersHorizontal className="size-5 text-gold"/><span className="hidden md:inline">Dostosuj panel</span></button>
       </div>
       {temporary&&<p role="status" className="p-3 text-sm">Przeglądarka blokuje zapis preferencji. Zmiany dotyczą tej sesji.</p>}
+        {preview&&<div className="flex items-center gap-3 border-b border-gold/40 bg-gold/10 px-4 py-2 text-sm">
+          <Users className="size-4 text-gold"/>
+          <span>Podgląd panelu jako: <strong>{preview.roleName}</strong> — widoczne są tylko narzędzia tej roli.</span>
+          <Button size="sm" variant="outline" className="ml-auto" onClick={exitPreview}>Zakończ podgląd</Button>
+        </div>}
       <div className="p-4 sm:p-6 xl:p-8">
         {home&&<section id="pulpit" className="mb-5 space-y-3">
           <div className="flex flex-wrap items-center gap-2"><h2 className="mr-2 font-semibold text-gold">Moje skróty</h2>{shortcuts(prefs.pins)}
